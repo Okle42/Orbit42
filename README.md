@@ -1,15 +1,33 @@
 # Orbit42
 
-**One sphere, many AI brains.** Sign in with the AI accounts you already have — Claude, ChatGPT, Gemini, Grok — and every AI worker becomes a satellite orbiting the sphere. Click a satellite and its real terminal opens right next to it. No more hunting through a dozen terminal windows.
+**One sphere, many AI brains.** Sign in with the AI accounts you already have — Claude, ChatGPT, Antigravity — and every AI worker becomes a satellite orbiting the sphere. Click a satellite and its real terminal opens right next to it. No more hunting through a dozen terminal windows.
 
 Part of the **42 series** by [Okle42](https://github.com/Okle42) · [繁體中文說明](README.zh-TW.md)
 
 <p align="center">
-  <img src="docs/images/orbit42-sphere.png" alt="Orbit42: AI workers orbiting the sphere, with the New satellite menu open (Claude / Gemini / ChatGPT)" width="900">
+  <img src="docs/images/orbit42-sphere.png" alt="Orbit42: AI workers orbiting the sphere, with the New satellite menu open (Claude / Antigravity / ChatGPT)" width="900">
 </p>
 
+## Download and install
+
+1. Download **Orbit42-&lt;version&gt;.dmg** from the [latest release](https://github.com/Okle42/Orbit42/releases/latest).
+2. Open the DMG and drag **Orbit42** onto **Applications**.
+3. Open Orbit42 from Applications. The app is signed with a Developer ID and notarized by Apple, so macOS opens it without a warning.
+4. On the sign-in screen, sign in to at least one AI provider. Each one uses that provider's official CLI, which must be installed first:
+
+| Satellite | CLI it runs | Install |
+|---|---|---|
+| Claude | Claude Code (`claude`) | [claude.com/claude-code](https://claude.com/claude-code) |
+| ChatGPT | OpenAI Codex CLI (`codex`) | [github.com/openai/codex](https://github.com/openai/codex) |
+| Antigravity | Google Antigravity CLI (`agy`) | [antigravity.google](https://antigravity.google) |
+
+5. Optional: **Sign in with Google** for an Orbit42 account, so your plan follows you between Macs.
+6. Click **＋ New satellite** and pick a provider.
+
+Requires macOS 14 (Sonoma) or later, on Apple silicon or Intel. The web panel inside a satellite needs Google Chrome.
+
 > [!NOTE]
-> **Status: early (S1).** The sphere, new satellites and per-satellite terminals work; provider sign-in and the shared dashboard are next. See [docs/SPEC.md](docs/SPEC.md) (Chinese) for the roadmap.
+> The interface is in Traditional Chinese for now; English is planned.
 
 > [!IMPORTANT]
 > **Source-available, not open source.** Read it and try it for personal use; no commercial use or redistribution. See [LICENSE](LICENSE).
@@ -21,6 +39,7 @@ Part of the **42 series** by [Okle42](https://github.com/Okle42) · [繁體中�
 | 🛰️ **Satellites** | Each AI worker is a satellite. Busy ones glow and orbit faster; idle ones drift. |
 | 🖥️ **Real terminals** | Click a satellite and its terminal slides in — exactly what the agent shows in a normal terminal. |
 | 🔑 **Your accounts** | Runs each provider's official CLI, so sign-in, limits and updates stay theirs. Orbit42 never sees your keys. |
+| 🧠 **Three brains** | Claude, ChatGPT and Antigravity satellites show their status on the sphere and resume the same conversation after a restart. |
 | 🌙 **Background sessions** | Pull in Claude Code sessions already running in the background; closing the view leaves them running. |
 | 📱 **iPhone** | Pair the iPhone app to watch and type into the same satellites from your phone. |
 
@@ -68,17 +87,31 @@ flowchart LR
 - **Background sessions too.** Running Claude Code background sessions can be pulled in as satellites (`claude attach`).
 - **Engine.** Session state, usage, audits and the sphere live in [`Engine/`](Engine/).
 
+## Anonymous usage statistics
+
+Orbit42 sends one small, anonymous report **at most once a day**, so we can see how many people use it. It contains exactly:
+
+| Field | Example |
+|---|---|
+| Random install ID (made on first launch, not tied to any account) | `3f2c…-…` |
+| Orbit42 version | `0.2` |
+| macOS version | `15.4` |
+| Apple silicon or Intel | `arm64` |
+| How many Claude / ChatGPT / Antigravity satellites you opened that day | `3 / 1 / 0` |
+
+It does **not** send your accounts, email, file paths, satellite names or anything you type, and the server does not store IP addresses. Orbit42 tells you about this the first time it opens; turn it off at any time by unchecking **Orbit42 menu → Send anonymous usage statistics** (the menu item is in Chinese: 傳送匿名使用統計). The receiving code is in [`telemetry/`](telemetry/). Builds you compile yourself send nothing.
+
 ## Roadmap
 
 | Stage | What | |
 |---|---|---|
-| S1 | Sphere + "New satellite" + a real terminal per satellite | ◀ now |
-| S2 | Brain adapters: status, resume and usage for Claude → Codex → Antigravity (Gemini) → Grok | |
-| S3 | First-run sign-in with each provider's official login | |
-| S4 | Built-in throttle gate and fan guard (from [cool42](https://github.com/Okle42/cool42)) | |
+| S1 | Sphere + "New satellite" + a real terminal per satellite | ✓ |
+| S2 | Brain adapters: status and resume for Claude, ChatGPT (Codex) and Antigravity | ✓ |
+| S3 | First-run sign-in with each provider's official login; Orbit42 account with Google | ✓ |
+| S4 | Usage per provider, built-in throttle gate and fan guard (from [cool42](https://github.com/Okle42/cool42)) | ◀ next |
 | S5 | Fully standalone: everything you need in Orbit42 alone | |
 
-## Build and run
+## Build from source
 
 Requires macOS 14+, Swift 6, and at least one provider CLI installed (e.g. Claude Code).
 
@@ -93,6 +126,7 @@ Everyday scripts (in `scripts/`):
 |---|---|
 | `scripts/build_app.sh` | Release build → `~/Applications/Orbit42.app` (+ Desktop shortcut) |
 | `scripts/restart_app.sh "reason"` | Quit and reopen the installed app (log: `~/Library/Logs/Orbit42/restart.log`) |
+| `scripts/release_dmg.sh` | Signed, notarized download build → `dist/Orbit42-<version>.dmg` (needs a Developer ID certificate) |
 | `scripts/phone_pair.sh` | Show the QR code / URL for pairing the iPhone app (`ios/`, see `ios/README.md`) |
 
 The engine and the sphere are in `Engine/`; no other repo is needed.

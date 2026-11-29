@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 下載版（Developer ID＋hardened runtime）要的例外，release_dmg.sh 簽章時帶上。
+     hardened runtime 預設會擋麥克風、Apple Events、行事曆；Info.plist 有對應的 UsageDescription，這裡要再開一次，不然系統連問都不問就拒絕。 -->
+<plist version="1.0">
+<dict>
+    <!-- 按住球體說話（SphereAudio、語音轉文字） -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+    <!-- 開關、排列 Ghostty 等終端機視窗（osascript／NSAppleScript） -->
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+    <!-- 語音晨報唯讀行事曆（MorningService） -->
+    <key>com.apple.security.personal-information.calendars</key>
+    <true/>
+</dict>
+</plist>

@@ -1,0 +1,176 @@
+{
+ "sessions": 8,
+ "five_hour": 34,
+ "seven_day": 41,
+ "five_reset": 128,
+ "seven_reset": 4870,
+ "quota_at": 1795961820,
+ "ctx": 31,
+ "doneToday": 4,
+ "orderable": true,
+ "ordered": false,
+ "team": [
+  {
+   "name": "秘書 · Orbit42",
+   "doing": "派工與追蹤",
+   "status": "進行中",
+   "sessionId": "demo-0",
+   "captain": true,
+   "address": "Iris",
+   "progress": 40,
+   "ctx": 18,
+   "ago": 0,
+   "cost": 1.2,
+   "summary": "三件事派出去了，兩件在跑"
+  },
+  {
+   "name": "設計 · 官網改版",
+   "doing": "首頁主視覺",
+   "status": "需要你",
+   "sessionId": "demo-1",
+   "address": "Ava",
+   "progress": 70,
+   "ctx": 31,
+   "ago": 1,
+   "cost": 2.4,
+   "ask": "首頁主視覺做好兩版，要用哪一版？",
+   "askId": "demo-ask",
+   "options": [
+    "用深色那版",
+    "用淺色那版",
+    "兩版都再改一輪",
+    "先不換"
+   ]
+  },
+  {
+   "name": "修改 · 結帳流程",
+   "doing": "修購物車數量 bug",
+   "status": "進行中",
+   "sessionId": "demo-2",
+   "address": "Leo",
+   "progress": 55,
+   "ctx": 44,
+   "ago": 0,
+   "cost": 3.1
+  },
+  {
+   "name": "測試 · App 上架",
+   "doing": "跑完整測試",
+   "status": "進行中",
+   "sessionId": "demo-3",
+   "address": "Mia",
+   "progress": 82,
+   "ctx": 26,
+   "ago": 2,
+   "cost": 1.8
+  },
+  {
+   "name": "研究 · 競品分析",
+   "doing": "整理三家定價",
+   "status": "待審",
+   "sessionId": "demo-4",
+   "address": "Noah",
+   "progress": 100,
+   "ctx": 52,
+   "ago": 6,
+   "cost": 0.9,
+   "summary": "三家定價整理成一張表，附建議"
+  },
+  {
+   "name": "文件 · 說明書",
+   "doing": "安裝步驟",
+   "status": "完成",
+   "sessionId": "demo-5",
+   "address": "Zoe",
+   "progress": 100,
+   "ctx": 12,
+   "ago": 15,
+   "faded": true
+  },
+  {
+   "name": "ChatGPT · 行銷文案",
+   "doing": "寫三版標語",
+   "status": "進行中",
+   "sessionId": "sat:demo-6",
+   "ago": 0
+  },
+  {
+   "name": "Antigravity · 資料清理",
+   "doing": "整理表格格式",
+   "status": "進行中",
+   "sessionId": "sat:demo-7",
+   "ago": 1
+  }
+ ],
+ "runs": [
+  {
+   "label": "完整測試",
+   "fraction": 0.82,
+   "name": "Mia",
+   "eta": 240
+  },
+  {
+   "label": "影片轉檔",
+   "fraction": 0.35,
+   "name": "Leo"
+  }
+ ],
+ "heat": {
+  "temp": 62,
+  "level": "ok"
+ },
+ "paused": false,
+ "auditBusy": false,
+ "disks": [
+  {
+   "name": "內建",
+   "used": 58,
+   "freeGB": 412,
+   "totalGB": 994
+  },
+  {
+   "name": "Projects",
+   "used": 71,
+   "freeGB": 580,
+   "totalGB": 2000
+  }
+ ],
+ "cool": {
+  "level": "ok",
+  "cpuMax": 62,
+  "gpuMax": 48,
+  "ssd": 41,
+  "pcoreMHz": 3500,
+  "ecoreMHz": 2400,
+  "guardMode": "curve",
+  "guardRunning": true,
+  "gpuThrottlePercent": 0,
+  "clockThrottled": false,
+  "thermalPressure": "Nominal",
+  "maxToday": 74,
+  "fan": {
+   "rpm": 1850,
+   "max": 4900,
+   "min": 1000
+  },
+  "top": [
+   {
+    "name": "Xcode",
+    "cpu": 38
+   },
+   {
+    "name": "Chrome",
+    "cpu": 12
+   },
+   {
+    "name": "Orbit42",
+    "cpu": 6
+   }
+  ]
+ },
+ "captain": {
+  "id": "demo-c",
+  "text": "官網首頁兩版都好了，在等你選；結帳的 bug 找到原因，正在修。",
+  "at": "2026-11-29T14:17:49.341275+00:00"
+ }
+}
