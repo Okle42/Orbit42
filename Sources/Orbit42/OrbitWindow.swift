@@ -228,8 +228,10 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
         (w.content as? ModelView)?.cancel(); closeSat(id)
     }
     /// 3D／圖片開在衛星裡：指定的衛星（scripts/orbit3d 帶 sat 或 job）；沒指定＝最上面那顆開著的；一顆都沒有才另開獨立視窗
+    /// 11-29：帶了 job 卻對不到衛星（背景 session 還沒掛上來）⇒ 先把它接成衛星；接不了（session 不在了）⇒ 最上面那顆。
+    /// 以前這裡直接開獨立視窗，而且一個檔一個（orbit3d 一次給 4 個檔就冒 4 個）
     func openView(_ url: URL, sat: String = "", job: String = "") {
-        let id = pickSat(sat: sat, job: job)
+        let id = targetSat(sat: sat, job: job)
         guard let id else { openModel(url); return }
         // 同一個檔原本開在獨立視窗 ⇒ 吃進來
         for (k, x) in satWins where k.hasPrefix("3d-") && (x.content as? ModelView)?.url?.standardizedFileURL == url.standardizedFileURL { closeModel(x) }
@@ -260,7 +262,7 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
     }
     /// 網頁開在衛星裡（同一顆衛星一個網頁面板，再開就換網址）
     func openWeb(_ url: URL?, sat: String = "", job: String = "") {
-        guard let id = pickSat(sat: sat, job: job) else { toast("沒有開著的衛星可以放網頁"); return }
+        guard let id = targetSat(sat: sat, job: job) else { toast("沒有開著的衛星可以放網頁"); return }
         let v = webPane(id)
         showMoon(id, "web")
         if let url { v.open(url) } else { v.focusAddress() }
@@ -307,7 +309,16 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
         if !sat.isEmpty, host.has(sat) { return sat }
         if let s = host.sat(job: job) { return s }
         guard sat.isEmpty, job.isEmpty else { return nil }
-        return satWins.filter { !$0.key.hasPrefix("3d-") && !$0.value.isHidden && $0.value.wantShown }
+        return topSat()
+    }
+    /// orbit3d／網頁用：指定的那顆 → 帶 job 但還沒掛上來就接上 → 都不行就最上面那顆
+    func targetSat(sat: String, job: String) -> String? {
+        if let id = pickSat(sat: sat, job: job) { return id }
+        if !job.isEmpty, let id = host.attachLive(job: job) { return id }
+        return topSat()
+    }
+    private func topSat() -> String? {
+        satWins.filter { !$0.key.hasPrefix("3d-") && !$0.value.isHidden && $0.value.wantShown }
             .max { ($0.value.layer?.zPosition ?? 0) < ($1.value.layer?.zPosition ?? 0) }?.key
     }
     func moonViews(_ id: String) -> [String: NSView] { moons[id] ?? [:] }

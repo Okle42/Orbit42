@@ -463,12 +463,14 @@ extension OrbitWindow {
         guard !test else { return }
         DistributedNotificationCenter.default().addObserver(forName: Self.openNote, object: nil, queue: .main) { n in
             guard let path = n.object as? String else { return }
-            let sat = n.userInfo?["sat"] as? String ?? "", job = n.userInfo?["job"] as? String ?? ""
-            MainActor.assumeIsolated {
-                if n.userInfo?["kind"] as? String == "web" { if let u = WebPane.parse(path) { OrbitWindow.shared.openWeb(u, sat: sat, job: job) } }
-                else { OrbitWindow.shared.openView(URL(fileURLWithPath: path), sat: sat, job: job) }
-            }
+            let sat = n.userInfo?["sat"] as? String ?? "", job = n.userInfo?["job"] as? String ?? "", kind = n.userInfo?["kind"] as? String ?? ""
+            MainActor.assumeIsolated { OrbitWindow.shared.openFromScript(path, sat: sat, job: job, kind: kind) }
         }
+    }
+    /// scripts/orbit3d 送來的一筆（測試直接呼叫這裡，不走系統廣播）
+    func openFromScript(_ path: String, sat: String, job: String, kind: String) {
+        if kind == "web" { if let u = WebPane.parse(path) { openWeb(u, sat: sat, job: job) } }
+        else { openView(URL(fileURLWithPath: path), sat: sat, job: job) }
     }
     func pickModel(into v: ModelView? = nil, sat: String = "") {
         let p = NSOpenPanel()

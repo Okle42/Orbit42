@@ -257,6 +257,20 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     func name(_ id: String) -> String { sats[id]?.name ?? id }
     /// 這個背景工作（job 編號）是哪一顆衛星
     func sat(job: String) -> String? { job.count < 6 ? nil : sats.values.first { $0.attachedJob.map { $0.hasPrefix(job) || job.hasPrefix($0) } ?? false }?.id }
+    /// 11-29 Keng「3D 開在衛星終端機之外、單獨的視窗，還開了兩三個」：背景 session 跑 scripts/orbit3d，但它還沒掛成衛星
+    /// （Keng 沒點開它）⇒ 以前對不到就一個檔開一個獨立視窗。現在先把這個活著的 session 接成衛星（跟球上點它一樣），再開在它上面。
+    /// 剛按叉叉關掉的不叫醒。測試：ORBIT_TEST_LIVE_JOB＝假裝這個 job 活著（不讀真的 session）
+    func attachLive(job: String) -> String? {
+        guard job.count >= 6, !recentlyClosed(job) else { return nil }
+        var r: (job: String, name: String, cwd: String)?
+        if let t = ProcessInfo.processInfo.environment["ORBIT_TEST_LIVE_JOB"] { if t == job { r = (job, "測試背景", NSHomeDirectory()) } }
+        else if let x = NicknameStore.liveSessions().first(where: { $0.jobId.map { $0.hasPrefix(job) || job.hasPrefix($0) } ?? false }), let j = x.jobId {
+            r = (j, x.name ?? j, x.cwd)
+        }
+        guard let r else { return nil }
+        userContentController(WKUserContentController(), didReceive: FakeMessage(["action": "attach", "job": r.job, "name": r.name, "cwd": r.cwd]))
+        return sat(job: r.job)
+    }
     func has(_ id: String) -> Bool { sats[id] != nil }
     /// 測試：某一家的衛星（最後開的那顆）
     func satForTest(_ brain: Brain) -> Satellite? { order.reversed().compactMap { sats[$0] }.first { $0.brain == brain && !$0.id.hasPrefix("cmd-") } }
