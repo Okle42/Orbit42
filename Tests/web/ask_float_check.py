@@ -232,7 +232,7 @@ async function nextKeys() {
   key("2"); ok(S().cur === "s2|a:B", "0.5 秒內數字鍵也不算");
   key("ArrowRight"); ok(S().cur === "s3|a:C", "不點擊直接 → 作用（方向鍵不鎖）"); key("ArrowLeft"); ok(S().cur === "s2|a:B", "←");
   await wait(560); key("2"); ok(S().undo === "s2|a:B" && S().cur === "s3|a:C", "不點擊直接按 2 答 B"); ok(S().armed, "還有 C：照留鍵盤");
-  await wait(560); key("Enter"); ok(S().undo === "s3|a:C" && !S().visible.length, "Enter 答最後一題 C"); ok(!S().armed, "沒有下一題了：解除"); ok(!posted("askFocusBack").length, "鍵盤答的：倒數中先不還（多按的鍵不掉進終端機）");
+  await wait(560); key("Enter"); ok(S().undo === "s3|a:C" && !S().visible.length, "Enter 答最後一題 C"); ok(!S().armed, "沒有下一題了：解除"); ok(posted("askFocusBack").length === 1, "最後一題鍵盤答完焦點立刻回原視窗（不等 3 秒，T1130052515）"); ok(!!el("[data-undo]"), "3 秒復原照舊在"); ok(JSON.parse(sized).mode !== "hidden", "卡片照舊倒數後才收");
   key("Enter"); key("1"); await wait(3300); ok(sends().map(x => x.askId + ":" + x.option).join() === "A:好，照做,B:乙,C:好，照做", "各一次、沒有連答 " + sends().map(x => x.askId + ":" + x.option));
   up(); await wait(1700); ok(JSON.parse(sized).mode === "hidden", "最後一題答完卡片收掉"); ok(posted("askFocusBack").length >= 1, "收掉後焦點還給原視窗");
   await fresh("滑鼠答完接著鍵盤", Q("s1", "A"), Q("s2", "B")); await wait(560); tap(opt(0)); ok(S().cur === "s2|a:B" && S().armed && !posted("askFocusBack").length, "滑鼠答 A 後鍵盤留在 B");

@@ -348,9 +348,10 @@ function sendLater(c, msg, label, byMouse) {
   drafts.delete(key); sent.set(key, {}); document.activeElement?.blur?.();
   disarm(); cur = null; lock(); render();
   // 11-30 T1130043159 Keng「答完一題後也要能直接用鍵盤答下一題」：還有下一題 ⇒ 鍵盤留著、停在下一題（選取回到建議），方向鍵馬上能用；
-  // 數字鍵、Enter 照舊鎖 0.5 秒（一個按鍵不會連答兩題）。沒有下一題 ⇒ 用滑鼠答的馬上還焦點；用鍵盤答的等卡片真的收掉才還（size()），多按的鍵不會掉進終端機
+  // 數字鍵、Enter 照舊鎖 0.5 秒（一個按鍵不會連答兩題）。沒有下一題 ⇒ 鍵盤、滑鼠答的都當下還焦點（11-30 T1130052515 Keng「最後一題答完要馬上還鍵盤，不要等 3 秒」；
+  // 已知：連按的第二下會直接打進終端機，Keng 接受）。3 秒復原照舊用滑鼠點
   if (keep && open && document.body.classList.contains("open") && visible().length && !ghost) { armed = true; document.body.classList.add("armed"); }
-  else if (byMouse) post({ action: "askFocusBack" });
+  else post({ action: "askFocusBack" });
 }
 function collapse(back) { open = false; post({ action: "askOpen", open }); disarm(); document.activeElement?.blur?.(); if (ghost) { clearTimeout(ghost.t); ghost = null; cur = null; } render(); if (back) post({ action: "askFocusBack" }); }      // 收起（稍後、Esc）焦點還給原本的終端機；跳走（jump）由 focus 接手
 /* 11-30 T1130034649 Keng：從羅盤點開就能直接用鍵盤（不用再點卡片一下）。他親手點羅盤、或沒在用時自動展開（askGo，原生端判斷 10 秒沒打字捲動）才收；戰情列叫出、搖桿不收 */
