@@ -212,6 +212,10 @@ final class ModelView: NSView {
     var isImage: Bool { !flat.isHidden }
     var hasPicture: Bool { picture.image != nil }
     private var root = SCNNode(), loaded: ModelLoader.Loaded?, wire = false
+    /// 11-30 Keng（T1130005813）：「透視」＝X 光，零件半透明、不寫深度、雙面；外框邊線照常畫。跟「線框」可同時開
+    private(set) var xray = false
+    static let xrayAlpha: CGFloat = 0.3
+    private var xrayOld: [ObjectIdentifier: (CGFloat, Bool, Bool, SCNTransparencyMode)] = [:]
     private var picked: (SCNMaterial, Any?)?
     private var token = 0
     private var process: Process?
@@ -233,10 +237,12 @@ final class ModelView: NSView {
         scn.antialiasingMode = .multisampling4X; scn.rendersContinuously = false
         scn.onPick = { [weak self] n in self?.pick(n) }
         addSubview(scn)
-        for (i, t) in ["等角", "前", "右", "上", "線框", "開啟⋯"].enumerated() {
+        for (i, t) in ["等角", "前", "右", "上", "線框", "透視", "開啟⋯"].enumerated() {
             let b = NSButton(title: t, target: self, action: #selector(tap(_:)))
             b.tag = i; b.bezelStyle = .inline; b.font = .systemFont(ofSize: 11)
-            bar.addArrangedSubview(b); if i < 5 { viewButtons.append(b) }
+            if i == 4 || i == 5 { b.setButtonType(.pushOnPushOff) }     // 開著的時候按鈕亮著
+            if i == 5 { b.toolTip = "透視：零件變半透明，看得到裡面（再按一次回原樣）" }
+            bar.addArrangedSubview(b); if i < 6 { viewButtons.append(b) }
         }
         // 11-26 H：跟旁邊「等角／前／右⋯」同一風格（.inline 膠囊、11 點字、字色跟按鈕一樣），深淺色主題都跟著系統外觀
         files.bezelStyle = .inline; files.isBordered = true; files.font = .systemFont(ofSize: 11)
@@ -273,10 +279,35 @@ final class ModelView: NSView {
     }
     @objc private func tap(_ b: NSButton) {
         switch b.tag {
-        case 4: wire.toggle(); scn.debugOptions = wire ? [.renderAsWireframe] : []
-        case 5: onOpenPanel()
+        case 4: wire.toggle(); b.state = wire ? .on : .off; scn.debugOptions = wire ? [.renderAsWireframe] : []
+        case 5: setXray(!xray)
+        case 6: onOpenPanel()
         default: look(b.tag)
         }
+    }
+
+    /// 透視開關（測試也直接叫）；換檔／重新載入後 applyXray() 會再套一次
+    func setXray(_ on: Bool) {
+        xray = on
+        viewButtons.first { $0.tag == 5 }?.state = on ? .on : .off
+        applyXray()
+    }
+    private func applyXray() {
+        root.enumerateHierarchy { n, _ in
+            guard n.name != "edges", let g = n.geometry else { return }
+            for m in g.materials {
+                let k = ObjectIdentifier(m)
+                if xray {
+                    if xrayOld[k] == nil { xrayOld[k] = (m.transparency, m.writesToDepthBuffer, m.isDoubleSided, m.transparencyMode) }
+                    m.transparency = Self.xrayAlpha; m.writesToDepthBuffer = false; m.isDoubleSided = true; m.transparencyMode = .singleLayer
+                } else if let (t, d, s, mode) = xrayOld[k] {
+                    m.transparency = t; m.writesToDepthBuffer = d; m.isDoubleSided = s; m.transparencyMode = mode
+                }
+            }
+        }
+        if !xray { xrayOld = [:] }
+        // 邊線最後畫，不被半透明零件蓋糊
+        root.enumerateHierarchy { n, _ in if n.name == "edges" { n.renderingOrder = xray ? 10 : 0 } }
     }
 
     @objc private func close() { onShut?() }
@@ -331,7 +362,8 @@ final class ModelView: NSView {
                 case .success(let l):
                     self.phoneData = l.phone; self.phoneVer += 1
                     self.loaded = l; self.message.isHidden = true
-                    self.root.addChildNode(l.node); self.summary(); self.baseInfo = self.info.stringValue; self.look(0); self.onLoaded(true)
+                    self.root.addChildNode(l.node); if self.xray { self.xrayOld = [:]; self.applyXray() }
+                    self.summary(); self.baseInfo = self.info.stringValue; self.look(0); self.onLoaded(true)
                 case .failure(let e):
                     self.message.stringValue = e.localizedDescription; self.onLoaded(false)
                 }
@@ -384,6 +416,7 @@ final class ModelView: NSView {
                 if let (m, old) = self.picked { m.emission.contents = old; self.picked = nil }
                 self.root.childNodes.forEach { $0.removeFromParentNode() }
                 self.root.addChildNode(l.node)
+                if self.xray { self.xrayOld = [:]; self.applyXray() }     // 重新載入後透視照樣開著
                 self.loaded = l; self.phoneData = l.phone; self.phoneVer += 1
                 self.message.isHidden = true
                 self.summary(); self.baseInfo = self.info.stringValue
