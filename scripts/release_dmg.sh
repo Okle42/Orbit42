@@ -34,6 +34,9 @@ fi
 log "組包 $VER（$(git rev-parse --short HEAD)）"
 rm -rf "$OUT"; mkdir -p "$OUT"
 ORBIT_ARCHS="${ORBIT_ARCHS-arm64 x86_64}" scripts/assemble_app.sh "$APP"
+# 去掉除錯符號：通用版（多架構）建置會在符號表留下 .o 檔和原始碼資料夾的路徑（534 處，strings 看不到、grep 看得到），
+# 正式 App 本來就該去掉（Xcode Archive 也會），執行檔也從 21MB 變 13MB。要在簽章前做，簽完再改會壞掉簽章
+strip -S -x "$APP/Contents/MacOS/Orbit42"
 # 匿名使用統計的收件網址只放進下載版（自己編的版本不送）：telemetry/deploy.py 部署後寫在 telemetry-admin.json
 TADMIN="$HOME/Library/Application Support/Orbit42/telemetry-admin.json"
 if [[ -f "$TADMIN" ]]; then
