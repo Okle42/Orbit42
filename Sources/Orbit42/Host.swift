@@ -258,6 +258,10 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     /// 這個背景工作（job 編號）是哪一顆衛星
     func sat(job: String) -> String? { job.count < 6 ? nil : sats.values.first { $0.attachedJob.map { $0.hasPrefix(job) || job.hasPrefix($0) } ?? false }?.id }
     func has(_ id: String) -> Bool { sats[id] != nil }
+    /// 測試：某一家的衛星（最後開的那顆）
+    func satForTest(_ brain: Brain) -> Satellite? { order.reversed().compactMap { sats[$0] }.first { $0.brain == brain && !$0.id.hasPrefix("cmd-") } }
+    func typeForTest(_ id: String, _ text: String) { type(id, text) }
+    func shutdownForTest() { shutdown() }
     func satName(_ id: String) -> String? { sats[id]?.name }      // WebAgent 問 Keng 時顯示是哪顆衛星
     var runningForeground: Int { sats.values.filter { $0.pty != nil && $0.attachedJob == nil }.count }
     func isAttached(_ id: String) -> Bool { sats[id]?.attachedJob != nil }
@@ -288,6 +292,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
 
     /// 11-23 iPhone App（經 Orbit42 網頁伺服器：Tailscale＋token，唯讀）：衛星清單與畫面
     func registerRemote() {
+        registerBrains()
         SphereEmbed.remoteSats = { [weak self] in
             // 附上 Claude 的 session id（手機點球上的 session 時，用這個對到是哪顆衛星）
             let dir = NSHomeDirectory() + "/.claude/sessions", fm = FileManager.default
@@ -355,7 +360,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
 
     func startTimers() {
-        tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pushSats(); self?.syncPhone() } }
+        tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pushSats(); self?.syncPhone(); self?.brainTick() } }
     }
 
     static var webDir: URL? {
@@ -499,6 +504,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
 
     private func start(_ s: Satellite, cols: Int, rows: Int) {
         s.exited = nil
+        s.startedAt = Date()
         // 淺色／深色先用環境變數告訴終端機程式（COLORFGBG：前景;背景，15＝白、0＝黑），有些程式只看這個
         let dark = theme != "light"
         guard let p = Pty(command: s.command, cwd: s.cwd, cols: cols, rows: rows, env: ["COLORFGBG": dark ? "15;0" : "0;15", "ORBIT_SAT": s.id]) else {
@@ -521,6 +527,14 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         p.onExit = { [weak self] code in
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 guard let self, let s = self.sats[id] else { return }
+                // 11-29 S2：接回舊對話的指令 8 秒內就結束（對話不見、官方參數改了）⇒ 改開新的一段，不要留一顆死掉的衛星
+                if let f = s.fallback, Date().timeIntervalSince(s.startedAt) < 8, let sz = s.pty?.size {
+                    print("resume failed (\(code)) → fresh: \(f)"); fflush(stdout)
+                    OrbitLog.restore("\(s.name)：接回對話失敗（結束碼 \(code)），改開新的對話")
+                    s.fallback = nil; s.command = f; s.conv = nil; s.pty = nil
+                    self.start(s, cols: sz.cols, rows: sz.rows); return
+                }
+                s.fallback = nil
                 s.exited = code; s.pty = nil
                 self.flush(); if let v = self.views[id] { Self.call(v, "window.orbitExit", [id, Int(code)]) }
                 self.pushSats(); self.onExited(id)
@@ -590,6 +604,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             guard let p = s.pty else { continue }
             var e = ["brain": s.brain.rawValue, "name": s.name, "cwd": s.cwd]
             if s.brain == .claude, let r = recs.first(where: { $0.pid == p.pid || Self.parent(of: $0.pid) == p.pid }) { e["sid"] = r.sessionId; e["cwd"] = r.cwd }
+            if s.brain != .claude, let c = s.brain.conversation(openFiles: ProcFiles.treePaths(p.pid)) ?? s.conv { e["conv"] = c }   // 11-29 S2：Antigravity／ChatGPT 記對話 id
             addWeb(&e, id); addModel(&e, id)
             out.append(e)
         }
@@ -681,10 +696,53 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             let sid = brain == .claude && e["sid"].map(hasTranscript) == true ? e["sid"] : nil
             // 11-24：以前直接開的 Claude 衛星，重開時改成背景 session 接回（之後再重開就不會被關掉）
             if brain == .claude, Self.useBackground { openBackground(name: name, cwd: cwd, resume: sid); continue }
-            let cmd = sid.map { brain.command + " --resume " + $0 } ?? brain.command
+            // 11-29 S2：Antigravity／ChatGPT 有記到對話、紀錄也還在 ⇒ 用官方參數接回；接不回（一開就結束）自動改開新的
+            let conv = brain != .claude ? e["conv"].flatMap { brain.hasConversation($0) ? $0 : nil } : nil
+            let cmd = sid.map { brain.command + " --resume " + $0 } ?? conv.map(brain.resumeCommand) ?? brain.command
             let s = Satellite(id: UUID().uuidString.prefix(8).lowercased(), name: name, brain: brain, cwd: cwd, command: cmd)
+            if let conv { s.conv = conv; s.fallback = brain.command; OrbitLog.restore("\(name)：接回 \(brain.label) 對話 \(conv)") }
             add(s); onOpen(s.id); reopenWeb(e, sat: s.id); reopenModel(e, sat: s.id)
         }
+    }
+
+    // MARK: 11-29 S2 Antigravity／ChatGPT 衛星：戰情列表＋行星、狀態、對話 id
+    /// 球體上的列（Claude 衛星有看板卡片，這裡只給別家）；登入／安裝用的臨時視窗（cmd-）不列
+    func extraTeam(now: Date = Date()) -> [[String: Any]] {
+        order.compactMap { id -> [String: Any]? in
+            guard let s = sats[id], s.brain != .claude, !id.hasPrefix("cmd-"), s.pty != nil, s.exited == nil else { return nil }
+            let st = SatStatus.of(lastOutput: s.lastOutput, lastKey: lastKey[id], worked: s.workedKey != nil && s.workedKey == lastKey[id], hint: s.hint, now: now)
+            let dir = s.cwd == NSHomeDirectory() ? "家目錄" : (s.cwd as NSString).lastPathComponent
+            var t: [String: Any] = ["name": s.name, "doing": st.doing, "status": st.status, "sessionId": "sat:" + id,
+                                    "summary": "\(s.brain.label) 衛星 · \(dir)", "reason": st.doing]
+            if s.lastOutput > .distantPast { t["ago"] = max(0, Int(now.timeIntervalSince(s.lastOutput) / 60)) }
+            return t
+        }
+    }
+    private func registerBrains() {
+        SphereEmbed.extraTeam = { [weak self] in self?.extraTeam() ?? [] }
+        SphereEmbed.focusExtra = { [weak self] sid in
+            guard let self, sid.hasPrefix("sat:") else { return false }
+            let id = String(sid.dropFirst(4))
+            guard self.sats[id] != nil else { return false }
+            self.onOpen(id); return true
+        }
+    }
+    /// 每秒：忙過就記下（之後停了＝待審）、狀態變了叫球體重推、每 5 秒看一次對話 id
+    func brainTick() {
+        var changed = false
+        for (id, s) in sats where s.brain != .claude && !id.hasPrefix("cmd-") {
+            guard let p = s.pty, s.exited == nil else { if s.shownStatus != nil { s.shownStatus = nil; changed = true }; continue }
+            let key = lastKey[id]
+            if s.lastOutput != s.hintAt { s.hintAt = s.lastOutput; s.hint = s.brain.busyHint(Brain.plainTail(s.snapshot())) }   // 有新輸出才重看提示列
+            let st = SatStatus.of(lastOutput: s.lastOutput, lastKey: key, worked: s.workedKey != nil && s.workedKey == key, hint: s.hint)
+            if st.busy, key != nil { s.workedKey = key }
+            if st.status != s.shownStatus { s.shownStatus = st.status; changed = true }
+            if Date().timeIntervalSince(s.convCheckedAt) > 5 {
+                s.convCheckedAt = Date()
+                if let c = s.brain.conversation(openFiles: ProcFiles.treePaths(p.pid)), c != s.conv { s.conv = c; print("conv \(id) \(s.brain.rawValue) \(c)"); fflush(stdout) }
+            }
+        }
+        if changed { SphereEmbed.refresh() }
     }
 
     func shutdown() { saveForRestore(); for s in sats.values { s.pty?.hangup() } }

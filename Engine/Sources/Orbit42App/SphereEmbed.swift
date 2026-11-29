@@ -34,6 +34,13 @@ public enum SphereEmbed {
     public static var openSession: ((SessionRef) -> Bool)?
     /// 球體工具列「＋ 新衛星」（brain：claude／gemini／codex）
     public static var newSatellite: ((String) -> Void)?
+    /// 11-29 S2：不是 Claude 的衛星（Antigravity、ChatGPT）沒有看板卡片 ⇒ 宿主直接給戰情列表／行星的列
+    /// （跟 payload 的 team 同格式：name、doing、status＝進行中／待審／待辦、sessionId 一律 "sat:" 開頭）。Orbit42 設定
+    @MainActor public static var extraTeam: (() -> [[String: Any]])?
+    /// 點到 "sat:" 開頭的列／行星：交給宿主打開那顆衛星；回 false＝找不到
+    @MainActor public static var focusExtra: ((String) -> Bool)?
+    /// 宿主的衛星狀態變了：球體馬上重推一次（不用等 10 秒）
+    @MainActor public static func refresh() { for h in hosts { h.repush() } }
     /// 11-26 看板視窗拿掉後，「有沒有人在看」改看宿主（Orbit42）主視窗：在前景、沒縮到 Dock、沒被完全蓋住。宿主可換掉
     public static var hostOnScreen: () -> Bool = {
         NSApp.isActive && NSApp.windows.contains { $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible) && $0.title == "Orbit42" }

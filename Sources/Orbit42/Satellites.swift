@@ -22,11 +22,20 @@ final class Satellite: @unchecked Sendable {
     var name: String
     let brain: Brain
     let cwd: String
-    let command: String
+    var command: String
     let attachedJob: String?          // background Claude session we attached to (not started by Orbit42)
     var pty: Pty?
     var exited: Int32?
     var lastOutput = Date.distantPast
+    // 11-29 S2（Antigravity／ChatGPT）：對話 id（重開接回用）、上次按鍵後有沒有真的忙過、戰情列上一次的狀態
+    var conv: String?
+    var convCheckedAt = Date.distantPast
+    var workedKey: Date?
+    var shownStatus: String?
+    var hint: Bool?                   // 畫面提示列說它在工作（nil＝看不出來）
+    var hintAt = Date.distantPast
+    var startedAt = Date.distantPast
+    var fallback: String?             // 接回對話的指令一開就結束 ⇒ 改用這個重開一次（新的對話）
     private(set) var scrollback = Data()     // replayed when the terminal panel is reopened
     private(set) var total = 0               // 11-23 iPhone App：開始到現在一共輸出幾個位元組（手機照這個位置續讀）
     private let lock = NSLock()

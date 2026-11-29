@@ -104,6 +104,11 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         switch a {
         case "ready": loaded = true; sent = nil; push(); pushPrefs(); pushAskFloat()
         case "focus":
+            if let sid = str("sessionId"), sid.hasPrefix("sat:") {          // 11-29 S2：Antigravity／ChatGPT 衛星（沒有看板卡片）
+                if blocked { return say("測試：不打開這顆衛星。") }
+                if SphereEmbed.focusExtra?(sid) != true { say("這顆衛星已經不在了。") }
+                return
+            }
             guard let c = card(str("sessionId")) else { return say("找不到這個 session 了。") }
             jump(c)
         case "speak": speak(str("text") ?? "")
@@ -373,7 +378,8 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
             if let code = env[desk ? "ORBIT_TEST_SPHERE_DESK_JS" : "ORBIT_TEST_SPHERE_JS"] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak self] in self?.web.evaluateJavaScript(code) }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+            let delay = env["ORBIT_TEST_SPHERE_SHOT_DELAY"].flatMap(Double.init) ?? 12      // 11-29：要等衛星做完事再拍的測試可以拉長
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 self?.web.takeSnapshot(with: nil) { img, _ in
                     guard let img, let t = img.tiffRepresentation, let r = NSBitmapImageRep(data: t),
                           let png = r.representation(using: .png, properties: [:]) else { print("sphere shot failed"); fflush(stdout); return }
@@ -412,6 +418,7 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         if let a = SphereAudit.latest() { o["audit"] = a }
         if let c = SphereCool42.read() { o["cool"] = c }        // 11-23 Keng：cool42 面板併進球體（風扇、時脈降頻、吃 CPU 的程式、風扇模式）       // 11-22 Keng：自檢原子環（流量架構自檢的優化建議，不是用量）
         o["auditBusy"] = SphereAudit.busy
+        Self.addExtra(&o, SphereEmbed.extraTeam?() ?? [])
         // v4 A：秘書最後一句（網頁判斷是不是回覆剛交辦的事）
         if let l = model.captainThread.last(where: { $0.role == .captain }) {
             o["captain"] = ["id": l.id, "text": String(l.text.prefix(400)), "at": l.at.map { Stamp.iso($0) } ?? ""]
@@ -426,6 +433,14 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         web.evaluateJavaScript("window.karaUpdate && window.karaUpdate(\(s))")
     }
 
+    func repush() { push() }
+    /// 11-29 S2：宿主給的衛星列（Antigravity／ChatGPT）接在看板卡片後面，session 數一起算（純函式，方便測）
+    nonisolated static func addExtra(_ o: inout [String: Any], _ extra: [[String: Any]]) {
+        let rows = extra.filter { ($0["sessionId"] as? String)?.hasPrefix("sat:") == true }
+        guard !rows.isEmpty else { return }
+        o["team"] = (o["team"] as? [[String: Any]] ?? []) + rows
+        o["sessions"] = (o["sessions"] as? Int ?? 0) + rows.count
+    }
     /// 網頁要的資料（純函式，方便測）
     static func payload(_ cards: [BoardCard], _ limits: RateLimits?, runs: [RunProgress] = [], heat: CoolState? = nil, now: Date = Date(), order: [String] = [], ordered: Bool = false) -> [String: Any] {
         let people = cards.filter { !$0.id.contains("#") }
