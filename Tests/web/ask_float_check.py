@@ -117,7 +117,7 @@ async function checks() {
   for (const w of [560, 440, 240]) { askMax(w, 900); await wait(60); const c = el("#card"); ok(c.scrollWidth <= c.clientWidth, w + " 寬不可橫向裁字"); for (const x of c.querySelectorAll(".q,.opt,.sum,.nm")) ok(x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).display === "inline", w + " 裁字 " + x.className); ok(JSON.parse(sized).h >= Math.min(c.scrollHeight, 900) - 2, "回報高度夠"); }
   askMax(440, 260); await wait(60); ok(el("#card").getBoundingClientRect().height <= 261 && el("#card").scrollHeight > 261 && getComputedStyle(el("#card")).overflowY === "auto", "矮視窗可以捲到全部");
   const bg = getComputedStyle(el("#box")).backgroundColor; ok(!/rgba/.test(bg), "不透明底 " + bg); up(); await wait(1700); ok(JSON.parse(sized).mode === "hidden" || S().undo, "沒題就收");
-  await reviews(); await stacks(); await opens(); await picks(); await roseKeys();
+  await reviews(); await stacks(); await opens(); await picks(); await roseKeys(); await nextKeys();
 }
 /* T1125120137 縮起時新題自動展開 */
 async function opens() {
@@ -220,6 +220,27 @@ async function roseKeys() {
   await wait(560); tap(el("[data-later]")); askPosted.length = 0; ev(el("#strip"), "pointerdown", { screenX: 10, screenY: 10 }); ev(document, "pointermove", { screenX: 60, screenY: 40 }); ev(el("#strip"), "pointerup"); ev(el("#strip"), "click");
   ok(!S().open && !posted("askKey").length, "拖羅盤不算點開、不要焦點");
 }
+/* 11-30 T1130043159 Keng「答完一題後也要能直接用鍵盤答下一題」 */
+async function nextKeys() {
+  askMax(440, 900); askRestore(true);
+  const padAt = () => [...document.querySelectorAll(".opt")].findIndex(b => b.classList.contains("pad"));
+  await fresh("鍵盤答完接下一題", Q("s1", "A"), Q("s2", "B", { options: ["甲", "乙（建議）", "丙", "丁"] }), Q("s3", "C"));
+  tap(el("#card .tag")); await wait(560); key("1"); ok(S().undo === "s1|a:A" && S().cur === "s2|a:B", "答 A 停在 B");
+  ok(S().armed, "還有下一題：鍵盤留著"); ok(!posted("askFocusBack").length, "不還焦點"); ok(padAt() === -1, "選取回到建議");
+  key("ArrowDown"); ok(padAt() === 2, "不點擊直接 ↓ 作用在 B " + padAt()); key("ArrowUp"); ok(padAt() === 1, "↑");
+  key("Enter"); ok(S().undo === "s1|a:A" && S().cur === "s2|a:B", "0.5 秒內 Enter 不連答");
+  key("2"); ok(S().cur === "s2|a:B", "0.5 秒內數字鍵也不算");
+  key("ArrowRight"); ok(S().cur === "s3|a:C", "不點擊直接 → 作用（方向鍵不鎖）"); key("ArrowLeft"); ok(S().cur === "s2|a:B", "←");
+  await wait(560); key("2"); ok(S().undo === "s2|a:B" && S().cur === "s3|a:C", "不點擊直接按 2 答 B"); ok(S().armed, "還有 C：照留鍵盤");
+  await wait(560); key("Enter"); ok(S().undo === "s3|a:C" && !S().visible.length, "Enter 答最後一題 C"); ok(!S().armed, "沒有下一題了：解除"); ok(!posted("askFocusBack").length, "鍵盤答的：倒數中先不還（多按的鍵不掉進終端機）");
+  key("Enter"); key("1"); await wait(3300); ok(sends().map(x => x.askId + ":" + x.option).join() === "A:好，照做,B:乙,C:好，照做", "各一次、沒有連答 " + sends().map(x => x.askId + ":" + x.option));
+  up(); await wait(1700); ok(JSON.parse(sized).mode === "hidden", "最後一題答完卡片收掉"); ok(posted("askFocusBack").length >= 1, "收掉後焦點還給原視窗");
+  await fresh("滑鼠答完接著鍵盤", Q("s1", "A"), Q("s2", "B")); await wait(560); tap(opt(0)); ok(S().cur === "s2|a:B" && S().armed && !posted("askFocusBack").length, "滑鼠答 A 後鍵盤留在 B");
+  key("ArrowDown"); ok(padAt() === 1, "直接 ↓"); await wait(560); key("2"); ok(S().undo === "s2|a:B", "直接按 2 答 B"); await wait(3100);
+  await fresh("滑鼠答最後一題還焦點", Q("s1", "A")); await wait(560); tap(opt(0)); ok(posted("askFocusBack").length === 1 && !S().armed, "滑鼠答完沒下一題：馬上還焦點"); await wait(3100);
+  await fresh("補充框送出後", Q("s1", "A"), Q("s2", "B")); const t = el("textarea"); press(t); t.focus(); t.value = "x"; ev(t, "input"); key("Enter", { metaKey: true }, t); ok(S().cur === "s2|a:B" && S().armed && document.activeElement !== el("textarea"), "⌘Enter 送出後停在 B、鍵盤留著、不在輸入框裡");
+  const t2 = el("textarea"); press(t2); t2.focus(); t2.value = "ab"; t2.setSelectionRange(2, 2); key("ArrowLeft", {}, t2); key("ArrowDown", {}, t2); ok(S().cur === "s2|a:B" && padAt() === -1, "補充框裡方向鍵照常"); t2.blur(); t2.value = ""; ev(t2, "input"); await wait(3100);
+}
 /* Gavin5 複核（T1125041307）的反例 */
 const pos = () => [...document.querySelectorAll(".opt")].map(o => { const r = o.getBoundingClientRect(), v = JSON.parse(sized); return [r.left, r.top - v.h, r.width, r.height].map(Math.round).join(); }).join(" ");      // 卡片貼右下：對視窗下緣的位置
 async function reviews() {
@@ -247,7 +268,7 @@ async function shot() {
   up(...qs); if (CASE.endsWith("strip")) collapse(false); if (CASE.endsWith("undo")) { await wait(560); tap(opt(0)); }
 }
 addEventListener("load", async () => {
-  try { if (CASE === "check") await Promise.race([checks(), wait(340000).then(() => fails.push("跑太久，停在 " + name))]); else await shot(); } catch (e) { fails.push(name + " 例外 " + e.stack); }
+  try { if (CASE === "check") await Promise.race([checks(), wait(440000).then(() => fails.push("跑太久，停在 " + name))]); else await shot(); } catch (e) { fails.push(name + " 例外 " + e.stack); }
   if (CASE === "check") fetch("/result", { method: "POST", body: JSON.stringify({ n, fails }) });
 });
 """
@@ -270,7 +291,7 @@ srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(H, dir
 URL = f"http://127.0.0.1:{srv.server_port}/ask.html?"
 BASE = [CHROME, "--headless=new", "--no-first-run", "--hide-scrollbars"]
 p = subprocess.Popen(BASE + ["--remote-debugging-port=0", f"--user-data-dir={tmp}/r", "--window-size=700,1000", URL + "case=check"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-done.wait(360); p.terminate(); p.wait(20)
+done.wait(460); p.terminate(); p.wait(20)
 r = json.loads(got[0]) if got else {"n": 0, "fails": ["沒有結果（頁面沒跑完）"]}
 print(f"答案卡浮層：{r['n']} 項，失敗 {len(r['fails'])}")
 for x in r["fails"]: print("   ✗", x)

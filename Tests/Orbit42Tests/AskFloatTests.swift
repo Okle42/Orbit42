@@ -64,7 +64,7 @@ final class AskFloatTests: XCTestCase {
         f.handle(["action": "askFocusBack"]); XCTAssertTrue(w.firstResponder === term)
         // 卡片收掉時焦點不留在看不見的卡片上
         f.webView.testClick = true; w.makeFirstResponder(f.view); f.webView.testClick = false
-        f.handle(["action": "askSize", "mode": "hidden", "w": 0, "h": 0]); XCTAssertTrue(f.view.isHidden); XCTAssertFalse(w.firstResponder === f.view)
+        f.handle(["action": "askSize", "mode": "hidden", "w": 0, "h": 0]); XCTAssertTrue(f.view.isHidden); XCTAssertFalse(w.firstResponder === f.view); XCTAssertTrue(w.firstResponder === term, "收掉還給原本的終端機（T1130043159）")
         _ = r
     }
     /// 11-30 T1130034649：點羅盤展開（1.5 秒內真的點過）才給焦點；沒點、太久以前點的、使用中的自動展開都不給；收起還給終端機；捲動算使用中

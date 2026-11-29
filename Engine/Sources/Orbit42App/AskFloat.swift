@@ -417,6 +417,7 @@ public final class AskFloat: NSObject, WKScriptMessageHandler, WKNavigationDeleg
         if ready, most != told { told = most; call("window.askMax", [Double(most.width), Double(most.height)]) }
         let show = mode != "hidden" && !suppressed && size.width > 0 && size.height > 0
         if webView.isHidden == show {
+            if !show, let w = webView.window, w.firstResponder === webView { focusBack() }      // 收掉：先把焦點還給原本的視窗再藏（藏了 AppKit 會先清掉焦點；找不到才放空，T1130043159）
             webView.isHidden = !show
             if !show, let w = webView.window, w.firstResponder === webView { w.makeFirstResponder(nil) }
         }
