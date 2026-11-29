@@ -37,6 +37,8 @@ public enum SphereEmbed {
     /// 11-29 S2：不是 Claude 的衛星（Antigravity、ChatGPT）沒有看板卡片 ⇒ 宿主直接給戰情列表／行星的列
     /// （跟 payload 的 team 同格式：name、doing、status＝進行中／待審／待辦、sessionId 一律 "sat:" 開頭）。Orbit42 設定
     @MainActor public static var extraTeam: (() -> [[String: Any]])?
+    /// T1129212158 #4：Antigravity／ChatGPT 的額度列（name、pct＝已用％（讀不到就沒有）、note），額度卡 Claude 那幾列下面
+    @MainActor public static var extraQuota: (() -> [[String: Any]])?
     /// 點到 "sat:" 開頭的列／行星：交給宿主打開那顆衛星；回 false＝找不到
     @MainActor public static var focusExtra: ((String) -> Bool)?
     /// 宿主的衛星狀態變了：球體馬上重推一次（不用等 10 秒）

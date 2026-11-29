@@ -543,6 +543,7 @@
   <div class="row"><span class="t">5H</span><span>5 小時額度<span class="rs" id="r5"></span></span><span id="u5">--%</span><div class="meter seg ramp"><b id="m5"></b></div></div>
   <div class="row"><span class="t">7D</span><span>7 天額度<span class="rs" id="r7"></span></span><span id="u7b">--%</span><div class="meter seg ramp"><b id="m7"></b></div></div>
   <div class="row"><span class="t">CTX</span><span>記憶量<span class="rs" id="rc"></span></span><span id="uc">--%</span><div class="meter seg ramp"><b id="mc"></b></div></div>
+  <div id="brainQ"></div>
   <div class="fc" id="fc" hidden></div>
   <div class="qage" id="qage" hidden></div>
   <div id="sysWrap"></div>
@@ -1809,6 +1810,7 @@ function render() {
   $("r5").textContent = data.five_reset != null ? (data.five_reset < 1 ? "不到1分鐘後重置" : `${hm(data.five_reset)} 後重置`) : "";
   $("r7").textContent = data.seven_reset != null ? (data.seven_reset < 1 ? "不到1分鐘後重置" : `${hm(data.seven_reset)} 後重置`) : "";
   $("rc").textContent = top ? `最高：${top.name}` : "最近的 session";
+  renderBrainQuota();
   renderQuotaAge();
   if (!quotaStale()) track5(data.five_hour);
   const f = quotaStale() ? null : forecast(), fc = $("fc");
@@ -1822,6 +1824,18 @@ function render() {
   $("ns").textContent = data.sessions ?? "--";
   renderTeam();
   drawLinks();
+}
+/* T1129212158 #4：開著 Antigravity／ChatGPT 衛星時，那一家的額度接在 Claude 下面。讀得到＝真的百分比；讀不到＝寫原因、不畫刻度（不放假數字） */
+function renderBrainQuota() {
+  const box = $("brainQ"); if (!box) return;
+  const list = data.brainQuota || [], key = JSON.stringify(list);
+  if (box.dataset.k === key) return; box.dataset.k = key;
+  box.innerHTML = list.map(q => {
+    const tag = esc((q.name || "").slice(0, 2).toUpperCase()), has = typeof q.pct === "number";
+    return `<div class="row brainq"><span class="t">${tag}</span><span>${esc(q.name)}<span class="rs">${esc(q.note || "")}</span></span>`
+      + `<span>${has ? Math.round(q.pct) + "%" : "—"}</span>`
+      + (has ? `<div class="meter seg ramp"><b style="--p:${Math.max(0, Math.min(100, q.pct))}%"></b></div>` : "") + `</div>`;
+  }).join("");
 }
 /* v5 ④ 戰情卡 */
 const ST_COL = { "需要你": "var(--warn)", "進行中": "var(--ink)", "待審": "var(--gray)", "卡住": "var(--bad)", "完成": "var(--done)" };

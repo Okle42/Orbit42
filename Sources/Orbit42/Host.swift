@@ -738,8 +738,28 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             return t
         }
     }
+    /// 球體額度卡：開著 Antigravity／ChatGPT 衛星才列那一家（BrainQuota.swift）。ChatGPT 讀紀錄檔 ⇒ 30 秒讀一次
+    private var codexQuota: (BrainQuota.Codex?, Date)?
+    func extraQuota(now: Date = Date()) -> [[String: Any]] {
+        let live = Set(sats.values.filter { $0.brain != .claude && $0.pty != nil && $0.exited == nil && !$0.id.hasPrefix("cmd-") }.map(\.brain))
+        var out: [[String: Any]] = []
+        if live.contains(.codex) {
+            if codexQuota.map({ now.timeIntervalSince($0.1) > 30 }) ?? true { codexQuota = (BrainQuota.codexLatest(), now) }
+            out.append(BrainQuota.codexRow(codexQuota?.0, now: now).json)
+        }
+        if live.contains(.gemini) { out.append(BrainQuota.antigravity.json) }
+        return out
+    }
     private func registerBrains() {
         SphereEmbed.extraTeam = { [weak self] in self?.extraTeam() ?? [] }
+        SphereEmbed.extraQuota = { [weak self] in self?.extraQuota() ?? [] }
+        // 測試：ORBIT_TEST_QUOTA=1 ⇒ 不用真的開 ChatGPT／Antigravity 衛星，額度卡照兩家都開著畫（ChatGPT 讀本機真的紀錄）
+        if ProcessInfo.processInfo.environment["ORBIT_TEST_QUOTA"] != nil {
+            SphereEmbed.extraQuota = {
+                let rows = [BrainQuota.codexRow(BrainQuota.codexLatest()).json, BrainQuota.antigravity.json]
+                print("quota rows \(rows)"); fflush(stdout); return rows
+            }
+        }
         SphereEmbed.focusExtra = { [weak self] sid in
             guard let self, sid.hasPrefix("sat:") else { return false }
             let id = String(sid.dropFirst(4))
