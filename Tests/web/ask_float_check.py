@@ -61,6 +61,34 @@ async function checks() {
   await fresh("沒點過卡片不搶 ← →", Q("s1", "A"), Q("s2", "B")); ok(!S().armed, "還沒點卡片"); key("ArrowRight"); ok(S().cur === "s1|a:A", "沒點過卡片按 → 不切題（鍵留給終端機）");
   await fresh("只剩一題箭頭收起", Q("s1", "A"), Q("s2", "B")); up(Q("s1", "A")); await wait(560); ok(!vis(el("#prevQ")) && !vis(el("#nextQ")), "剩一題箭頭藏起"); ok(JSON.parse(sized).shapes.length === 1, "點擊範圍只剩卡片");
 
+  // 11-30 T1130000014：↑ ↓ 選答案、Enter 送目前選的；箭頭顏色深綠淺紅（--pk）
+  await fresh("上下選答案", Q("s1", "A", { options: ["甲", "乙（建議）", "丙", "丁"] }), Q("s2", "B"));
+  const padAt = () => [...document.querySelectorAll(".opt")].findIndex(b => b.classList.contains("pad"));
+  key("ArrowDown"); ok(padAt() === -1, "沒點過卡片按 ↓ 不動（鍵留給終端機）");
+  tap(el("#card .tag")); await wait(560); ok(S().armed, "點過卡片");
+  key("ArrowDown"); ok(padAt() === 2, "↓ 從建議（第 2 個）往下到第 3 個 " + padAt());
+  key("ArrowDown"); key("ArrowDown"); ok(padAt() === 3, "到最後一個就停");
+  key("ArrowUp"); key("ArrowUp"); key("ArrowUp"); key("ArrowUp"); ok(padAt() === 0, "↑ 到第一個就停");
+  const tq = el("textarea"); press(tq); tq.focus(); key("ArrowDown", {}, tq); ok(padAt() === 0, "補充說明框裡 ↓ 不動選取"); tq.blur();
+  key("ArrowRight"); ok(S().cur === "s2|a:B" && padAt() === -1, "換題選取回到建議");
+  key("ArrowLeft"); ok(S().cur === "s1|a:A" && padAt() === -1, "換回來也是建議");
+  await wait(560); key("Enter"); ok(S().undo === "s1|a:A", "沒動過 Enter＝建議"); await wait(3100);
+  ok(sends().length === 1 && sends()[0].option === "乙", "送的是建議「乙」 " + JSON.stringify(sends().map(x => x.option)));
+  await fresh("Enter 送目前選的", Q("s1", "A", { options: ["甲", "乙（建議）", "丙", "丁"] }));
+  tap(el("#card .tag")); await wait(560); key("ArrowDown"); key("ArrowDown"); key("Enter"); await wait(3100);
+  ok(sends().length === 1 && sends()[0].option === "丁", "選到第 4 個 Enter 送「丁」 " + JSON.stringify(sends().map(x => x.option)));
+  await fresh("數字鍵照舊", Q("s1", "A", { options: ["甲", "乙（建議）", "丙", "丁"] }));
+  tap(el("#card .tag")); await wait(560); key("ArrowDown"); key("1"); await wait(3100); ok(sends().length === 1 && sends()[0].option === "甲", "選取在丙、按 1 送甲");
+  await fresh("箭頭顏色", Q("s1", "A"), Q("s2", "B"));
+  const pk = () => getComputedStyle(document.documentElement).getPropertyValue("--pk").trim().toLowerCase();
+  for (const th of ["dark", "light"]) {
+    askTheme(th); await wait(50);
+    const want = th === "dark" ? "rgb(79, 195, 106)" : "rgb(215, 38, 27)", L = getComputedStyle(el("#prevQ")), R = getComputedStyle(el("#nextQ"));
+    ok(R.color === want && R.borderTopColor === want, th + " 右箭頭 " + R.color + " " + R.borderTopColor);
+    ok(L.color === want && +L.opacity < 0.5 && +R.opacity === 1, th + " 第一題左箭頭同色變淡 " + L.color + " " + L.opacity);
+  }
+  askTheme("dark");
+
   await fresh("看到一半被答掉", Q("s1", "A"), Q("s2", "B")); up(Q("s2", "B")); ok(S().ghost && (el("#over .st")?.textContent || "").includes("已經在別處"), "要明講"); ok(getComputedStyle(el(".opts")).pointerEvents === "none", "按鈕停用"); tap(el("#card")); key("1"); ok(!S().undo && !S().armed, "不可作答");
   await wait(1600); ok(S().cur === "s2|a:B" && S().locked, "自動換下一題並鎖住"); tap(opt(0)); ok(!S().undo, "換過去那一下不算");
   await fresh("打字中被答掉", Q("s1", "A"), Q("s2", "B")); const ta = el("textarea"); press(ta); ta.focus(); ta.value = "打到一半"; ev(ta, "input"); up(Q("s2", "B")); await wait(1700); ok(S().ghost && el("textarea") === ta && ta.value === "打到一半", "打字中不換題、字還在"); key("Enter", { metaKey: true }, ta); ok(!S().undo, "送不出去"); ta.blur(); await wait(60); ok(S().cur === "s2|a:B", "離開輸入框才換"); ok(el("textarea").value === "", "草稿不可跑到下一題");
