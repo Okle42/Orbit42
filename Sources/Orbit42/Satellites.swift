@@ -5,8 +5,9 @@ import Orbit42Core
 /// so login, tools and updates stay theirs (S2 turns this into a full adapter: status, resume, usage).
 enum Brain: String, CaseIterable, Sendable {
     case claude, codex, gemini
-    var label: String { ["claude": "Claude", "codex": "ChatGPT", "gemini": "Gemini"][rawValue]! }
+    var label: String { ["claude": "Claude", "codex": "ChatGPT", "gemini": "Antigravity"][rawValue]! }
     /// 11-23 Keng：所有 AI 都用最高權限開（跟他的 `ccc` = claude --dangerously-skip-permissions 一樣）
+    /// 11-29 Keng：畫面一律叫 Antigravity（rawValue 還是 gemini，舊的重開紀錄才對得上）
     /// Gemini 走 Antigravity CLI（2026-05 起取代 Gemini CLI，`agy --help` 確認有同名參數）；Codex 用它的全自動參數（本機還沒裝，未實測）
     var command: String {
         // 11-23 Keng「衛星終端機只要 Context」：球體已經顯示額度／溫度／風扇 ⇒ 這個衛星關掉 flightdeck 面板（狀態列腳本看 TERM_PROGRAM=Orbit42 只畫 Context）

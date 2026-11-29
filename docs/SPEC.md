@@ -30,7 +30,7 @@ Orbit42（這個 App）
 | 階段 | 內容 | 驗收 | 狀態 |
 |---|---|---|---|
 | S1 衛星終端機 | 球體＋「＋」開新衛星；點衛星打開它的真終端機（xterm.js＋虛擬終端機）；背景 session 也能 attach 進來看 | 在球體按「＋」開一顆新衛星，點開就是真的終端機，在裡面跟 Claude 做完一件事，全程不碰 Ghostty | 進行中 |
-| S2 大腦接口 | adapter：啟動、續接、狀態（忙／等你／做完）、額度；Claude → Codex → Antigravity（Gemini）→ Grok | 同一顆球上同時有 Claude 和 ChatGPT 的衛星 | 進行中（11-29）：Antigravity 衛星實測過——上戰情列表與行星（待辦／進行中／待審）、認出對話 id、重開用 `agy --conversation` 接回；ChatGPT 程式照同一套寫好，本機沒裝 codex、未實測；額度還沒做 |
+| S2 大腦接口 | adapter：啟動、續接、狀態（忙／等你／做完）、額度；Claude → Codex → Antigravity（Gemini）→ Grok | 同一顆球上同時有 Claude 和 ChatGPT 的衛星 | 進行中（11-29）：Antigravity、ChatGPT 衛星都實測過——上戰情列表與行星（待辦／進行中／待審）、認出對話 id、重開接回（`agy --conversation`／`codex resume`）；畫面一律叫 Antigravity（內部 id 仍是 gemini）；額度還沒做；Grok 未做 |
 | S3 登入 | 一打開先出登入畫面：Claude／ChatGPT／Gemini／Grok 的安裝與登入狀態，按登入在終端機跑官方登入；至少一家登入才能進入；球體「＋ 新衛星」只開登入過的大腦，選單有「帳號⋯」回登入頁 | 新電腦裝好就能登入使用 | 畫面完成（Claude 用 `claude auth status`、Gemini 讀 ~/.gemini/google_accounts.json、ChatGPT 看 ~/.codex/auth.json） |
 | S4 cool42 併入 | 閘門（AI 開重工作前先問）與風扇守護程式改由系統管理 | 不另外裝 cool42 也有完整功能 | |
 | S6 系統化 | 開機自動進 Orbit42（登入項目）、全螢幕桌面模式、像 macOS 登入畫面一樣先登入、Dock／選單列整合 | 開機後不用碰其他 App 就能工作 | |

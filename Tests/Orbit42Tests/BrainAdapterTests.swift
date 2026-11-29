@@ -67,11 +67,37 @@ final class BrainAdapterTests: XCTestCase {
         XCTAssertEqual(SatStatus.of(lastOutput: now.addingTimeInterval(-0.1), lastKey: now.addingTimeInterval(-40), worked: true, hint: false, now: now).status, "待審")
     }
 
+    /// ChatGPT：codex 不開著對話檔 ⇒ 認同資料夾、衛星開了之後才建立的那個；別顆認走的不算
+    func testCodexConversationByCwdAndTime() throws {
+        let home = NSTemporaryDirectory() + "brain-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let since = Date()
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy/MM/dd"
+        let dir = "\(home)/.codex/sessions/\(f.string(from: since))"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        func make(_ id: String, cwd: String, at: Date) {
+            let meta: [String: Any] = ["type": "session_meta", "payload": ["id": id, "cwd": cwd, "timestamp": iso.string(from: at)]]
+            let d = try! JSONSerialization.data(withJSONObject: meta) + Data("\n{}\n".utf8)
+            FileManager.default.createFile(atPath: "\(dir)/rollout-x-\(id).jsonl", contents: d)
+        }
+        let old = "01a2275e-a04f-78e3-9ca7-6387e5b8e3eb", other = "01a2275f-0000-78e2-83e3-5f0edc74eb72"
+        let a = "01a2275f-6893-78e2-83e3-5f0edc74eb72", b = "01a22760-6893-78e2-83e3-5f0edc74eb72"
+        make(old, cwd: "/w", at: since.addingTimeInterval(-600))          // 衛星開之前的舊對話
+        make(other, cwd: "/elsewhere", at: since.addingTimeInterval(5))   // 別的資料夾
+        XCTAssertNil(Brain.codexConversation(cwd: "/w", since: since, taken: [], home: home))
+        make(b, cwd: "/w", at: since.addingTimeInterval(9))
+        make(a, cwd: "/w/", at: since.addingTimeInterval(4))
+        XCTAssertEqual(Brain.codexConversation(cwd: "/w", since: since, taken: [], home: home), a, "取最早的")
+        XCTAssertEqual(Brain.codexConversation(cwd: "/w", since: since, taken: [a], home: home), b, "別顆認走的不算")
+        XCTAssertNil(Brain.codex.busyHint("Working(3s • esc to interrupt)"), "codex 做完會擦掉那行，不能靠提示列")
+    }
+
     func testExtraRowsJoinTeam() {
         var o: [String: Any] = ["sessions": 2, "team": [["name": "秘書", "sessionId": "abc"]]]
-        SphereWebHost.addExtra(&o, [["name": "Gemini 1", "sessionId": "sat:1234", "status": "待審"], ["name": "壞的", "sessionId": "abc"]])
+        SphereWebHost.addExtra(&o, [["name": "Antigravity 1", "sessionId": "sat:1234", "status": "待審"], ["name": "壞的", "sessionId": "abc"]])
         let team = o["team"] as? [[String: Any]] ?? []
-        XCTAssertEqual(team.map { $0["name"] as? String }, ["秘書", "Gemini 1"], "只收 sat: 開頭的，不能冒充看板卡片")
+        XCTAssertEqual(team.map { $0["name"] as? String }, ["秘書", "Antigravity 1"], "只收 sat: 開頭的，不能冒充看板卡片")
         XCTAssertEqual(o["sessions"] as? Int, 3)
         var empty: [String: Any] = ["sessions": 0]
         SphereWebHost.addExtra(&empty, [])

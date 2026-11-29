@@ -604,7 +604,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             guard let p = s.pty else { continue }
             var e = ["brain": s.brain.rawValue, "name": s.name, "cwd": s.cwd]
             if s.brain == .claude, let r = recs.first(where: { $0.pid == p.pid || Self.parent(of: $0.pid) == p.pid }) { e["sid"] = r.sessionId; e["cwd"] = r.cwd }
-            if s.brain != .claude, let c = s.brain.conversation(openFiles: ProcFiles.treePaths(p.pid)) ?? s.conv { e["conv"] = c }   // 11-29 S2：Antigravity／ChatGPT 記對話 id
+            if s.brain != .claude, let c = conversation(s, pid: p.pid) ?? s.conv { e["conv"] = c }   // 11-29 S2：Antigravity／ChatGPT 記對話 id
             addWeb(&e, id); addModel(&e, id)
             out.append(e)
         }
@@ -711,9 +711,8 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         order.compactMap { id -> [String: Any]? in
             guard let s = sats[id], s.brain != .claude, !id.hasPrefix("cmd-"), s.pty != nil, s.exited == nil else { return nil }
             let st = SatStatus.of(lastOutput: s.lastOutput, lastKey: lastKey[id], worked: s.workedKey != nil && s.workedKey == lastKey[id], hint: s.hint, now: now)
-            let dir = s.cwd == NSHomeDirectory() ? "家目錄" : (s.cwd as NSString).lastPathComponent
-            var t: [String: Any] = ["name": s.name, "doing": st.doing, "status": st.status, "sessionId": "sat:" + id,
-                                    "summary": "\(s.brain.label) 衛星 · \(dir)", "reason": st.doing]
+            // 不放 summary：播報會把它當成「做完的結果」念出來
+            var t: [String: Any] = ["name": s.name, "doing": st.doing, "status": st.status, "sessionId": "sat:" + id]
             if s.lastOutput > .distantPast { t["ago"] = max(0, Int(now.timeIntervalSince(s.lastOutput) / 60)) }
             return t
         }
@@ -725,6 +724,17 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             let id = String(sid.dropFirst(4))
             guard self.sats[id] != nil else { return false }
             self.onOpen(id); return true
+        }
+    }
+    /// 這顆衛星現在的對話 id：Antigravity 看開著的檔；ChatGPT 已經認到就不換（codex 不開著檔，換了會認錯），沒有才去找新建的對話檔
+    private func conversation(_ s: Satellite, pid: pid_t) -> String? {
+        switch s.brain {
+        case .claude: return nil
+        case .gemini: return s.brain.conversation(openFiles: ProcFiles.treePaths(pid))
+        case .codex:
+            if let c = s.conv { return c }
+            let taken = Set(sats.values.filter { $0 !== s && $0.brain == .codex }.compactMap(\.conv))
+            return Brain.codexConversation(cwd: s.cwd, since: s.startedAt, taken: taken)
         }
     }
     /// 每秒：忙過就記下（之後停了＝待審）、狀態變了叫球體重推、每 5 秒看一次對話 id
@@ -739,7 +749,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             if st.status != s.shownStatus { s.shownStatus = st.status; changed = true }
             if Date().timeIntervalSince(s.convCheckedAt) > 5 {
                 s.convCheckedAt = Date()
-                if let c = s.brain.conversation(openFiles: ProcFiles.treePaths(p.pid)), c != s.conv { s.conv = c; print("conv \(id) \(s.brain.rawValue) \(c)"); fflush(stdout) }
+                if let c = conversation(s, pid: p.pid), c != s.conv { s.conv = c; print("conv \(id) \(s.brain.rawValue) \(c)"); fflush(stdout) }
             }
         }
         if changed { SphereEmbed.refresh() }

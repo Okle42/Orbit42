@@ -32,7 +32,7 @@ static class Accounts
                 Install = "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://claude.ai/install.ps1 | iex\"" },
         new() { Id = "codex", Name = "ChatGPT", Company = "OpenAI", Cli = "codex", Login = "codex login", Install = "npm install -g @openai/codex" },
         // Antigravity CLI（2026-05 取代 Gemini CLI）沒有獨立的登入指令：第一次開就用 Google 登入
-        new() { Id = "gemini", Name = "Gemini", Company = "Google", Cli = "agy", Login = "agy" },
+        new() { Id = "gemini", Name = "Antigravity", Company = "Google", Cli = "agy", Login = "agy" },
         new() { Id = "grok", Name = "Grok", Company = "xAI", Cli = "grok", Available = false },
     };
 

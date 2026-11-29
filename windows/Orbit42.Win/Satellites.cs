@@ -29,7 +29,7 @@ enum Brain { Claude, Codex, Gemini }
 static class Brains
 {
     public static string Id(this Brain b) => b switch { Brain.Codex => "codex", Brain.Gemini => "gemini", _ => "claude" };
-    public static string Label(this Brain b) => b switch { Brain.Codex => "ChatGPT", Brain.Gemini => "Gemini", _ => "Claude" };
+    public static string Label(this Brain b) => b switch { Brain.Codex => "ChatGPT", Brain.Gemini => "Antigravity", _ => "Claude" };
     public static Brain Parse(string? s) => s switch { "codex" => Brain.Codex, "gemini" => Brain.Gemini, _ => Brain.Claude };
 
     /// 11-23 Keng：所有 AI 都用最高權限開（跟 ccc 一樣）；Claude 衛星關掉 flightdeck 面板（球體已經有額度／溫度）

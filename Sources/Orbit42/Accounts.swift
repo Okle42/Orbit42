@@ -33,7 +33,7 @@ enum Accounts {
         Provider(id: "codex", name: "ChatGPT", company: "OpenAI", cli: "codex", login: "codex login",
                  install: "npm install -g @openai/codex"),
         // Antigravity CLI (replaced Gemini CLI in 2026-05) has no separate login command: the first run signs in with Google
-        Provider(id: "gemini", name: "Gemini", company: "Google", cli: "agy", login: "agy", install: nil),
+        Provider(id: "gemini", name: "Antigravity", company: "Google", cli: "agy", login: "agy", install: nil),
         Provider(id: "grok", name: "Grok", company: "xAI", cli: "grok", login: nil, install: nil, available: false),
     ]
 
