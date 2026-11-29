@@ -25,6 +25,9 @@ public enum SphereEmbed {
         public let kind: String?
         public let cwd: String?
         public let name: String
+        public init(sessionId: String, pid: Int32, jobId: String?, kind: String?, cwd: String?, name: String) {
+            self.sessionId = sessionId; self.pid = pid; self.jobId = jobId; self.kind = kind; self.cwd = cwd; self.name = name
+        }
     }
     /// 名卡順序（手機的衛星清單照同一份排）
     public static var cardOrder: [String] { BoardModel.shared.order }

@@ -119,6 +119,7 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
         host.onOpen = { [weak self] id in self?.showSat(id) }
         host.onHide = { [weak self] id in guard let self, let w = self.satWins[id] else { return }; self.animate(w, on: false) }
         host.onRemoved = { [weak self] id in self?.closeSat(id) }
+        host.onToast = { [weak self] t in self?.toast(t) }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.markSecretary() } }
         host.onBusy = { [weak self] id, busy in guard let w = self?.satWins[id], !w.isHidden else { return }; w.setBreathing(busy) }
         host.startTimers()

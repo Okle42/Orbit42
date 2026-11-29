@@ -34,6 +34,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     var onOpen: (String) -> Void = { _ in }          // 打開這顆衛星的小視窗（已經開著就叫到最上面）
     var onHide: (String) -> Void = { _ in }          // 收起這顆衛星的小視窗
     var onRemoved: (String) -> Void = { _ in }       // 衛星結束：關掉它的小視窗
+    var onToast: (String) -> Void = { _ in }         // 球體播報一句話（T1130012940：點到已結束的 session）
     var onBusy: (String, Bool) -> Void = { _, _ in } // 衛星有沒有在工作（小視窗呼吸光）
     private var testView: WKWebView?                 // 測試 hooks 只作用在第一個打開的衛星
 
@@ -417,7 +418,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             if recentlyClosed(job) { print("attach \(job) skipped: just closed"); fflush(stdout); return }   // 11-24：剛按叉叉關掉的，列表還沒更新，點到不要又叫醒
             if let existing = sats.values.first(where: { $0.attachedJob == job }) { onOpen(existing.id); return }
             let s = Satellite(id: "bg-" + job, name: m["name"] as? String ?? job, brain: .claude, cwd: m["cwd"] as? String ?? NSHomeDirectory(),
-                              command: "claude attach \(job)", attachedJob: job)
+                              command: BgOpen.attachCommand(job), attachedJob: job)
             add(s); onOpen(s.id)
         case "link":                       // 終端機裡點網址 ⇒ 開在這顆衛星的網頁面板
             if let from, let u = WebPane.parse(m["url"] as? String ?? ""), !u.isFileURL { OrbitWindow.shared.openWeb(u, sat: from) }
@@ -514,10 +515,43 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         }
         if ref.kind == "bg", let job = ref.jobId {
             if recentlyClosed(job) { return true }      // 11-24：剛按叉叉關掉、戰情列表還沒更新的那一列：點了不叫醒（也不跳 Ghostty）
-            userContentController(WKUserContentController(), didReceive: FakeMessage(["action": "attach", "job": job, "name": ref.name, "cwd": ref.cwd ?? NSHomeDirectory()]))
+            // T1130012940：戰情列那一列（pid > 0）可能已經結束（列表最多 10 秒才更新）⇒ 先看還活不活。
+            // pid 0＝剛從工作視窗轉成背景（BoardActions.toTerminal），還沒寫進 sessions ⇒ 照舊直接接
+            let live = ref.pid <= 0 || BgOpen.live(job)
+            let plan = BgOpen.plan(job: job, sessionId: ref.sessionId, live: live, hasTranscript: BgOpen.transcript)
+            BgOpen.log("點 \(ref.name)（job \(job)、pid \(ref.pid)）→ \(plan)")
+            lastBgPlan = plan
+            follow(plan, name: ref.name, cwd: ref.cwd ?? NSHomeDirectory())
             return true
         }
         return false
+    }
+    /// 測試用：最後一次點背景 session 的決定
+    private(set) var lastBgPlan: BgOpen.Plan?
+    private func follow(_ plan: BgOpen.Plan, name: String, cwd: String) {
+        switch plan {
+        case .attach(let job):
+            userContentController(WKUserContentController(), didReceive: FakeMessage(["action": "attach", "job": job, "name": name, "cwd": cwd]))
+        case .resume(let sid):
+            onToast("\(name) 已經結束，接回那段對話")
+            if let r = BgOpen.resumer { r(name, cwd, sid) } else { openBackground(name: name, cwd: cwd, resume: sid) }   // 跟正常開衛星同一條路
+        case .ended:
+            onToast("\(name) 這個 session 已經結束了")
+        }
+    }
+    /// attach 上去的衛星很快就結束（接不上）：只收掉檢視（不停背景 session），照情況接回或說一句，不留空的衛星
+    private func attachFailed(_ s: Satellite, job: String, code raw: Int32) {
+        let code = raw > 255 ? raw >> 8 : raw          // 終端機回的是 wait 狀態（3 → 768）
+        let tail = BgOpen.plain(s.snapshot().suffix(600))
+        BgOpen.log("接不上 \(s.name)（job \(job)）：結束碼 \(code)，最後輸出：\(tail.suffix(200))")
+        let id = s.id
+        wrapping.remove(id); sats[id] = nil; order.removeAll { $0 == id }; views[id] = nil
+        onRemoved(id); pushSats()
+        let sid = NicknameStore.liveSessions().first { $0.jobId == job }?.sessionId ?? BgOpen.sessionId(job: job)
+        let plan = BgOpen.plan(job: job, sessionId: sid, live: BgOpen.live(job), hasTranscript: BgOpen.transcript)
+        lastBgPlan = plan
+        if case .attach = plan { onToast("接不上 \(s.name)（結束碼 \(code)）\(tail.isEmpty ? "" : "：" + String(tail.suffix(60)))"); return }
+        follow(plan, name: s.name, cwd: s.cwd)
     }
     nonisolated static func parent(of pid: Int32) -> Int32? {
         var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride
@@ -559,6 +593,11 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
                     self.start(s, cols: sz.cols, rows: sz.rows); return
                 }
                 s.fallback = nil
+                // T1130012940：attach 8 秒內就結束＝接不上（session 已結束、job 不見）⇒ 不留空衛星
+                if let job = s.attachedJob, Date().timeIntervalSince(s.startedAt) < BgOpen.quickExit {
+                    s.exited = code; s.pty = nil; self.flush()
+                    self.attachFailed(s, job: job, code: code); return
+                }
                 s.exited = code; s.pty = nil
                 self.flush(); if let v = self.views[id] { Self.call(v, "window.orbitExit", [id, Int(code)]) }
                 self.pushSats(); self.onExited(id)
@@ -830,4 +869,47 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
 
     func shutdown() { saveForRestore(); for s in sats.values { s.pty?.hangup() } }
+}
+
+/// T1130012940（Keng「關掉了但是還在，點它還會打開一個衛星終端機的視窗，但是沒有開成功」）：
+/// 點戰情列的背景 session 前先看它還活不活——活著照舊 attach；結束了但有對話紀錄就接回（claude --bg --resume，跟正常開衛星同一條路）；
+/// 都沒有就說一句「已經結束」，不開視窗。每一次都寫 ~/Library/Logs/Orbit42/attach.log
+enum BgOpen {
+    enum Plan: Equatable, CustomStringConvertible {
+        case attach(String), resume(String), ended
+        var description: String {
+            switch self { case .attach(let j): "attach \(j)"; case .resume(let s): "接回 \(s)"; case .ended: "已結束" }
+        }
+    }
+    static func plan(job: String, sessionId: String?, live: Bool, hasTranscript: (String) -> Bool) -> Plan {
+        if live { return .attach(job) }
+        if let sid = sessionId, !sid.isEmpty, hasTranscript(sid) { return .resume(sid) }
+        return .ended
+    }
+    nonisolated(unsafe) static var quickExit: TimeInterval = 8
+    /// 測試換掉：假的 attach（馬上結束）
+    nonisolated(unsafe) static var attachCommand: (String) -> String = { "claude attach \($0)" }
+    /// 這個 job 還有活著的程序（~/.claude/sessions 裡 pid 還在）。測試換掉
+    nonisolated(unsafe) static var live: (String) -> Bool = { job in
+        NicknameStore.liveSessions().contains { $0.jobId.map { $0.hasPrefix(job) || job.hasPrefix($0) } ?? false }
+    }
+    nonisolated(unsafe) static var transcript: (String) -> Bool = { hasTranscript($0) }
+    /// 測試換掉：不真的開背景 session
+    nonisolated(unsafe) static var resumer: ((_ name: String, _ cwd: String, _ sid: String) -> Void)?
+    /// 背景 job 的 id 就是 session id 的前 8 碼（claude --bg 的慣例）；接回用完整 id：在對話紀錄裡找
+    static func sessionId(job: String) -> String? {
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
+        for sub in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] {
+            for f in (try? FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent(sub).path)) ?? []
+            where f.hasPrefix(job) && f.hasSuffix(".jsonl") { return String(f.dropLast(6)) }
+        }
+        return nil
+    }
+    static func plain(_ d: Data) -> String {
+        String(decoding: d, as: UTF8.self)
+            .replacingOccurrences(of: #"\u{1b}\[[0-9;?]*[ -/]*[@-~]|\u{1b}\][^\u{07}]*\u{07}|\u{1b}[()][A-Z0-9]|\u{1b}[=>]"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+    static func log(_ line: String) { OrbitLog.write("attach.log", line) }
 }
