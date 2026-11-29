@@ -52,8 +52,12 @@ final class AskFloatWeb: WKWebView {
         return bounds.contains(convert(e.locationInWindow, from: nil))
     }
     var testClick = false                  // 測試：當成滑鼠點進來
+    /// 11-30 T1130034649：Keng 點羅盤展開那一下，網頁說 askKey、原生端核過剛剛真的有點這裡，才放行拿焦點（其他時候一律不給）
+    var granted = false
+    var clickAt = -100.0                   // 最後一次滑鼠在這裡按下（systemUptime）
+    override func mouseDown(with e: NSEvent) { clickAt = ProcessInfo.processInfo.systemUptime; super.mouseDown(with: e) }
     override var acceptsFirstResponder: Bool {
-        testClick || isMouse || window?.firstResponder === self
+        testClick || granted || isMouse || window?.firstResponder === self
     }
     private var watch: NSKeyValueObservation?
     override func viewDidMoveToWindow() {          // 一直記著最後一個不是自己的焦點（切換途中焦點會短暫是視窗本身，不算）
@@ -63,7 +67,7 @@ final class AskFloatWeb: WKWebView {
         }
     }
     override var canBecomeKeyView: Bool { false }
-    override func becomeFirstResponder() -> Bool { (testClick || isMouse) && super.becomeFirstResponder() }
+    override func becomeFirstResponder() -> Bool { (testClick || granted || isMouse) && super.becomeFirstResponder() }
     override func resignFirstResponder() -> Bool { onResign?(); return super.resignFirstResponder() }
     override func performKeyEquivalent(with e: NSEvent) -> Bool { window?.firstResponder === self ? super.performKeyEquivalent(with: e) : false }
     override func keyDown(with e: NSEvent) { if window?.firstResponder === self { super.keyDown(with: e) } }
@@ -103,10 +107,19 @@ public final class AskFloat: NSObject, WKScriptMessageHandler, WKNavigationDeleg
     private func point(_ k: String) -> NSPoint? { (store.array(forKey: k) as? [Double]).flatMap { $0.count == 2 ? NSPoint(x: $0[0], y: $0[1]) : nil } }
     private var spot: NSPoint?               // 展開期間自己拖到的位置；縮起就放掉，不存
     private var shapes: [[NSPoint]] = []     // 縮起時看得見的形狀（網頁座標，左上原點）：羅盤的圓、提示。之外是透明的，點得到底下
-    // 打字中不展開：別處（終端機）最後一次按鍵。11-27 Keng「一直在使用終端機時答案卡盡量不要跳出來打擾我」⇒ 2 秒改 30 秒；
+    // 使用中不展開：別處（衛星終端機）最後一次按鍵或捲動。11-27 Keng「一直在使用終端機時答案卡盡量不要跳出來打擾我」⇒ 2 秒改 30 秒；
+    // 11-30 T1130034649 Keng「前 10 秒內有輸入文字，或捲軸／滾輪上下捲動閱讀＝使用中，新題就不要跳；沒在用就要自己跳出來」⇒ 10 秒、捲動也算，
+    // 跳出來時直接拿鍵盤焦點（takeKeys）；
     // 這段時間羅盤照樣甩轉、題數照加，他自己點羅盤就能開
     var lastKey = -100.0, wantTimer: Timer?, keyWatch: Any?
-    static let quiet = 30.0
+    static let quiet = 10.0
+    var autoAt = -100.0                     // 最後一次自己展開（askGo）的時間：網頁回 askKey 時核對
+    /// Orbit42 任何視窗打字、捲動都算使用中（答案卡自己收的鍵、在答案卡上捲不算）
+    func inUse(_ e: NSEvent) -> Bool {
+        let mine = e.window === webView.window
+        if e.type == .scrollWheel { return !(mine && !webView.isHidden && covers(webView.superview.map { $0.convert(e.locationInWindow, from: nil) } ?? .zero)) }
+        return !mine || webView.window?.firstResponder !== webView
+    }
     func mayExpand(now t: Double) -> Bool { !composing() && t - lastKey >= Self.quiet }
     func tryExpand(now t: Double? = nil) {
         wantTimer?.invalidate(); wantTimer = nil
@@ -114,7 +127,7 @@ public final class AskFloat: NSObject, WKScriptMessageHandler, WKNavigationDeleg
         guard mayExpand(now: t ?? now) else {
             wantTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.tryExpand() } }; return
         }
-        js("window.askGo && window.askGo()")
+        autoAt = now; js("window.askGo && window.askGo()")
     }
     private var seen: [String] = []
     private var tick: Timer?
@@ -131,8 +144,8 @@ public final class AskFloat: NSObject, WKScriptMessageHandler, WKNavigationDeleg
         SphereEmbed.askPayload = { [weak self] d in self?.update(d) }
         SphereEmbed.askResult = { [weak self] sid, ask, text in self?.call("window.askResult", [sid, ask, text]) }
         SphereEmbed.askShow = { [weak self] sid in self?.call("window.askShow", [sid]) }
-        keyWatch = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            MainActor.assumeIsolated { if let self, e.window !== self.webView.window || self.webView.window?.firstResponder !== self.webView { self.lastKey = self.now } }      // Orbit42 任何視窗打字都算（答案卡自己的不算）
+        keyWatch = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] e in
+            MainActor.assumeIsolated { if let self, self.inUse(e) { self.lastKey = self.now } }
             return e
         }
         // 衛星會被拖動、開關：縮成一條時每秒看一次有沒有擋到（沒動就不做事）
@@ -358,15 +371,28 @@ public final class AskFloat: NSObject, WKScriptMessageHandler, WKNavigationDeleg
         case "askWant": tryExpand()
         case "askDrag": drag(b["phase"] as? String ?? "", NSPoint(x: num("dx"), y: num("dy")))
         case "askFocusBack": focusBack()
+        case "askKey": takeKeys()
         case "askTyping": SphereEmbed.askTyping(b["on"] as? Bool ?? false)
         case "focus", "answer", "permit", "stopSpeaking", "askRetry": SphereEmbed.askAction(b)
         default: break
         }
     }
     private func focusBack() {
+        defer { if let b = backWindow { backWindow = nil; if b.isVisible, !b.isKeyWindow, b !== webView.window { b.makeKey() } } }
         guard let w = webView.window, w.firstResponder === webView else { return }
         let v = webView.back as? NSView
         w.makeFirstResponder(v?.window === w && v?.isHiddenOrHasHiddenAncestor == false ? v : nil)
+    }
+    /// 11-30 T1130034649 Keng「從羅盤點開後還要再點卡片一下才能用方向鍵」：點羅盤展開那一下就把鍵盤交給答案卡。
+    /// 只認 1.5 秒內真的在這裡按過滑鼠，或剛剛沒在用、自己展開（askGo）；戰情列叫出、搖桿不拿。收起時 focusBack 還回去
+    static let clickWindow = 1.5
+    private weak var backWindow: NSWindow?
+    func takeKeys() {
+        guard let w = webView.window, !webView.isHidden, mode == "card", now - webView.clickAt < Self.clickWindow || (now - autoAt < Self.clickWindow && mayExpand(now: now)) else { return }
+        if !w.isKeyWindow { if let k = NSApp?.keyWindow, k !== w { backWindow = k }; w.makeKey() }
+        guard w.firstResponder !== webView else { return }
+        webView.granted = true; defer { webView.granted = false }
+        w.makeFirstResponder(webView)
     }
     private func drag(_ phase: String, _ d: NSPoint) {
         guard let root = webView.superview?.bounds.size else { return }

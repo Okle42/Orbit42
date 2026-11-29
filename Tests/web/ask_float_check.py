@@ -107,7 +107,7 @@ async function checks() {
   await fresh("送出後沒下文", Q("s1", "A")); tap(opt(0)); await wait(3100); up(Q("s1", "A")); ok(!S().visible.length, "先不顯示"); up(Q("s1", "A", { askState: "unsure" })); ok(S().visible.length === 1, "變成沒確認到就放回來");
 
   await fresh("點標題", Q("s1", "A"), Q("s2", "B")); tap(el(".top .nm")); ok(posted("focus").length === 1 && posted("focus")[0].sessionId === "s1" && !S().open && !S().undo, "只跳、縮成一條"); ok(el("#strip").title.includes("需要你 · 測試 s1"), "條上寫誰 " + el("#strip").textContent); key("1"); key("Enter"); ok(!S().undo, "縮著時按鍵不算"); ok(document.body.classList.contains("mini"), "不消失");
-  up(Q("s1", "A"), Q("s2", "B"), Q("s3", "C")); ok(!S().open && el("#strip").title.includes("共 3 題") && el("#strip .n").textContent === "3", "原生端說好之前先不展開，加題數"); tap(el("#strip")); ok(S().open && S().locked && !S().armed, "點條展開、鎖住、不收鍵盤"); tap(opt(0)); ok(!S().undo, "連點展開那一下不算");
+  up(Q("s1", "A"), Q("s2", "B"), Q("s3", "C")); ok(!S().open && el("#strip").title.includes("共 3 題") && el("#strip .n").textContent === "3", "原生端說好之前先不展開，加題數"); tap(el("#strip")); ok(S().open && S().locked && S().armed, "點羅盤展開、鎖住、直接收鍵盤（T1130034649）"); tap(opt(0)); ok(!S().undo, "連點展開那一下不算");
   await fresh("點問題", Q("s1", "A")); if (!S().open) tap(el("#strip")); await wait(560); askPosted.length = 0; tap(el(".q")); ok(posted("focus").length === 1 && !S().undo, "點問題＝跳"); tap(el("#strip")); await wait(560);
   askPosted.length = 0; press(el("textarea")); release(el("textarea")); ok(!posted("focus").length && S().open, "點補充框不跳"); tap(el("[data-later]")); ok(!S().open && document.body.classList.contains("mini"), "稍後再答＝縮成一條"); askShow("s1"); ok(S().open && S().locked, "戰情列叫出");
   await fresh("拖動", Q("s1", "A")); ev(el(".top .nm"), "pointerdown", { screenX: 10, screenY: 10 }); ev(document, "pointermove", { screenX: 40, screenY: 30 }); ev(el(".top .nm"), "pointerup"); ev(el(".top .nm"), "click"); ok(posted("askDrag").map(x => x.phase).join() === "start,move,end" && !posted("focus").length, "拖動不算點"); ok(posted("askDrag")[1].dx === 30, "位移");
@@ -117,7 +117,7 @@ async function checks() {
   for (const w of [560, 440, 240]) { askMax(w, 900); await wait(60); const c = el("#card"); ok(c.scrollWidth <= c.clientWidth, w + " 寬不可橫向裁字"); for (const x of c.querySelectorAll(".q,.opt,.sum,.nm")) ok(x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).display === "inline", w + " 裁字 " + x.className); ok(JSON.parse(sized).h >= Math.min(c.scrollHeight, 900) - 2, "回報高度夠"); }
   askMax(440, 260); await wait(60); ok(el("#card").getBoundingClientRect().height <= 261 && el("#card").scrollHeight > 261 && getComputedStyle(el("#card")).overflowY === "auto", "矮視窗可以捲到全部");
   const bg = getComputedStyle(el("#box")).backgroundColor; ok(!/rgba/.test(bg), "不透明底 " + bg); up(); await wait(1700); ok(JSON.parse(sized).mode === "hidden" || S().undo, "沒題就收");
-  await reviews(); await stacks(); await opens(); await picks();
+  await reviews(); await stacks(); await opens(); await picks(); await roseKeys();
 }
 /* T1125120137 縮起時新題自動展開 */
 async function opens() {
@@ -126,7 +126,7 @@ async function opens() {
   up(Q("s1", "A", { ago: 9 })); up(Q("s1", "A", { options: ["x", "y"] })); ok(posted("askWant").length === w0 && !S().open, "同題更新不展開"); askGo(); ok(!S().open, "沒有新題時 askGo 不展開");
   const inp = document.createElement("input"); document.body.append(inp); inp.focus(); up(Q("s2", "B"), Q("s1", "A")); ok(posted("askWant").length === w0 + 1 && !S().open && el("#strip").classList.contains("flash"), "先閃、先問原生端"); key("1"); key("Enter"); ok(!S().undo, "閃的時候按鍵不作答");
   up(Q("s2", "B"), Q("s1", "A"), Q("s3", "C")); up(Q("s3", "C"), Q("s2", "B"), Q("s1", "A")); ok(posted("askWant").length === w0 + 1, "連續進來只問一次、換順序不算");
-  askGo(); ok(S().open && S().cur === "s3|a:C" && S().locked && !S().armed, "展開最新那題、鎖住、不收鍵盤"); ok(document.activeElement === inp, "不搶焦點"); key("1"); key("Enter"); key("1", { isComposing: true }); ok(!S().undo, "展開後沒點過，按鍵不作答"); tap(opt(0)); ok(!S().undo, "展開瞬間的點擊不算"); inp.remove();
+  askGo(); ok(S().open && S().cur === "s3|a:C" && S().locked && S().armed, "展開最新那題、鎖住、直接收鍵盤（11-30 T1130034649）"); key("1"); key("Enter"); key("1", { isComposing: true }); ok(!S().undo, "展開那 0.5 秒內按鍵不作答"); tap(opt(0)); ok(!S().undo, "展開瞬間的點擊不算"); inp.remove();
   const c0 = S().cur; up(Q("s3", "C"), Q("s2", "B"), Q("s1", "A"), Q("s4", "D")); ok(S().cur === c0, "展開中新題不換掉"); await wait(560); tap(el("[data-later]")); const w1 = posted("askWant").length;
   up(Q("s4", "D"), Q("s3", "C"), Q("s2", "B"), Q("s1", "A")); up(Q("s3", "C"), Q("s1", "A")); up(Q("s3", "C"), Q("s1", "A"), Q("s2", "B")); askGo(); ok(posted("askWant").length === w1 && !S().open, "稍後再答的不再彈（消失又回來也是）");
   up(Q("s3", "C"), Q("s1", "A2"), PM("P7")); ok(posted("askWant").length === w1 + 1, "同一個 session 的新 askId、新權限框都算新題"); up(Q("s3", "C")); askGo(); ok(!S().open, "等的時候被答掉就不展開");
@@ -189,6 +189,36 @@ async function picks() {
   ok(sends().length === 1 && JSON.stringify(sends()[0].chosen) === "[]", "全部不放送空的 " + JSON.stringify(sends()));
   await fresh("勾選：題目換了勾選作廢", PK("s1", "P")); tap(opt(0)); up({ ...PK("s1", "P"), options: ["BXXXX　別的單", "BYYYY　別的單"] }); await wait(600);
   ok(!opt(0).classList.contains("on") && el("[data-confirm]").disabled, "選項變了勾選要清掉");
+}
+/* 11-30 T1130034649 Keng：從左下角羅盤點開，不點卡片就能用 ← → ↑ ↓、數字、Enter；自動展開不搶；收起焦點還回去；補充框方向鍵照常 */
+async function roseKeys() {
+  askMax(440, 900); askRestore(true);
+  const padAt = () => [...document.querySelectorAll(".opt")].findIndex(b => b.classList.contains("pad"));
+  await fresh("羅盤點開直接用鍵盤", Q("s1", "A", { options: ["甲", "乙（建議）", "丙", "丁"] }), Q("s2", "B"), Q("s3", "C"));
+  if (S().open) { await wait(560); tap(el("[data-later]")); } ok(!S().open && !S().armed, "先縮成羅盤"); askPosted.length = 0;
+  tap(el("#strip")); ok(S().open && S().armed, "點羅盤展開就收鍵盤（不用再點卡片）"); ok(posted("askKey").length === 1, "跟原生端要焦點一次 " + posted("askKey").length);
+  key("ArrowRight"); ok(S().cur === "s2|a:B", "不點卡片直接按 → 切題 " + S().cur);
+  key("ArrowLeft"); ok(S().cur === "s1|a:A", "← 回第 1 題");
+  key("ArrowDown"); ok(padAt() === 2, "不點卡片直接按 ↓ 移選取（從建議往下） " + padAt()); key("ArrowUp"); key("ArrowUp"); ok(padAt() === 0, "↑ 往上");
+  const tx = el("textarea"); press(tx); tx.focus(); tx.value = "abc"; tx.setSelectionRange(3, 3);
+  key("ArrowLeft", {}, tx); key("ArrowRight", {}, tx); key("ArrowDown", {}, tx); key("ArrowUp", {}, tx); ok(S().cur === "s1|a:A" && padAt() === 0, "補充說明框裡方向鍵不切題、不動選取"); key("1", {}, tx); ok(!S().undo, "補充框裡的數字是字"); tx.blur(); tx.value = ""; ev(tx, "input");
+  await wait(560); key("Enter"); ok(S().undo === "s1|a:A", "Enter 送目前選的"); await wait(3100); ok(sends().length === 1 && sends()[0].option === "甲", "送出「甲」 " + JSON.stringify(sends().map(x => x.option)));
+  await fresh("羅盤點開數字鍵", Q("s1", "A"), Q("s2", "B")); if (S().open) { await wait(560); tap(el("[data-later]")); } tap(el("#strip")); await wait(560); key("2"); ok(S().undo && sends().length === 0, "點開後直接按 2 作答（照舊 3 秒可復原）"); await wait(3100); ok(sends().length === 1 && sends()[0].option === "先不要", "送出第 2 個 " + JSON.stringify(sends().map(x => x.option)));
+  await fresh("羅盤點開後 Esc 收起還焦點", Q("s1", "A")); if (S().open) { await wait(560); tap(el("[data-later]")); } askPosted.length = 0; tap(el("#strip")); ok(S().armed, "收鍵盤");
+  key("Escape"); ok(!S().open && !S().armed && document.body.classList.contains("mini"), "Esc 縮回羅盤"); ok(posted("askFocusBack").length === 1, "收起要把焦點還給原本的視窗"); key("1"); key("ArrowRight"); ok(!S().undo && !S().open, "收起後按鍵不作答");
+  await fresh("稍後再答也還焦點", Q("s1", "A")); if (!S().open) tap(el("#strip")); await wait(560); askPosted.length = 0; tap(el("[data-later]")); ok(posted("askFocusBack").length === 1 && !posted("askKey").length, "稍後再答＝收起並還焦點");
+  await fresh("跳走不還焦點", Q("s1", "A")); if (!S().open) tap(el("#strip")); await wait(560); askPosted.length = 0; tap(el(".top .nm")); ok(posted("focus").length === 1 && !posted("askFocusBack").length, "跳到終端機由 focus 接手，不另外還");
+  // 使用中（10 秒內打字／捲動）由原生端擋著不叫 askGo（AskFloatTests 驗）；這裡驗：還沒 askGo 前只閃不收鍵，askGo（＝沒在用）展開就直接收鍵
+  await fresh("自動展開", Q("s1", "A")); if (!S().open) askGo(); if (S().open) { await wait(560); tap(el("[data-later]")); } want = null; askPosted.length = 0;
+  up(Q("s1", "A"), Q("s2", "B"), Q("s3", "C")); ok(posted("askWant").length === 1 && !S().open && !S().armed, "使用中：新題先排著、只閃不跳不收鍵");
+  key("ArrowRight"); key("ArrowDown"); key("1"); ok(!S().open && !S().undo && !posted("askKey").length, "排著的時候按鍵照舊留給終端機");
+  askGo(); ok(S().open && S().cur === "s3|a:C" && S().armed && posted("askKey").length === 1, "停手後自動展開：直接收鍵盤、跟原生端要焦點");
+  key("ArrowLeft"); ok(S().cur === "s2|a:B", "自動展開後不點卡片直接 ← 切題"); key("ArrowDown"); ok(padAt() === 1, "↓ 移選取 " + padAt());
+  await wait(560); key("1"); ok(S().undo === "s2|a:B", "數字鍵直接作答"); await wait(3100); ok(sends().length === 1 && sends()[0].askId === "B", "送出 B " + JSON.stringify(sends().map(x => x.askId)));
+  await wait(560); tap(el("[data-later]")); ok(!S().open && posted("askFocusBack").length === 1, "收起焦點還回原視窗");
+  askPosted.length = 0; askShow("s1"); ok(S().open && !S().armed && !posted("askKey").length, "戰情列叫出不搶");
+  await wait(560); tap(el("[data-later]")); askPosted.length = 0; ev(el("#strip"), "pointerdown", { screenX: 10, screenY: 10 }); ev(document, "pointermove", { screenX: 60, screenY: 40 }); ev(el("#strip"), "pointerup"); ev(el("#strip"), "click");
+  ok(!S().open && !posted("askKey").length, "拖羅盤不算點開、不要焦點");
 }
 /* Gavin5 複核（T1125041307）的反例 */
 const pos = () => [...document.querySelectorAll(".opt")].map(o => { const r = o.getBoundingClientRect(), v = JSON.parse(sized); return [r.left, r.top - v.h, r.width, r.height].map(Math.round).join(); }).join(" ");      // 卡片貼右下：對視窗下緣的位置

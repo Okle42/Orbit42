@@ -67,6 +67,21 @@ final class AskFloatTests: XCTestCase {
         f.handle(["action": "askSize", "mode": "hidden", "w": 0, "h": 0]); XCTAssertTrue(f.view.isHidden); XCTAssertFalse(w.firstResponder === f.view)
         _ = r
     }
+    /// 11-30 T1130034649：點羅盤展開（1.5 秒內真的點過）才給焦點；沒點、太久以前點的、使用中的自動展開都不給；收起還給終端機；捲動算使用中
+    func testRoseClickTakesKeys() throws {
+        let (w, _, f, term, _) = try make(); let up = { ProcessInfo.processInfo.systemUptime }
+        w.makeFirstResponder(term); f.handle(["action": "askSize", "mode": "card", "w": 440, "h": 360])
+        f.handle(["action": "askKey"]); XCTAssertTrue(w.firstResponder === term, "沒點過不給")
+        f.webView.clickAt = up() - 5; f.handle(["action": "askKey"]); XCTAssertTrue(w.firstResponder === term, "太久以前點的不給")
+        f.lastKey = up(); f.autoAt = up(); f.handle(["action": "askKey"]); XCTAssertTrue(w.firstResponder === term, "使用中的自動展開不給")
+        f.lastKey = -100; f.autoAt = up(); f.handle(["action": "askKey"]); XCTAssertTrue(w.firstResponder === f.webView, "沒在用的自動展開給")
+        f.handle(["action": "askFocusBack"]); XCTAssertTrue(w.firstResponder === term, "收起還給終端機"); f.autoAt = -100
+        f.webView.clickAt = up(); f.handle(["action": "askKey"]); XCTAssertTrue(w.firstResponder === f.webView, "剛點羅盤：給"); XCTAssertFalse(f.webView.granted)
+        f.handle(["action": "askFocusBack"]); XCTAssertTrue(w.firstResponder === term)
+        f.handle(["action": "askSize", "mode": "strip", "w": 114, "h": 114]); f.handle(["action": "askKey"]); XCTAssertTrue(w.firstResponder === term, "縮著不給")
+        let sc = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 3, wheel2: 0, wheel3: 0).flatMap { NSEvent(cgEvent: $0) })
+        XCTAssertTrue(f.inUse(sc), "終端機捲動＝使用中")
+    }
     func testOnTopOfSatellites() throws {
         let (w, r, f, term, _) = try make()
         f.handle(["action": "askSize", "mode": "card", "w": 440, "h": 360])
@@ -101,20 +116,21 @@ final class AskFloatTests: XCTestCase {
         XCTAssertEqual(f.mode, "card")
         let cur = (try? await f.webView.evaluateJavaScript("askState().cur")).map { "\($0)" } ?? ""; XCTAssertEqual(cur, "sCAP|a:Q1")
     }
-    /// T1125120137：打字中先不展開、停 30 秒才展開（11-27 從 2 秒改）、不搶焦點；位置拉回；展開閃開輸入框；拖條不改卡片
+    /// T1125120137：打字中先不展開、停 10 秒才展開（11-27 從 2 秒改 30、11-30 T1130034649 改 10）、展開直接拿焦點；位置拉回；展開閃開輸入框；拖條不改卡片
     func testAutoExpandWaitsForTyping() async throws {
         let (w, r, f, term, ud) = try make(); try await waitReady(f); w.makeFirstResponder(term)
         func js(_ s: String) async -> String { (try? await f.webView.evaluateJavaScript(s)).map { "\($0)" } ?? "" }
         func until(_ m: String) async throws { for _ in 0..<60 where f.mode != m { try await Task.sleep(for: .milliseconds(50)) } }
         func q(_ ids: [String]) -> Data { Data(("{\"team\":[" + ids.map { "{\"status\":\"需要你\",\"sessionId\":\"s\($0)\",\"askId\":\"\($0)\",\"name\":\"甲\",\"ask\":\"要嗎\",\"options\":[\"好\",\"不要\"]}" }.joined(separator: ",") + "]}").utf8) }
         f.update(q(["A"])); try await until("card"); _ = await js("collapse(false),0"); try await until("strip"); XCTAssertEqual(f.mode, "strip")
-        XCTAssertFalse(f.mayExpand(now: f.lastKey + 29.9)); XCTAssertTrue(f.mayExpand(now: f.lastKey + 30))
+        XCTAssertFalse(f.mayExpand(now: f.lastKey + 9.9)); XCTAssertTrue(f.mayExpand(now: f.lastKey + 10))
         f.composing = { true }; XCTAssertFalse(f.mayExpand(now: f.lastKey + 99)); f.composing = { false }
-        f.lastKey = ProcessInfo.processInfo.systemUptime - 28; let t0 = f.lastKey      // 11-27 等 30 秒：假裝 28 秒前打過字，再 2 秒才該展開
+        f.lastKey = ProcessInfo.processInfo.systemUptime - 8; let t0 = f.lastKey      // 等 10 秒：假裝 8 秒前打過字，再 2 秒才該展開
         f.update(q(["A", "B"])); try await Task.sleep(for: .milliseconds(1200)); XCTAssertEqual(f.mode, "strip"); XCTAssertNotNil(f.wantTimer)      // 正在打字：不展開
-        try await until("card"); XCTAssertEqual(f.mode, "card"); XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - t0, 30)
-        XCTAssertTrue(w.firstResponder === term); let cur = await js("askState().cur"); XCTAssertEqual(cur, "sB|a:B"); let armed = await js("askState().armed"); XCTAssertEqual(armed, "0")
-        _ = await js("collapse(false),0"); try await until("strip"); f.lastKey = -100
+        try await until("card"); XCTAssertEqual(f.mode, "card"); XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - t0, 10)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(w.firstResponder === f.webView, "沒在用時自動展開要拿鍵盤"); let cur = await js("askState().cur"); XCTAssertEqual(cur, "sB|a:B"); let armed = await js("askState().armed"); XCTAssertEqual(armed, "1")
+        _ = await js("collapse(true),0"); try await until("strip"); try await Task.sleep(for: .milliseconds(200)); XCTAssertTrue(w.firstResponder === term, "收起焦點還給終端機"); f.lastKey = -100
         f.update(q(["B", "A"])); try await Task.sleep(for: .milliseconds(400)); XCTAssertEqual(f.mode, "strip")                                       // 看過的不再彈
         f.update(q(["A", "B", "C"])); try await until("card"); XCTAssertEqual(f.mode, "card"); try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(f.view.frame.midX, root.width / 2, accuracy: 1); XCTAssertEqual(f.view.frame.midY, root.height / 2, accuracy: 1)                  // 自動展開也在正中央

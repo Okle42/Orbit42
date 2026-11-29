@@ -7,7 +7,7 @@
 <title>答案卡</title>
 <!-- 11-25 Keng：答案卡浮在 Orbit42 最上層（只有 Mac 的 Orbit42 用；原生端 AskFloat.swift 放在所有衛星上面）。失敗點清單：docs/ask-float.md
      原生 → 網頁：askGo()、askRestore(是否展開, 看過的題)、askMoved()、askUpdate(球體那份資料)、askTheme("dark"|"light")、askMax(最大寬, 最大高)、askResult(sessionId, 一句話)、askShow(sessionId)、askBlur()
-     網頁 → 原生：ready／askSize {mode,w,h}／askDrag {phase,dx,dy}／askOpen {open}／askSeen {keys}／askWant／askFocusBack／askTyping {on}，以及跟球體同一套的 focus／answer／permit／stopSpeaking
+     網頁 → 原生：ready／askSize {mode,w,h}／askDrag {phase,dx,dy}／askOpen {open}／askSeen {keys}／askWant／askFocusBack／askKey（點羅盤展開：要鍵盤焦點）／askTyping {on}，以及跟球體同一套的 focus／answer／permit／stopSpeaking
      原則：答案會變成使用者本人的輸入，有疑問一律不送。 -->
 <style>
   :root { color-scheme: dark; --ink: #4fc36a; --ink-dim: rgba(242,242,242,.62); --panel: #111112; --line: rgba(255,255,255,.14); --soft: rgba(255,255,255,.05);
@@ -142,13 +142,13 @@ function askUpdate(data) {
   render();
 }
 let seen = new Set(), booted = false, restored = null, want = null;
-/* 要不要現在展開由原生端決定：他正在終端機打字（含組字）就先閃、羅盤題數照加，停 30 秒沒按鍵才 askGo（11-27 Keng「一直在用終端機時盡量不要跳出來打擾」）。多題連著來只有一個等著的，展開一次、顯示最新那題 */
+/* 要不要現在展開由原生端決定：他正在終端機打字（含組字）或捲動就先閃、羅盤題數照加，停 10 秒沒動才 askGo（11-27 Keng「一直在用終端機時盡量不要跳出來打擾」、11-30 T1130034649 改 10 秒＋捲動也算）；askGo 展開就直接收鍵盤。多題連著來只有一個等著的，展開一次、顯示最新那題 */
 function wantOpen(k) { const asked = want !== null; want = k; const s = $("strip"); s.classList.remove("flash"); void s.offsetWidth; s.classList.add("flash"); fling(); if (!asked) post({ action: "askWant" }); }
 window.askGo = () => {
   const k = want; want = null; if (open || !k) return;
   const l = visible(), t = l.includes(k) ? k : null; if (!t) return;                  // 等的時候被答掉了
   if (ghost) { clearTimeout(ghost.t); ghost = null; }
-  cur = t; disarm(); expand(); $("strip").classList.remove("flash");
+  cur = t; disarm(); expand(); $("strip").classList.remove("flash"); takeKeys();      // 11-30 Keng：沒在用時跳出來就能直接按方向鍵、數字鍵
 };
 function render() {
   const list = visible();
@@ -348,7 +348,9 @@ function sendLater(c, msg, label, byMouse) {
   disarm(); cur = null; lock(); render();
   if (byMouse) post({ action: "askFocusBack" });                                  // 用滑鼠答的：焦點還給原本的終端機；用鍵盤答的不還（多按的鍵不可以掉進終端機）
 }
-function collapse(byMouse) { open = false; post({ action: "askOpen", open }); disarm(); document.activeElement?.blur?.(); if (ghost) { clearTimeout(ghost.t); ghost = null; cur = null; } render(); if (byMouse) post({ action: "askFocusBack" }); }
+function collapse(back) { open = false; post({ action: "askOpen", open }); disarm(); document.activeElement?.blur?.(); if (ghost) { clearTimeout(ghost.t); ghost = null; cur = null; } render(); if (back) post({ action: "askFocusBack" }); }      // 收起（稍後、Esc）焦點還給原本的終端機；跳走（jump）由 focus 接手
+/* 11-30 T1130034649 Keng：從羅盤點開就能直接用鍵盤（不用再點卡片一下）。他親手點羅盤、或沒在用時自動展開（askGo，原生端判斷 10 秒沒打字捲動）才收；戰情列叫出、搖桿不收 */
+function takeKeys() { if (!open || !document.body.classList.contains("open") || ghost) return; armed = true; document.body.classList.add("armed"); post({ action: "askKey" }); }
 function expand() { open = true; want = null; post({ action: "askOpen", open }); lock(); $("card").dataset.key = ""; render(); }
 function jump() { const c = live.get(cur); if (!c) return; post({ action: "focus", sessionId: c.sessionId }); collapse(false); }
 
@@ -373,7 +375,7 @@ document.addEventListener("pointermove", e => {
 for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, () => { if (drag?.moved) { dragged = true; setTimeout(() => dragged = false, 0); post({ action: "askDrag", phase: "end" }); } drag = null; });
 document.addEventListener("click", e => {
   if (dragged || e.detail === 0) return;
-  if (e.target.closest("#strip")) return expand();
+  if (e.target.closest("#strip")) { expand(); return takeKeys(); }
   const b = hit(e.target), d = down; down = null; if (!b) return;
   if (b.dataset.undo != null) { const u = undos.get(b.dataset.undo); if (!u) return; clearTimeout(u.t); undos.delete(u.key); sent.delete(u.key); if (u.draft) drafts.set(u.key, u.draft); if (ghost) { clearTimeout(ghost.t); ghost = null; } cur = u.key; disarm(); lock(); $("card").dataset.key = ""; if (!open) return expand(); return render(); }      // 復原只回到那題：要再點一次卡片，鍵盤才有效
   if ($("over").contains(b) && (!d || !d.ok)) return;                                 // 那格剛換內容：連點復原不可變成跳走
@@ -393,7 +395,7 @@ function step(d) { const l = visible(), i = l.indexOf(cur), j = i + d; if (i < 0
 document.addEventListener("compositionend", () => { compEnd = now(); });
 document.addEventListener("keydown", e => {
   if (!armed || e.isComposing || e.keyCode === 229 || now() - compEnd < 150 || e.repeat || e.altKey || e.shiftKey) return;
-  if (e.key === "Escape") { e.preventDefault(); return collapse(false); }
+  if (e.key === "Escape") { e.preventDefault(); return collapse(true); }
   if (e.target.tagName === "TEXTAREA") { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendFree(false); } return; }
   if (e.metaKey || e.ctrlKey) return;
   if ((e.key === "ArrowUp" || e.key === "ArrowDown") && open) {                     // 11-30 Keng：↑ ↓ 選答案（框跟著動，起點是建議那個）；補充說明框裡上面已經 return
