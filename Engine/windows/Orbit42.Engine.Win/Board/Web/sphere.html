@@ -148,6 +148,12 @@
   #askCard .top { display: flex; align-items: center; gap: 8px; font-size: 11px; letter-spacing: .16em; color: var(--warn); }
   #askCard .top .nm { color: var(--ink); letter-spacing: .06em; font-size: 12px; }
   #askCard .top .nav { margin-left: auto; display: flex; gap: 4px; align-items: center; color: var(--ink-dim); }
+  /* 11-30 Keng（T1130000754）：換題鈕跟 Mac 答案卡的大箭頭同色——深色綠、淺色紅；第一題 ‹／最後一題 › 同色變淡、不繞圈 */
+  #askCard { --pk: #4fc36a; } :root[data-theme="light"] #askCard { --pk: #d7261b; }
+  #askCard .nav .pill { color: var(--pk); border-color: var(--pk); }
+  #askCard .nav .pill:disabled { opacity: .25; cursor: default; }
+  body.phone #askCard { touch-action: pan-y; }
+  body.phone #askCard .nav .pill { min-width: 34px; padding: 4px 10px; font-size: 16px; line-height: 1; }
   #askCard .top .ago { color: var(--ink-dim); letter-spacing: .04em; font-size: 11px; }
   #askCard .sum { margin-top: 6px; font-size: 12px; line-height: 1.4; color: var(--ink-dim); max-height: 2.8em; overflow: hidden; }
   #askCard .sum + .q { margin-top: 3px; }
@@ -2668,7 +2674,7 @@ function renderAsk() {
     : [n ? `按 1–${Math.min(9, n)} 選選項` : "", hasRec ? "Enter 送建議" : "", "送出後 3 秒內可復原"].filter(Boolean).join(" · ");
   const sum = c.summary && c.reportKind !== "start" ? c.summary : "";
   card.innerHTML = `<div class="top"><span>需要你</span><span class="nm">${esc(c.name || "")}${c.doing ? ` · ${esc(c.doing)}` : ""}</span><span class="ago">${agoText(c.ago)}</span>
-      ${list.length > 1 ? `<span class="nav"><button class="pill sm" data-nav="-1">‹</button>${i + 1}/${list.length}<button class="pill sm" data-nav="1">›</button></span>` : ""}</div>
+      ${list.length > 1 ? `<span class="nav"><button class="pill sm" data-nav="-1" aria-label="上一題"${i === 0 ? " disabled" : ""}>‹</button>${i + 1}/${list.length}<button class="pill sm" data-nav="1" aria-label="下一題"${i === list.length - 1 ? " disabled" : ""}>›</button></span>` : ""}</div>
     ${sum ? `<div class="sum">剛做完：${esc(clip(sum, 120))}</div>` : ""}<div class="q">${esc(c.ask || "在等你。")}</div>${detail ? `<div class="d">${esc(detail)}</div>` : ""}
     <div class="btns">${btns}</div>
     ${free ? `<form class="free"><textarea rows="2" placeholder="補充說明（選了選項也會一起送；可多行，${MOD}Enter 送出）⋯" aria-label="自己打補充說明"></textarea><button class="pill go">送出</button></form>
@@ -2765,7 +2771,7 @@ $("askCard").addEventListener("focusout", () => setTimeout(askResume, 0));
 if (ORBIT) $("cardTeam").insertBefore($("askDot"), $("teamRows"));
 $("askCard").addEventListener("click", e => {
   const nav = e.target.closest("[data-nav]");
-  if (nav) { const list = pending(); let i = list.findIndex(c => c.sessionId === askSid); askSid = list[(i + +nav.dataset.nav + list.length) % list.length]?.sessionId; renderAsk(); return; }
+  if (nav) { askStep(+nav.dataset.nav); return; }
   if (e.target.closest("[data-snooze]")) return snoozeAsk();
   {   // 勾選題：選項只切換勾選；確認／全部不放才送
     const c = (data.team || []).find(x => x.sessionId === askSid), tk = e.target.closest("[data-tick]");
@@ -2781,6 +2787,38 @@ $("askCard").addEventListener("click", e => {
   const extra = (drafts.get(c.sessionId) || "").trim();          // 選項＋補充：補充框有字就一起送
   sendLater(c, { action: "answer", sessionId: c.sessionId, text: extra ? a.text + "\n補充：" + extra : a.text, askId: c.askId, option: a.text, free: extra }, a.text + (extra ? "（＋補充）" : ""));
 });
+/* 換題：到第一題／最後一題就停（不繞圈），撞到頭卡片輕輕彈一下 */
+function askStep(d) {
+  const list = pending(), i = list.findIndex(c => c.sessionId === askSid), j = i + d;
+  if (i < 0 || list.length < 2) return false;
+  if (j < 0 || j >= list.length) { $("askCard").animate?.([{ translate: "0 0" }, { translate: `${-d * 14}px 0` }, { translate: "0 0" }], { duration: 260, easing: "ease-out" }); return false; }
+  askSid = list[j].sessionId; renderAsk(); return true;
+}
+/* 11-30 Keng（T1130000754）：手機在答案卡上左右滑動切題（往左滑＝下一題）。
+   水平移動 ≥ 50px、垂直 ≤ 30px、而且水平是垂直的兩倍以上才算；算滑動就吃掉接著的點擊（不會誤按到選項）。
+   只聽答案卡自己的手勢：球體的拖曳／縮放、戰情列的長按排序都不受影響；補充說明框裡不算；只有一題不反應 */
+{
+  let sw = null, swiped = 0;
+  const card = $("askCard");
+  card.addEventListener("touchstart", e => {
+    sw = null; if (e.touches.length !== 1 || e.target.closest("textarea")) return;
+    const t = e.touches[0]; sw = { x: t.clientX, y: t.clientY };
+  }, { passive: true });
+  card.addEventListener("touchmove", e => {
+    if (!sw || e.touches.length !== 1) { sw = null; return; }
+    const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+    if (Math.abs(dy) > 30) sw = null;                                                   // 直的＝捲動，交給瀏覽器
+    else if (Math.abs(dx) > 10 && Math.abs(dx) > 2 * Math.abs(dy) && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  card.addEventListener("touchend", e => {
+    if (!sw) return; const t = e.changedTouches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y; sw = null;
+    if (Math.abs(dx) < 50 || Math.abs(dy) > 30 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+    swiped = performance.now();
+    if (pending().length > 1) askStep(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  card.addEventListener("touchcancel", () => { sw = null; });
+  card.addEventListener("click", e => { if (performance.now() - swiped < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
 $("askCard").addEventListener("input", e => { if (e.target.matches(".free textarea") && askSid) drafts.set(askSid, e.target.value); });
 $("askCard").addEventListener("keydown", e => {      // 補充框：⌘Enter 送出（Enter 留給中文選字和換行）
   if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.target.matches(".free textarea")) { e.preventDefault(); e.target.form.requestSubmit(); }
