@@ -5,7 +5,7 @@
 Part of the **42 series** by [Okle42](https://github.com/Okle42) · [繁體中文說明](README.zh-TW.md)
 
 <p align="center">
-  <img src="docs/images/orbit42-sphere.png" alt="Orbit42: AI workers orbiting the sphere, with the New satellite menu open (Claude / Antigravity / ChatGPT)" width="900">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/orbit42-sphere-dark.png"><img src="docs/images/orbit42-sphere-light.png" alt="Orbit42: AI workers orbiting the sphere, with the New satellite menu open (Claude / Antigravity / ChatGPT)" width="900"></picture>
 </p>
 
 ## Download and install
@@ -46,7 +46,7 @@ Requires macOS 14 (Sonoma) or later, on Apple silicon or Intel. The web panel in
 ## Click a satellite, get its terminal
 
 <p align="center">
-  <img src="docs/images/orbit42-terminal.png" alt="A satellite's terminal open beside the sphere, showing a Claude Code session fixing a layout bug and running tests" width="900">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/orbit42-terminal-dark.png"><img src="docs/images/orbit42-terminal-light.png" alt="A satellite's terminal open beside the sphere, showing a Claude Code session fixing a layout bug and running tests" width="900"></picture>
 </p>
 
 The sphere slides aside and the satellite's terminal opens on the right. **Collapse** hides the terminal while the satellite keeps working; **End** stops it (a pulled-in background session is only detached, never killed).
@@ -54,7 +54,7 @@ The sphere slides aside and the satellite's terminal opens on the right. **Colla
 ## Open 3D models right in Orbit42
 
 <p align="center">
-  <img src="docs/images/orbit42-3d.png" alt="A satellite with a 3D panel on top: a demo ringed-planet model with Isometric / Front / Right / Top / Wireframe buttons and its size and face count, and below it the Claude Code terminal that made the model and opened it with orbit3d" width="900">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/orbit42-3d-dark.png"><img src="docs/images/orbit42-3d-light.png" alt="A satellite with a 3D panel on top: a demo ringed-planet model with Isometric / Front / Right / Top / Wireframe buttons and its size and face count, and below it the Claude Code terminal that made the model and opened it with orbit3d" width="900"></picture>
 </p>
 
 Press <kbd>⌘O</kbd> (or drop a file) to open STL, OBJ, PLY, USDZ and more in a small 3D window with the same title bar as a terminal. It can also open inside a satellite, so an agent's 3D output shows up next to its terminal.
@@ -62,7 +62,7 @@ Press <kbd>⌘O</kbd> (or drop a file) to open STL, OBJ, PLY, USDZ and more in a
 ## A real Chrome inside a satellite
 
 <p align="center">
-  <img src="docs/images/orbit42-web.png" alt="A satellite with a Chrome page on top (a demo pricing page served on localhost) and below it the Claude Code terminal that fixed the page and opened the preview" width="900">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/orbit42-web-dark.png"><img src="docs/images/orbit42-web-light.png" alt="A satellite with a Chrome page on top (a demo pricing page served on localhost) and below it the Claude Code terminal that fixed the page and opened the preview" width="900"></picture>
 </p>
 
 A satellite can open a web page above its terminal — a real Chrome running headless in the background, so the agent's preview sits right where it is working. It uses its own Chrome profile, separate from your everyday browser, and opens no network port.

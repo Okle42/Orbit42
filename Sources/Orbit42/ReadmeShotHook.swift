@@ -42,6 +42,11 @@ extension OrbitWindow {
         let demo = env["ORBIT_TEST_README_CMD"] ?? "echo 示範衛星; sleep 90"
         after(3) { [weak self] in
             guard let self else { return }
+            // 11-30（T1130005659）README 深淺兩版：ORBIT_TEST_THEME=light ⇒ 先切淺色（球體、衛星終端機、小視窗一起），再開衛星
+            if let th = env["ORBIT_TEST_THEME"] {
+                self.applyTheme(th)
+                (self.sphereView as? WKWebView)?.evaluateJavaScript("window.karaTheme && window.karaTheme('\(self.themeNow)')", completionHandler: nil)
+            }
             let id = self.host.runCommand(name: env["ORBIT_TEST_README_NAME"] ?? "Claude · 網站改版", brain: .claude, command: demo)
             self.showSat(id)
             // 螢幕外的視窗 WebKit 當成被遮住、停掉重繪（xterm 的 WebGL 畫不出來，截圖空白）⇒ 只在截圖掛勾裡關掉遮蔽偵測
