@@ -13,6 +13,7 @@ extension OrbitWindow {
         runHeadlessWakeTest(env, test: test) // HeadlessWakeTest.swift：卡 110 欄的衛星顯示後要重新量
         runKeep3DTest(env, test: test)       // Keep3DTest.swift：重開後 3D 面板開回來
         runOrbit3DTargetTest(env, test: test) // Orbit3DTargetTest.swift：orbit3d 開在發起的那顆衛星、連開只有一塊
+        runDropTest(env, test: test)          // DropTest.swift：拖檔案進衛星終端機＝貼上路徑
         runCopyPasteTest(env, test: test)    // CopyPasteTest.swift：衛星終端機 ⌘C／⌘V（含滑過換聚焦）
         runBrainLiveTest(env, test: test)    // BrainLiveTest.swift：真的 Antigravity／ChatGPT 衛星（狀態、對話 id、重開接回）
         // 測試（11-28）：ORBIT_TEST_ARRANGE_SHOT="<個數>@<png>" ⇒ 開 n 顆衛星（最後一顆當秘書）→ 自動排版截圖 →

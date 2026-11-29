@@ -272,6 +272,9 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         return sat(job: r.job)
     }
     func has(_ id: String) -> Bool { sats[id] != nil }
+    /// 測試：這顆衛星的終端機輸出（含回顯）
+    func ptyForTest(_ id: String) -> Bool { sats[id]?.pty != nil }
+    func outputForTest(_ id: String) -> String { sats[id].map { String(decoding: $0.snapshot(), as: UTF8.self) } ?? "" }
     /// 測試：某一家的衛星（最後開的那顆）
     func satForTest(_ brain: Brain) -> Satellite? { order.reversed().compactMap { sats[$0] }.first { $0.brain == brain && !$0.id.hasPrefix("cmd-") } }
     func typeForTest(_ id: String, _ text: String) { type(id, text) }

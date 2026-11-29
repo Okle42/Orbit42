@@ -444,8 +444,16 @@ final class ModelView: NSView {
     private func file(_ s: NSDraggingInfo) -> URL? {
         (s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first { ModelLoader.accepts($0) }
     }
-    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { file(s) == nil ? [] : .copy }
-    override func performDragOperation(_ s: NSDraggingInfo) -> Bool { guard let u = file(s) else { return false }; open(u); return true }
+    /// 11-29（T1129212158 #2）：衛星上半開著 3D 時，把一般檔案（截圖、文字檔）拖到面板上以前直接拒絕＝「拖進去沒反應」。
+    /// 3D 檔照舊在這裡開；其他檔案交給外面的衛星視窗，跟拖到終端機一樣貼路徑（像 Ghostty）
+    private var term: TermWindowView? { sequence(first: superview, next: { $0?.superview }).lazy.compactMap { $0 as? TermWindowView }.first }
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { file(s) != nil ? .copy : term?.draggingEntered(s) ?? [] }
+    override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { file(s) != nil ? .copy : term?.draggingEntered(s) ?? [] }
+    override func draggingExited(_ s: NSDraggingInfo?) { term?.draggingExited(s) }
+    override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
+        if let u = file(s) { open(u); return true }
+        return term?.performDragOperation(s) ?? false
+    }
 }
 
 // MARK: 主視窗裡的 3D 小視窗

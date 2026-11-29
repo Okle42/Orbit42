@@ -278,7 +278,7 @@ final class TermWindowView: NSView {
         // ⇒ 網頁視圖（DropWebView）自己接檔案，轉給這裡；小視窗本身（標題列）也照樣接
         registerForDraggedTypes([.fileURL])
         if let w = content as? DropWebView {
-            w.onFiles = { [weak self] urls in self?.onDropPaths(urls.map { Self.shellEscape(DropCopy.readable($0).path) }) }
+            w.onFiles = { [weak self] urls in self?.dropped(urls, via: "終端機") }
             w.onHover = { [weak self] on in
                 self?.dropHover(on)
             }
@@ -295,9 +295,15 @@ final class TermWindowView: NSView {
     override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
         dropHover(false)
         let urls = s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        guard !urls.isEmpty else { return false }
-        onDropPaths(urls.map { Self.shellEscape(DropCopy.readable($0).path) })
+        guard !urls.isEmpty else { OrbitLog.write("drop.log", "\(titleLabel.stringValue)：拖進來沒有檔案路徑，類型 \(s.draggingPasteboard.types?.map(\.rawValue) ?? [])"); return false }
+        dropped(urls, via: "視窗框")
         return true
+    }
+    /// 拖進來的檔案 ⇒ 貼跳脫過的路徑；每次寫 drop.log（11-27 拖了沒反應、查不到原因：下次有紀錄可查）
+    private func dropped(_ urls: [URL], via: String) {
+        let paths = urls.map { Self.shellEscape(DropCopy.readable($0).path) }
+        OrbitLog.write("drop.log", "\(titleLabel.stringValue)：從\(via)拖進 \(urls.count) 個檔，貼上 \(paths.joined(separator: " ").prefix(200))")
+        onDropPaths(paths)
     }
     static func shellEscape(_ p: String) -> String {
         var out = ""
@@ -515,6 +521,7 @@ final class DropWebView: WKWebView {
         s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     }
     override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation {
+        if onFiles != nil, files(s).isEmpty { OrbitLog.write("drop.log", "終端機：拖進來的不是檔案路徑，交給網頁處理，類型 \(s.draggingPasteboard.types?.map(\.rawValue).prefix(8).joined(separator: ",") ?? "")") }
         guard onFiles != nil, !files(s).isEmpty else { return super.draggingEntered(s) }
         onHover(true); return .copy
     }
