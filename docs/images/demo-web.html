@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- README 截圖用的示範網頁（衛星網頁面板）：店名、價格、內容全是假的。本機起一個 http 服務開它，不連外 -->
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DemoStudio · 方案</title>
+<style>
+  :root { --bg: #f6f5f2; --ink: #1b1b1d; --mute: #6b6b70; --line: #e3e1dc; --accent: #d7261b; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 15px/1.5 -apple-system, "PingFang TC", sans-serif; background: var(--bg); color: var(--ink); padding: 22px 26px; }
+  nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 26px; }
+  .logo { font-weight: 700; font-size: 17px; } .logo b { color: var(--accent); font-weight: 700; }
+  nav span { margin-left: 18px; color: #444; }
+  h1 { text-align: center; font-size: 25px; } .sub { text-align: center; color: var(--mute); margin: 4px 0 22px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .card.hot { border: 2px solid var(--accent); }
+  .card h3 { font-size: 15px; } .price { white-space: nowrap; font-size: 23px; font-weight: 700; margin: 6px 0 10px; } .price small { font-size: 13px; color: var(--mute); font-weight: 400; }
+  li { margin-left: 16px; color: #333; font-size: 14px; }
+  .btn { display: block; margin-top: 14px; text-align: center; background: var(--ink); color: #fff; border-radius: 9px; padding: 8px 0; font-size: 14px; }
+  .hot .btn { background: var(--accent); }
+</style></head>
+<body>
+  <nav><div class="logo">Demo<b>Studio</b></div><div><span>作品</span><span>方案</span><span>聯絡</span></div></nav>
+  <h1>選一個適合你的方案</h1>
+  <p class="sub">示範頁面 · 所有內容都是假資料</p>
+  <div class="grid">
+    <div class="card"><h3>入門</h3><div class="price">NT$0 <small>/ 月</small></div><ul><li>1 個專案</li><li>社群支援</li></ul><a class="btn">開始使用</a></div>
+    <div class="card hot"><h3>專業</h3><div class="price">NT$490 <small>/ 月</small></div><ul><li>不限專案</li><li>自訂網域</li><li>優先支援</li></ul><a class="btn">升級專業</a></div>
+    <div class="card"><h3>團隊</h3><div class="price">NT$1,290 <small>/ 月</small></div><ul><li>5 位成員</li><li>權限管理</li><li>專人協助</li></ul><a class="btn">聯絡我們</a></div>
+  </div>
+</body></html>
