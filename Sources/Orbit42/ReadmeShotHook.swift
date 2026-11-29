@@ -44,6 +44,22 @@ extension OrbitWindow {
             guard let self else { return }
             let id = self.host.runCommand(name: env["ORBIT_TEST_README_NAME"] ?? "Claude · 網站改版", brain: .claude, command: demo)
             self.showSat(id)
+            // 螢幕外的視窗 WebKit 當成被遮住、停掉重繪（xterm 的 WebGL 畫不出來，截圖空白）⇒ 只在截圖掛勾裡關掉遮蔽偵測
+            let sel = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+            for v in [self.host.viewForTest(id)].compactMap({ $0 }) where v.responds(to: sel) {
+                typealias F = @convention(c) (AnyObject, Selector, Bool) -> Void
+                unsafeBitCast(v.method(for: sel), to: F.self)(v, sel, false)
+            }
+            // 螢幕外（ORBIT_TEST_FAR）的網頁不跑動畫、不會自己來「open」⇒ 照網頁那條路叫一次，讓示範對話印出來
+            after(1) { if !self.host.ptyForTest(id) { self.host.userContentController(WKUserContentController(), didReceive: FakeMessage(["action": "open", "id": id])) } }
+            // 11-29（T1129224459）：ORBIT_TEST_README_PANE="web|<網址>" 或 "3d|<檔案>" ⇒ 在這顆衛星上半開網頁／3D 面板（跟 orbit3d 同一條路）
+            if let pane = env["ORBIT_TEST_README_PANE"], let bar = pane.firstIndex(of: "|") {
+                let kind = String(pane[..<bar]), arg = String(pane[pane.index(after: bar)...])
+                after(2) {
+                    if kind == "web", let u = WebPane.parse(arg) { self.openWeb(u, sat: id) }
+                    else if kind == "3d" { self.openView(URL(fileURLWithPath: arg), sat: id) }
+                }
+            }
             after(Double(env["ORBIT_TEST_README_WAIT"] ?? "") ?? 10) {
                 guard let root = self.window.contentView else { print("readme: no root"); exit(1) }
                 // 疊的順序：最底下的球體網頁 → 每個衛星小視窗（原生外框、標題列）→ 小視窗裡的終端機網頁。登入頁（login.html，蓋滿整個視窗的那層）不畫
@@ -65,11 +81,18 @@ extension OrbitWindow {
                             if let cg = rep.cgImage { NSImage(cgImage: cg, size: s.bounds.size).draw(in: s.frame) }
                         }
                         for w in webs where w.isDescendant(of: s) { draw(w) }
+                        // 面板裡的 Chrome 畫面、3D（Metal）cacheDisplay 拍不到 ⇒ 各自的截圖疊上去
+                        if let p = s.pane as? WebPane, let cg = p.web.snapshot { NSImage(cgImage: cg, size: .zero).draw(in: root.convert(p.web.bounds, from: p.web)) }
+                        if let v = s.pane as? ModelView, !v.isImage { v.scn.snapshot().draw(in: root.convert(v.scn.bounds, from: v.scn)) }
                     }
                     final.unlockFocus()
                     if let t = final.tiffRepresentation, let r = NSBitmapImageRep(data: t) { try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out)) }
-                    print("readme full \(out) size=\(size) webs=\(webs.count) sats=\(sats.count) got=\(shots.compactMap { $0 }.count)"); fflush(stdout)
+                    print("readme full \(out) size=\(size) webs=\(webs.count) sats=\(sats.count) got=\(shots.compactMap { $0 }.count) 終端機輸出 \(self.host.outputForTest(id).utf8.count) 位元組"); fflush(stdout)
+                    ChromeBrowser.shared.quit()          // 網頁面板的無頭 Chrome 一起關，不留在背景
                     after(1) { self.host.shutdown(); exit(0) }
+                }
+                if env["ORBIT_TEST_README_DEBUG"] != nil, let tv = self.host.viewForTest(id) {
+                    tv.evaluateJavaScript("JSON.stringify({ active: window.orbitTest.active(), panel: document.getElementById('panel')?.className, termEl: [...document.querySelectorAll('.term')].map(e => e.offsetWidth + 'x' + e.offsetHeight + ':' + getComputedStyle(e).display), txt: (window.orbitTest.screen() || '').replace(/\\s+/g, ' ').slice(0, 80) })") { r, _ in print("readme term \(r ?? "nil")"); fflush(stdout) }
                 }
                 if webs.isEmpty { return compose() }
                 for (i, w) in webs.enumerated() {
