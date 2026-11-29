@@ -6,8 +6,11 @@
 set -euo pipefail
 cd "${0:A:h}/.."
 TMP="${1:?用法：scripts/assemble_app.sh <輸出.app>}"
-ARCH_FLAGS=()
+ARCH_FLAGS=()   # 架構＋編譯旗標（名字沿用）
 for a in ${=ORBIT_ARCHS:-}; do ARCH_FLAGS+=(--arch "$a"); done
+# 對外下載版（ORBIT_STRIP_PATHS=1，release_dmg.sh 會設）：#filePath 會把建置那台 Mac 的資料夾路徑（含使用者名稱）編進執行檔，
+#   換成 /orbit42-src；那幾處只是「在原始碼資料夾裡跑」時的備援，App 一律先找包裡的 Resources，不影響功能
+[[ -n "${ORBIT_STRIP_PATHS:-}" ]] && ARCH_FLAGS+=(-Xswiftc -file-prefix-map -Xswiftc "$PWD=/orbit42-src")
 swift build -c release "${ARCH_FLAGS[@]}"
 BIN="$(swift build -c release "${ARCH_FLAGS[@]}" --show-bin-path)"
 SW="Engine"   # 引擎和球體網頁都在這個 repo（2026-11-24 起不再抓 Orbit42）

@@ -33,7 +33,9 @@ fi
 # 1. 組包：Apple 晶片＋Intel 通用版
 log "組包 $VER（$(git rev-parse --short HEAD)）"
 rm -rf "$OUT"; mkdir -p "$OUT"
-ORBIT_ARCHS="${ORBIT_ARCHS-arm64 x86_64}" scripts/assemble_app.sh "$APP"
+ORBIT_STRIP_PATHS=1 ORBIT_ARCHS="${ORBIT_ARCHS-arm64 x86_64}" scripts/assemble_app.sh "$APP"
+# 出包前掃一次：執行檔、網頁、Info.plist 不可以有這台 Mac 的使用者路徑
+if LC_ALL=C grep -rlF "$HOME/" "$APP" >/dev/null 2>&1; then echo "錯誤：包裡還有本機路徑 $HOME/：" >&2; LC_ALL=C grep -rlF "$HOME/" "$APP" >&2; exit 5; fi
 
 # 2. 簽章：hardened runtime＋時間戳記＋Support/Orbit42.entitlements；包裡每個 Mach-O 都要簽（由內而外）
 log "簽章：$ID"
