@@ -47,10 +47,13 @@ async function checks() {
   ok(vis(el("#prevQ")) && vis(el("#nextQ")), "多題顯示兩顆箭頭"); ok(el("#wrap").getBoundingClientRect().width === w1 && pos() === p1, "多題進來卡片寬度、選項位置不變");
   ok(!el(".top button") && el(".nav").textContent === "1/3", "右上角只留頁碼 " + el(".nav").textContent);
   const bx = el("#box").getBoundingClientRect(), lb = el("#prevQ").getBoundingClientRect(), rb = el("#nextQ").getBoundingClientRect();
-  ok(lb.right <= bx.left && rb.left >= bx.right, "箭頭在卡片框外");
-  ok(Math.abs((lb.top + lb.height / 2) - (bx.top + bx.height / 2)) < 2 && lb.height >= 60 && lb.width >= 30, "垂直置中、夠大 " + JSON.stringify([lb.width, lb.height]));
+  ok(lb.left >= bx.left && rb.right <= bx.right, "箭頭在卡片框內（T1130003212）");
+  const ob = [...document.querySelectorAll(".opt,.q,.free")].map(e => e.getBoundingClientRect());
+  ok(ob.every(o => lb.right <= o.left && rb.left >= o.right), "箭頭不蓋題目、選項、補充框");
+  const as = getComputedStyle(el("#nextQ")); ok(as.borderTopWidth === "0px" && /rgba\(0, 0, 0, 0\)|transparent/.test(as.backgroundColor), "沒有底框外框 " + as.borderTopWidth + " " + as.backgroundColor);
+  ok(Math.abs((lb.top + lb.height / 2) - (bx.top + bx.height / 2)) < 2 && lb.height >= 60 && lb.width >= 22, "垂直置中、夠大 " + JSON.stringify([lb.width, lb.height]));
   ok(el("#prevQ").disabled && !el("#nextQ").disabled, "第一題：左邊變淡點不了");
-  ok(JSON.parse(sized).shapes.length === 3, "點擊範圍＝卡片＋兩顆箭頭（旁邊空白讓給終端機）");
+  ok(JSON.parse(sized).shapes.length === 0 && JSON.parse(sized).w === w1, "點擊範圍＝整張卡片、寬度沒變（不再預留兩側）");
   tap(el("#prevQ")); ok(S().cur === "s1|a:A", "第一題再按左邊不動");
   tap(el("#nextQ")); ok(S().cur === "s2|a:B" && el(".nav").textContent === "2/3", "右箭頭到第 2 題");
   await wait(560); key("ArrowRight"); ok(S().cur === "s3|a:C", "→ 到第 3 題"); ok(el("#nextQ").disabled && !el("#prevQ").disabled, "最後一題：右邊變淡");
@@ -59,7 +62,7 @@ async function checks() {
   await wait(560); const tx = el("textarea"); press(tx); tx.focus(); tx.value = "abc"; tx.setSelectionRange(3, 3); key("ArrowLeft", {}, tx); ok(S().cur === "s2|a:B", "補充說明框裡 ← 不切題"); tx.blur();
   await wait(560); key("1"); ok(S().undo === "s2|a:B", "數字鍵照舊作答"); await wait(3100);
   await fresh("沒點過卡片不搶 ← →", Q("s1", "A"), Q("s2", "B")); ok(!S().armed, "還沒點卡片"); key("ArrowRight"); ok(S().cur === "s1|a:A", "沒點過卡片按 → 不切題（鍵留給終端機）");
-  await fresh("只剩一題箭頭收起", Q("s1", "A"), Q("s2", "B")); up(Q("s1", "A")); await wait(560); ok(!vis(el("#prevQ")) && !vis(el("#nextQ")), "剩一題箭頭藏起"); ok(JSON.parse(sized).shapes.length === 1, "點擊範圍只剩卡片");
+  await fresh("只剩一題箭頭收起", Q("s1", "A"), Q("s2", "B")); up(Q("s1", "A")); await wait(560); ok(!vis(el("#prevQ")) && !vis(el("#nextQ")), "剩一題箭頭藏起");
 
   // 11-30 T1130000014：↑ ↓ 選答案、Enter 送目前選的；箭頭顏色深綠淺紅（--pk）
   await fresh("上下選答案", Q("s1", "A", { options: ["甲", "乙（建議）", "丙", "丁"] }), Q("s2", "B"));
@@ -84,7 +87,7 @@ async function checks() {
   for (const th of ["dark", "light"]) {
     askTheme(th); await wait(50);
     const want = th === "dark" ? "rgb(79, 195, 106)" : "rgb(215, 38, 27)", L = getComputedStyle(el("#prevQ")), R = getComputedStyle(el("#nextQ"));
-    ok(R.color === want && R.borderTopColor === want, th + " 右箭頭 " + R.color + " " + R.borderTopColor);
+    ok(R.color === want, th + " 右箭頭 " + R.color);
     ok(L.color === want && +L.opacity < 0.5 && +R.opacity === 1, th + " 第一題左箭頭同色變淡 " + L.color + " " + L.opacity);
   }
   askTheme("dark");

@@ -14,7 +14,7 @@ final class AskFloatTests: XCTestCase {
         XCTAssertEqual(AskFloatLayout.card(card, root: root, spot: nil), NSRect(x: 500, y: 270, width: 440, height: 360))      // 正中央
         for w in [NSSize(width: 360, height: 420), NSSize(width: 620, height: 460), NSSize(width: 1440, height: 900), NSSize(width: 1920, height: 1080)] {      // 尺寸跟著視窗、完整看得到、置中
             let m = AskFloatLayout.maxSize(w), f = AskFloatLayout.card(m, root: w, spot: nil)
-            XCTAssertEqual(m.width, min(560 + AskFloatLayout.sides, w.width - 28)); XCTAssertTrue(inside(f, w)); XCTAssertEqual(f.midX, w.width / 2, accuracy: 1); XCTAssertEqual(f.midY, w.height / 2, accuracy: 1)
+            XCTAssertEqual(m.width, min(560, w.width - 28)); XCTAssertTrue(inside(f, w)); XCTAssertEqual(f.midX, w.width / 2, accuracy: 1); XCTAssertEqual(f.midY, w.height / 2, accuracy: 1)
         }
         for c in [NSPoint(x: -500, y: -500), NSPoint(x: 5000, y: 5000), NSPoint(x: 0, y: 899)] { XCTAssertTrue(inside(AskFloatLayout.card(card, root: root, spot: c), root)) }
         let small = NSSize(width: 600, height: 420)
@@ -127,7 +127,7 @@ final class AskFloatTests: XCTestCase {
         for s in [root, NSSize(width: 620, height: 460), NSSize(width: 360, height: 420), root] {
             r.setFrameSize(s); f.layout(); try await Task.sleep(for: .milliseconds(300))
             _ = await js("expand(),0"); try await until("card"); try await Task.sleep(for: .milliseconds(700))
-            XCTAssertEqual(f.view.frame.width, min(560 + AskFloatLayout.sides, s.width - 28) + 2, accuracy: 3); XCTAssertEqual(f.view.frame.midX, s.width / 2, accuracy: 1); XCTAssertTrue(inside(f.view.frame, s))
+            XCTAssertEqual(f.view.frame.width, min(560, s.width - 28) + 2, accuracy: 3); XCTAssertEqual(f.view.frame.midX, s.width / 2, accuracy: 1); XCTAssertTrue(inside(f.view.frame, s))
             let clip = await js("[...document.querySelectorAll('.opt,.q,.free,#over')].every(x=>x.getBoundingClientRect().right<=innerWidth+0.5&&x.getBoundingClientRect().left>=0)?'ok':'cut'"); XCTAssertEqual(clip, "ok", "\(s)")
             let slot = await js("getComputedStyle(document.documentElement).getPropertyValue('--slot').trim()"); XCTAssertEqual(slot, s.width - 28 <= 340 ? "118px" : "58px")
             _ = await js("collapse(false),0"); try await until("strip"); try await Task.sleep(for: .milliseconds(200)); XCTAssertEqual(f.view.frame.width, 114)
@@ -141,7 +141,7 @@ final class AskFloatTests: XCTestCase {
         func js(_ s: String) async -> String { (try? await f.webView.evaluateJavaScript(s)).map { "\($0)" } ?? "" }
         func until(_ m: String) async throws { for _ in 0..<80 where f.mode != m { try await Task.sleep(for: .milliseconds(50)) }; XCTAssertEqual(f.mode, m); try await Task.sleep(for: .milliseconds(700)) }
         func whole(_ at: String) async {
-            let w = r.bounds.width; XCTAssertEqual(f.view.frame.width, min(560 + AskFloatLayout.sides, w - 28) + 2, accuracy: 3, at); XCTAssertTrue(inside(f.view.frame, r.bounds.size), at)
+            let w = r.bounds.width; XCTAssertEqual(f.view.frame.width, min(560, w - 28) + 2, accuracy: 3, at); XCTAssertTrue(inside(f.view.frame, r.bounds.size), at)
             XCTAssertEqual(f.view.frame.midX, w / 2, accuracy: 1, at)
             let c = await js("[...document.querySelectorAll('#wrap,#card,.top,.q,.opt,.free,#over')].filter(x=>x.offsetWidth).every(x=>{const b=x.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth+.5})&&document.querySelector('#card').scrollWidth<=document.querySelector('#card').clientWidth?'ok':'cut '+innerWidth+' '+[...document.querySelectorAll('#wrap,#box,#card,.top,.q,.opt,.free,#over')].filter(x=>x.offsetWidth).map(x=>(x.id||x.className)+':'+Math.round(x.getBoundingClientRect().left)+'-'+Math.round(x.getBoundingClientRect().right)).join(',')+' sw='+document.querySelector('#card').scrollWidth+'/'+document.querySelector('#card').clientWidth"); XCTAssertEqual(c, "ok", at)
         }
@@ -191,7 +191,7 @@ final class AskFloatTests: XCTestCase {
         _ = await js("collapse(false),0"); for _ in 0..<40 where f.mode != "strip" { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(f.mode, "strip")
         let before = (await js("document.documentElement.style.getPropertyValue('--w')"), await js("document.documentElement.style.getPropertyValue('--maxh')"), f.view.frame)
-        XCTAssertEqual(before.0, "240px")                                           // 332 寬扣掉左右箭頭 92（T1129230208）
+        XCTAssertEqual(before.0, "332px")
         f.webViewWebContentProcessDidTerminate(f.webView)
         XCTAssertFalse(SphereEmbed.askFloat); XCTAssertTrue(f.view.isHidden); XCTAssertFalse(f.ready)       // 立刻交回球體
         f.heartbeat(now: f.loadAt + 0.5); XCTAssertTrue(f.lost); f.heartbeat(now: f.loadAt + 1.1); XCTAssertFalse(f.lost)        // 1 秒後重試
