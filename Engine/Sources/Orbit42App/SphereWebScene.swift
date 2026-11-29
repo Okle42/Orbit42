@@ -411,6 +411,14 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
     func pushAskFloat() { if orbit { web.evaluateJavaScript("window.karaAskFloat && window.karaAskFloat(\(SphereEmbed.askFloat))", completionHandler: nil) } }
     private func push() {
         guard loaded else { return }
+        // 11-29 README 截圖（T1129212158-2）：測試模式＋ORBIT_TEST_SPHERE_DATA=<json 檔> ⇒ 從頭到尾只推這份示範資料，真的看板、硬碟、自檢一筆都不送進網頁
+        if AppTest.mode, let f = ProcessInfo.processInfo.environment["ORBIT_TEST_SPHERE_DATA"] {
+            if sent == nil, let d = FileManager.default.contents(atPath: f) {
+                sent = "demo"
+                web.evaluateJavaScript("window.karaUpdate && window.karaUpdate(\(String(decoding: d, as: UTF8.self)))")
+            }
+            return
+        }
         let heat = CoolParse.cool42(FileManager.default.contents(atPath: HeatGate.cool42Path), now: Date())
         var o = Self.payload(model.cards, model.rateLimits, runs: model.runs, heat: heat, order: model.order, ordered: model.orderManual)
         o["paused"] = HeatGate.shared.paused

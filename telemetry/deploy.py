@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """部署 Orbit42 匿名使用統計（Cloudflare Worker＋D1），不用 wrangler／node，只用 Cloudflare API。
 
-  CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… python3 -I telemetry/deploy.py
+  CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… [TELEMETRY_DOMAIN=t.okle42.com] python3 -I telemetry/deploy.py
 
-token 要有：Account › Workers Scripts:Edit、Account › D1:Edit、Account › Workers Subdomain 讀（workers.dev 網址）。
+token 要有：Account › Workers Scripts:Edit、Account › D1:Edit；
+  有 TELEMETRY_DOMAIN（建議）再加該網域的 Zone › Workers Routes:Edit、DNS:Edit ⇒ 掛自己的網域、不開 workers.dev
+  （workers.dev 網址會帶 Cloudflare 帳號名，下載版 App 裡看得到）
 做的事（重跑安全：已有的就沿用）：
   1. 建 D1 資料庫 orbit42-telemetry、套 telemetry/schema.sql
   2. 上傳 telemetry/worker.js 成 Worker orbit42-telemetry，綁 DB
-  3. 開 workers.dev 網址
+  3. 掛 TELEMETRY_DOMAIN（Cloudflare 自動建 DNS＋憑證）；沒設才開 workers.dev 網址
   4. 第一次會產生 STATS_TOKEN（看統計用的密碼）設成 Worker secret，並存到
      ~/Library/Application Support/Orbit42/telemetry-admin.json（只有自己讀得到；不進 repo）
   5. 印出收件網址 ⇒ 填進 Support/Info.plist 的 OrbitTelemetryURL
@@ -61,10 +63,18 @@ def main():
     ]
     call("PUT", f"{a}/workers/scripts/{NAME}", raw=b"".join(parts), ctype=f"multipart/form-data; boundary={b}")
     print(f"Worker：{NAME} 已上傳")
-    # 3. workers.dev
-    call("POST", f"{a}/workers/scripts/{NAME}/subdomain", {"enabled": True, "previews_enabled": False})
-    sub = call("GET", f"{a}/workers/subdomain")["subdomain"]
-    url = f"https://{NAME}.{sub}.workers.dev"
+    # 3. 網址：自己的網域（建議）或 workers.dev
+    domain = os.environ.get("TELEMETRY_DOMAIN", "").strip()
+    if domain:
+        zone = domain.split(".", 1)[1]
+        zid = (call("GET", f"/zones?name={zone}") or [{}])[0].get("id") or sys.exit(f"這把 token 看不到網域 {zone}")
+        call("PUT", f"{a}/workers/domains", {"hostname": domain, "service": NAME, "zone_id": zid, "environment": "production"})
+        url = f"https://{domain}"
+        print(f"網域：{domain} 已掛上（DNS 與憑證由 Cloudflare 自動建）")
+    else:
+        call("POST", f"{a}/workers/scripts/{NAME}/subdomain", {"enabled": True, "previews_enabled": False})
+        sub = call("GET", f"{a}/workers/subdomain")["subdomain"]
+        url = f"https://{NAME}.{sub}.workers.dev"
     # 4. STATS_TOKEN（已有就沿用）
     admin = {}
     if os.path.exists(ADMIN):
