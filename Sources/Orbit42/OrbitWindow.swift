@@ -507,10 +507,7 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
             root.addSubview(w)
             satWins[id] = w
         }
-        if (w.isHidden || !w.wantShown) && !tucked.isEmpty {         // 點空白收起之後有人打開衛星
-            if autoOpening > 0 { autoShown.insert(id) }
-            else { OrbitLog.write("blank.log", "收起後自己打開 \(host.name(id))：以現況為準"); tucked = []; autoShown = [] }
-        }
+        if (w.isHidden || !w.wantShown) && !tucked.isEmpty { OrbitLog.write("blank.log", "收起後打開 \(host.name(id))（下一下點空白照樣叫回剛收起的）") }
         raise(w)
         markSecretary()
         if w.isHidden || !w.wantShown { animate(w, on: true); autoArrange() } else { w.flash() }
@@ -595,24 +592,26 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
     }
     /// 11-24 Keng「點擊全收是第一下，點第二下應該要全部跳回來」：點球體空白處＝切換。
     /// 有開著的 ⇒ 記住是哪幾顆、全部收下去；都收著而且有記住的 ⇒ 那幾顆全部叫回來。中間自己打開任何一顆，就從「收」重新算
-    /// 11-30 Keng（T1130004147）「點空白可以全部收起來，但是再點空白沒辦法全部叫出來」：收起後程式自己把某顆叫出來
-    /// （背景 AI 跑 orbit3d／開網頁、收工時讓你看）⇒ 以前下一下就變成「收那一顆」，剛收起的那幾顆再也叫不回來。
-    /// 現在程式自己叫出來的不算你動過：收起後開著的只有這種 ⇒ 點空白照樣把剛收起的叫回來（自己冒出來的那顆留著）。
-    /// 你自己點開的（球上的衛星、戰情列、搖桿、答案卡跳過去⋯）才以現況為準。每一下寫 blank.log
+    /// 11-30 Keng（T1130004147）「點空白可以全部收起來，但是再點空白沒辦法全部叫出來」→ Keng 選「更簡單的規則：
+    /// 有收起的就一律全叫回來，不管誰打開過」：點空白＝有記著剛收起的 ⇒ 那幾顆全部原樣叫回來（中間不管誰開了哪顆，開著的照留）；
+    /// 沒記著的 ⇒ 開著的全部收起、記下來。重開 App 後清單是空的，不會叫出舊的。每一下寫 blank.log
     private var tucked: [String] = []
-    private var autoShown: Set<String> = []
-    private var autoOpening = 0
-    /// 程式自己（不是使用者）要打開衛星時包在這裡面
-    func autoOpen(_ f: () -> Void) { autoOpening += 1; defer { autoOpening -= 1 }; f() }
+    private var tuckedFrames: [String: NSRect] = [:]          // 收起當下的位置大小：叫回來原樣放回（不被重新排版移動）
+    /// 程式自己（不是使用者）要打開衛星時包在這裡面（現在規則不分，留著給紀錄用）
+    func autoOpen(_ f: () -> Void) { f() }
     func hideAllSats() {
-        let open = satWins.filter { !$0.value.isHidden && $0.value.wantShown }.map(\.key)
-        if open.isEmpty || (!tucked.isEmpty && Set(open).isSubset(of: autoShown)) {
-            let back = tucked.filter { satWins[$0] != nil }; tucked = []; autoShown = []
-            OrbitLog.write("blank.log", "點空白：叫回 \(back.count) 顆" + (open.isEmpty ? "" : "（收起後程式自己叫出來的 \(open.count) 顆留著）"))
+        let back = tucked.filter { satWins[$0] != nil }
+        if !back.isEmpty {
+            let open = satWins.filter { !$0.value.isHidden && $0.value.wantShown }.count
+            tucked = []
+            OrbitLog.write("blank.log", "點空白：叫回 \(back.count) 顆" + (open > 0 ? "（中間開著的 \(open) 顆照留）" : ""))
             for id in back { showSat(id) }
+            for id in back { if let w = satWins[id], let f = tuckedFrames[id] { w.frame = f } }
+            tuckedFrames = [:]
             return
         }
-        tucked = open; autoShown = []
+        let open = satWins.filter { !$0.value.isHidden && $0.value.wantShown }.map(\.key)
+        tucked = open; tuckedFrames = Dictionary(uniqueKeysWithValues: open.compactMap { id in satWins[id].map { (id, $0.frame) } })
         OrbitLog.write("blank.log", "點空白：收起 \(open.count) 顆")
         for id in open { if let w = satWins[id] { animate(w, on: false) } }
     }
