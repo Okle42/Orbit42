@@ -33,7 +33,7 @@ fi
 # 1. 組包：Apple 晶片＋Intel 通用版
 log "組包 $VER（$(git rev-parse --short HEAD)）"
 rm -rf "$OUT"; mkdir -p "$OUT"
-ORBIT_STRIP_PATHS=1 ORBIT_ARCHS="${ORBIT_ARCHS-arm64 x86_64}" scripts/assemble_app.sh "$APP"
+ORBIT_ARCHS="${ORBIT_ARCHS-arm64 x86_64}" scripts/assemble_app.sh "$APP"
 # 匿名使用統計的收件網址只放進下載版（自己編的版本不送）：telemetry/deploy.py 部署後寫在 telemetry-admin.json
 TADMIN="$HOME/Library/Application Support/Orbit42/telemetry-admin.json"
 if [[ -f "$TADMIN" ]]; then

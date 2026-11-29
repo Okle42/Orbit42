@@ -620,8 +620,10 @@ enum SphereAudit {
     nonisolated static var script: URL? {
         var c: [URL] = []
         if let r = Bundle.main.resourceURL { c.append(r.appendingPathComponent("flow_audit.py")) }
+        #if DEBUG   // 11-29 原始碼資料夾備援只在 debug 編：release（本機安裝、下載版）一律用包裡的 Resources，#filePath 會把建置那台 Mac 的路徑編進執行檔
         c.append(URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("scripts/flow_audit.py"))
+        #endif
         return c.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 

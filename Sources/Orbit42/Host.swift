@@ -384,7 +384,9 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     static var webDir: URL? {
         var c: [URL] = []
         if let r = Bundle.main.resourceURL { c.append(r.appendingPathComponent("OrbitWeb")) }   // Orbit42.app：Resources/OrbitWeb（Resources/Web 放 Orbit42 的球體網頁）
+        #if DEBUG   // 11-29 原始碼資料夾備援只在 debug 編：release（本機安裝、下載版）一律用包裡的 Resources，#filePath 會把建置那台 Mac 的路徑編進執行檔
         c.append(URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Web"))
+        #endif
         return c.first { FileManager.default.fileExists(atPath: $0.appendingPathComponent("index.html").path) }
     }
 

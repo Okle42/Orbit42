@@ -47,8 +47,10 @@ final class WorkWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         var cands: [URL] = []
         if let e = ProcessInfo.processInfo.environment["ORBIT_WEB_DIR"] { cands.append(URL(fileURLWithPath: e)) }
         if let r = Bundle.main.resourceURL { cands.append(r.appendingPathComponent("Web")) }
+        #if DEBUG   // 11-29 原始碼資料夾備援只在 debug 編：release（本機安裝、下載版）一律用包裡的 Resources，#filePath 會把建置那台 Mac 的路徑編進執行檔
         cands.append(URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("windows/Orbit42.Engine.Win/Board/Web"))
+        #endif
         return cands.first { FileManager.default.fileExists(atPath: $0.appendingPathComponent("work.html").path) }
     }
 
