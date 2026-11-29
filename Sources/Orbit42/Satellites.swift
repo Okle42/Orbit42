@@ -75,6 +75,7 @@ final class Satellite: @unchecked Sendable {
 
     init(id: String, name: String, brain: Brain, cwd: String, command: String, attachedJob: String? = nil) {
         self.id = id; self.name = name; self.brain = brain; self.cwd = cwd; self.command = command; self.attachedJob = attachedJob
+        Telemetry.opened(brain)   // 11-29 匿名使用統計：只記「開了一顆哪一家」（Telemetry.swift）
     }
 
     func append(_ d: Data) {

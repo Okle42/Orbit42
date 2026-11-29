@@ -34,6 +34,14 @@ fi
 log "組包 $VER（$(git rev-parse --short HEAD)）"
 rm -rf "$OUT"; mkdir -p "$OUT"
 ORBIT_STRIP_PATHS=1 ORBIT_ARCHS="${ORBIT_ARCHS-arm64 x86_64}" scripts/assemble_app.sh "$APP"
+# 匿名使用統計的收件網址只放進下載版（自己編的版本不送）：telemetry/deploy.py 部署後寫在 telemetry-admin.json
+TADMIN="$HOME/Library/Application Support/Orbit42/telemetry-admin.json"
+if [[ -f "$TADMIN" ]]; then
+  TURL=$(/usr/bin/python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["url"]+"/v1/ping")' "$TADMIN")
+  /usr/bin/plutil -replace OrbitTelemetryURL -string "$TURL" "$APP/Contents/Info.plist"; log "使用統計收件：$TURL"
+else
+  echo "注意：還沒部署使用統計（$TADMIN 不存在）⇒ 這包不會回報使用率" >&2
+fi
 # 出包前掃一次：執行檔、網頁、Info.plist 不可以有這台 Mac 的使用者路徑
 if LC_ALL=C grep -rlF "$HOME/" "$APP" >/dev/null 2>&1; then echo "錯誤：包裡還有本機路徑 $HOME/：" >&2; LC_ALL=C grep -rlF "$HOME/" "$APP" >&2; exit 5; fi
 

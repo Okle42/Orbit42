@@ -61,3 +61,38 @@ enum DownloadsCLI {
         return 0
     }
 }
+
+// 11-29 使用率（T1129212158-2）：讀匿名使用統計 Worker 的 /v1/stats
+//   orbit usage [--json]   要先跑過 telemetry/deploy.py（會寫 Application Support/Orbit42/telemetry-admin.json：網址＋看統計的密碼）
+enum UsageCLI {
+    static func run(_ args: [String]) -> Int32 {
+        let f = Paths.supportDir.appendingPathComponent("telemetry-admin.json")
+        guard let d = try? Data(contentsOf: f), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+              let base = o["url"] as? String, let tok = o["stats_token"] as? String, let url = URL(string: base + "/v1/stats") else {
+            FileHandle.standardError.write(Data("還沒部署使用統計（找不到 \(f.path)）：先跑 telemetry/deploy.py\n".utf8)); return 1
+        }
+        var req = URLRequest(url: url, timeoutInterval: 20)
+        req.setValue("Bearer " + tok, forHTTPHeaderField: "Authorization")
+        final class Box: @unchecked Sendable { var body: Data?; var status = 0 }
+        let box = Box(), sem = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: req) { d, r, _ in box.body = d; box.status = (r as? HTTPURLResponse)?.statusCode ?? 0; sem.signal() }.resume()
+        sem.wait()
+        guard box.status == 200, let data = box.body, let s = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            FileHandle.standardError.write(Data("讀不到使用統計（HTTP \(box.status)）\n".utf8)); return 1
+        }
+        if args.contains("--json") { print(String(decoding: data, as: UTF8.self)); return 0 }
+        func n(_ v: Any?) -> Int { (v as? NSNumber)?.intValue ?? 0 }
+        func pad(_ v: Int, _ w: Int) -> String { String(v).padding(toLength: w, withPad: " ", startingAt: 0) }
+        print("裝過的台數（有回報過）：\(n(s["installs_total"]))　最近 30 天（自 \(s["since"] as? String ?? "?")）")
+        print("  日期        在用  有開衛星  Claude  ChatGPT  Antigravity")
+        for r in s["daily"] as? [[String: Any]] ?? [] {
+            print("  \(r["day"] as? String ?? "?")  \(pad(n(r["active"]), 4))  \(pad(n(r["used_satellites"]), 8))  \(pad(n(r["claude"]), 6))  \(pad(n(r["chatgpt"]), 7))  \(n(r["antigravity"]))")
+        }
+        for (k, label) in [("versions", "version"), ("macos", "macos"), ("arch", "arch")] {
+            let rows = (s[k] as? [[String: Any]] ?? []).map { "\($0[label] as? String ?? "?") \(n($0["installs"]))" }
+            print("  \(k)：\(rows.joined(separator: "、"))")
+        }
+        print("（每台每天最多一筆；數的是「上一個有開 App 的日子」，所以今天的數字明天才會出現）")
+        return 0
+    }
+}

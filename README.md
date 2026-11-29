@@ -89,7 +89,17 @@ flowchart LR
 
 ## Anonymous usage statistics
 
-TELEMETRY_PLACEHOLDER
+Orbit42 sends one small, anonymous report **at most once a day**, so we can see how many people use it. It contains exactly:
+
+| Field | Example |
+|---|---|
+| Random install ID (made on first launch, not tied to any account) | `3f2c…-…` |
+| Orbit42 version | `0.2` |
+| macOS version | `15.4` |
+| Apple silicon or Intel | `arm64` |
+| How many Claude / ChatGPT / Antigravity satellites you opened that day | `3 / 1 / 0` |
+
+It does **not** send your accounts, email, file paths, satellite names or anything you type, and the server does not store IP addresses. Orbit42 tells you about this the first time it opens; turn it off at any time by unchecking **Orbit42 menu → Send anonymous usage statistics** (the menu item is in Chinese: 傳送匿名使用統計). The receiving code is in [`telemetry/`](telemetry/). Builds you compile yourself send nothing.
 
 ## Roadmap
 
