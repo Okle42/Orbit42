@@ -179,7 +179,41 @@ struct FileWatch {
 /// SceneKit 畫面：左鍵拖＝轉、右鍵拖＝平移（系統內建）、滾輪＝縮放（自己做，內建的滾輪是平移）、點＝選零件
 final class ModelSceneView: SCNView {
     var onPick: (SCNNode?) -> Void = { _ in }
-    private var down = NSPoint.zero
+    /// 11-30 Keng（T1130005813）：右鍵改成 Orbit42 自己的 3D 選單；平移改成按住滾輪（中鍵）拖曳
+    var onMenu: () -> NSMenu? = { nil }
+    private var down = NSPoint.zero, panFrom = NSPoint.zero
+    override func otherMouseDown(with e: NSEvent) {
+        guard e.buttonNumber == 2 else { return super.otherMouseDown(with: e) }
+        panFrom = convert(e.locationInWindow, from: nil)
+        NSCursor.closedHand.push()
+    }
+    override func otherMouseDragged(with e: NSEvent) {
+        guard e.buttonNumber == 2 else { return super.otherMouseDragged(with: e) }
+        let p = convert(e.locationInWindow, from: nil)
+        pan(dx: p.x - panFrom.x, dy: p.y - panFrom.y); panFrom = p
+    }
+    override func otherMouseUp(with e: NSEvent) {
+        guard e.buttonNumber == 2 else { return super.otherMouseUp(with: e) }
+        NSCursor.pop()
+    }
+    /// 平移：模型跟著游標走（dx、dy 是畫面上的點數，往右／往上為正）。旋轉中心一起移，轉起來繞著看的地方
+    func pan(dx: CGFloat, dy: CGFloat) {
+        guard let cam = pointOfView, let c = cam.camera, bounds.height > 0 else { return }
+        let u = CGFloat(c.orthographicScale) * 2 / bounds.height
+        let r = cam.worldRight, up = cam.worldUp
+        let d = SCNVector3(-(r.x * dx + up.x * dy) * u, -(r.y * dx + up.y * dy) * u, -(r.z * dx + up.z * dy) * u)
+        let w = cam.worldPosition
+        cam.worldPosition = SCNVector3(w.x + d.x, w.y + d.y, w.z + d.z)
+        let t = defaultCameraController.target
+        defaultCameraController.target = SCNVector3(t.x + d.x, t.y + d.y, t.z + d.z)
+    }
+    override func rightMouseDown(with e: NSEvent) {
+        guard let m = onMenu() else { return }
+        NSMenu.popUpContextMenu(m, with: e, for: self)
+    }
+    override func rightMouseDragged(with e: NSEvent) {}      // 不再交給 SceneKit 右鍵拖
+    override func rightMouseUp(with e: NSEvent) {}
+    override func menu(for event: NSEvent) -> NSMenu? { onMenu() }
     override func scrollWheel(with e: NSEvent) {
         guard let c = pointOfView?.camera else { return }
         let d = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY * 0.004 : e.scrollingDeltaY * 0.05
@@ -216,6 +250,11 @@ final class ModelView: NSView {
     private(set) var xray = false
     static let xrayAlpha: CGFloat = 0.3
     private var xrayOld: [ObjectIdentifier: (CGFloat, Bool, Bool, SCNTransparencyMode)] = [:]
+    /// 11-30 Keng（T1130005813）：爆炸圖。零件沿「離模型中心的方向」往外推 explode × 模型半徑；0＝關
+    private(set) var explode: CGFloat = 0
+    static let explodeDefault: CGFloat = 1.2
+    private var explodeParts: [(node: SCNNode, home: SCNVector3, dir: SCNVector3)]?
+    private let explodeSlider = NSSlider(value: Double(ModelView.explodeDefault), minValue: 0.1, maxValue: 2.5, target: nil, action: nil)
     private var picked: (SCNMaterial, Any?)?
     private var token = 0
     private var process: Process?
@@ -237,13 +276,21 @@ final class ModelView: NSView {
         scn.antialiasingMode = .multisampling4X; scn.rendersContinuously = false
         scn.onPick = { [weak self] n in self?.pick(n) }
         addSubview(scn)
-        for (i, t) in ["等角", "前", "右", "上", "線框", "透視", "開啟⋯"].enumerated() {
+        for (i, t) in ["等角", "前", "右", "上", "線框", "透視", "爆炸", "開啟⋯"].enumerated() {
             let b = NSButton(title: t, target: self, action: #selector(tap(_:)))
             b.tag = i; b.bezelStyle = .inline; b.font = .systemFont(ofSize: 11)
-            if i == 4 || i == 5 { b.setButtonType(.pushOnPushOff) }     // 開著的時候按鈕亮著
+            if (4...6).contains(i) { b.setButtonType(.pushOnPushOff) }     // 開著的時候按鈕亮著
             if i == 5 { b.toolTip = "透視：零件變半透明，看得到裡面（再按一次回原樣）" }
-            bar.addArrangedSubview(b); if i < 6 { viewButtons.append(b) }
+            if i == 6 { b.toolTip = "爆炸圖：零件往外拆開，旁邊的滑桿調距離（再按一次合回去）" }
+            bar.addArrangedSubview(b); if i < 7 { viewButtons.append(b) }
+            if i == 6 {
+                explodeSlider.controlSize = .mini; explodeSlider.target = self; explodeSlider.action = #selector(slide)
+                explodeSlider.isHidden = true; explodeSlider.toolTip = "爆炸距離"
+                explodeSlider.widthAnchor.constraint(equalToConstant: 56).isActive = true
+                bar.addArrangedSubview(explodeSlider)
+            }
         }
+        scn.onMenu = { [weak self] in self?.contextMenu() }
         // 11-26 H：跟旁邊「等角／前／右⋯」同一風格（.inline 膠囊、11 點字、字色跟按鈕一樣），深淺色主題都跟著系統外觀
         files.bezelStyle = .inline; files.isBordered = true; files.font = .systemFont(ofSize: 11)
         (files.cell as? NSPopUpButtonCell)?.arrowPosition = .arrowAtBottom
@@ -277,12 +324,15 @@ final class ModelView: NSView {
         flat.frame = scn.frame; fitPicture()
         message.frame = NSRect(x: 30, y: h / 2 - 40, width: max(0, w - 60), height: 80)
     }
-    @objc private func tap(_ b: NSButton) {
-        switch b.tag {
-        case 4: wire.toggle(); b.state = wire ? .on : .off; scn.debugOptions = wire ? [.renderAsWireframe] : []
+    @objc private func tap(_ b: NSButton) { act(b.tag) }
+    /// 工具列和右鍵選單共用
+    func act(_ tag: Int) {
+        switch tag {
+        case 4: wire.toggle(); viewButtons.first { $0.tag == 4 }?.state = wire ? .on : .off; scn.debugOptions = wire ? [.renderAsWireframe] : []
         case 5: setXray(!xray)
-        case 6: onOpenPanel()
-        default: look(b.tag)
+        case 6: setExplode(explode > 0 ? 0 : CGFloat(explodeSlider.doubleValue))
+        case 7: onOpenPanel()
+        default: look(tag)
         }
     }
 
@@ -308,6 +358,83 @@ final class ModelView: NSView {
         if !xray { xrayOld = [:] }
         // 邊線最後畫，不被半透明零件蓋糊
         root.enumerateHierarchy { n, _ in if n.name == "edges" { n.renderingOrder = xray ? 10 : 0 } }
+    }
+
+    // MARK: 爆炸圖
+    @objc private func slide() { if explode > 0 { setExplode(CGFloat(explodeSlider.doubleValue), animated: false) } }
+    /// 爆炸開關／距離（測試也直接叫）；0＝合回去
+    func setExplode(_ a: CGFloat, animated: Bool = true) {
+        explode = max(0, a)
+        viewButtons.first { $0.tag == 6 }?.state = explode > 0 ? .on : .off
+        explodeSlider.isHidden = explode == 0 || isImage
+        if explode > 0 { explodeSlider.doubleValue = Double(explode) }
+        needsLayout = true
+        applyExplode(animated: animated)
+    }
+    /// 「零件」＝最上層有形狀的節點（底下的邊線、子零件跟著它走）；方向用原位的中心算一次記住
+    private func explodeTargets() -> [(node: SCNNode, home: SCNVector3, dir: SCNVector3)] {
+        if let e = explodeParts { return e }
+        var out: [(SCNNode, SCNVector3, SCNVector3)] = []
+        func walk(_ n: SCNNode) {
+            if n.geometry != nil, n.name != "edges" {
+                let (lo, hi) = n.boundingBox
+                let c = n.convertPosition(SCNVector3((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2), to: nil)
+                let len = sqrt(c.x * c.x + c.y * c.y + c.z * c.z)
+                let dir = len > 1e-9 ? SCNVector3(c.x / len, c.y / len, c.z / len) : SCNVector3Zero
+                out.append((n, n.position, dir)); return
+            }
+            n.childNodes.forEach(walk)
+        }
+        walk(root)
+        // 中心幾乎在正中間的（外殼）不動
+        let r = loaded.map { l -> CGFloat in let x = CGFloat(l.size.x), y = CGFloat(l.size.y), z = CGFloat(l.size.z); return sqrt(x * x + y * y + z * z) / 2 } ?? 1
+        explodeParts = out.map { p in
+            let (lo, hi) = p.0.boundingBox
+            let c = p.0.convertPosition(SCNVector3((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2), to: nil)
+            return sqrt(c.x * c.x + c.y * c.y + c.z * c.z) < r * 0.03 ? (p.0, p.1, SCNVector3Zero) : (p.0, p.1, p.2)
+        }
+        return explodeParts!
+    }
+    private func applyExplode(animated: Bool) {
+        guard let l = loaded else { return }
+        let x = CGFloat(l.size.x), y = CGFloat(l.size.y), z = CGFloat(l.size.z)
+        let k = sqrt(x * x + y * y + z * z) / 2 * explode
+        SCNTransaction.begin(); SCNTransaction.animationDuration = animated ? 0.35 : 0
+        for p in explodeTargets() {
+            let w = SCNVector3(p.dir.x * k, p.dir.y * k, p.dir.z * k)
+            let d = p.node.parent?.convertVector(w, from: nil) ?? w
+            p.node.position = SCNVector3(p.home.x + d.x, p.home.y + d.y, p.home.z + d.z)
+        }
+        SCNTransaction.commit()
+    }
+
+    // MARK: 右鍵選單（Orbit42 自己的：標題用強調色＝深色綠、淺色紅）
+    func contextMenu() -> NSMenu? {
+        guard loaded != nil else { return nil }
+        let m = NSMenu(); m.autoenablesItems = false; m.font = .systemFont(ofSize: 12)
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let head = NSMenuItem(title: "", action: nil, keyEquivalent: ""); head.isEnabled = false
+        head.attributedTitle = NSAttributedString(string: url?.lastPathComponent ?? "3D", attributes: [
+            .foregroundColor: dark ? Palette.green : Palette.red, .font: NSFont.systemFont(ofSize: 12, weight: .semibold)])
+        m.addItem(head); m.addItem(.separator())
+        func add(_ t: String, _ tag: Int, on: Bool? = nil) {
+            let i = NSMenuItem(title: t, action: #selector(menuPick(_:)), keyEquivalent: ""); i.target = self; i.tag = tag
+            if let on { i.state = on ? .on : .off }
+            m.addItem(i)
+        }
+        add("等角", 0); add("前", 1); add("右", 2); add("上", 3)
+        m.addItem(.separator())
+        add("線框", 4, on: wire); add("透視", 5, on: xray); add("爆炸圖", 6, on: explode > 0)
+        m.addItem(.separator())
+        add("在 Finder 中顯示", 100); add("拷貝檔案路徑", 101); add("開啟其他檔案⋯", 7)
+        return m
+    }
+    @objc private func menuPick(_ i: NSMenuItem) {
+        switch i.tag {
+        case 100: if let u = url { NSWorkspace.shared.activateFileViewerSelecting([u]) }
+        case 101: if let u = url { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(u.path, forType: .string) }
+        default: act(i.tag)
+        }
     }
 
     @objc private func close() { onShut?() }
@@ -340,11 +467,11 @@ final class ModelView: NSView {
         for h in history { files.menu?.addItem(NSMenuItem(title: h.lastPathComponent, action: nil, keyEquivalent: "")) }
         files.selectItem(at: history.firstIndex(of: u) ?? 0); files.isHidden = history.count < 2
         let img = ModelLoader.image.contains(u.pathExtension.lowercased())
-        viewButtons.forEach { $0.isHidden = img }; flat.isHidden = true; picture.image = nil; scn.isHidden = img
+        viewButtons.forEach { $0.isHidden = img }; explodeSlider.isHidden = img || explode == 0; flat.isHidden = true; picture.image = nil; scn.isHidden = img
         needsLayout = true
         let t = token
         root.childNodes.forEach { $0.removeFromParentNode() }
-        loaded = nil; picked = nil
+        loaded = nil; picked = nil; explodeParts = nil
         info.stringValue = ""; message.stringValue = "正在開啟 \(u.lastPathComponent)⋯"; message.isHidden = false
         onTitle(u.lastPathComponent)
         startWatch(u)
@@ -362,7 +489,9 @@ final class ModelView: NSView {
                 case .success(let l):
                     self.phoneData = l.phone; self.phoneVer += 1
                     self.loaded = l; self.message.isHidden = true
-                    self.root.addChildNode(l.node); if self.xray { self.xrayOld = [:]; self.applyXray() }
+                    self.root.addChildNode(l.node); self.loaded = l; self.explodeParts = nil
+                    if self.xray { self.xrayOld = [:]; self.applyXray() }
+                    if self.explode > 0 { self.applyExplode(animated: false) }
                     self.summary(); self.baseInfo = self.info.stringValue; self.look(0); self.onLoaded(true)
                 case .failure(let e):
                     self.message.stringValue = e.localizedDescription; self.onLoaded(false)
@@ -416,7 +545,9 @@ final class ModelView: NSView {
                 if let (m, old) = self.picked { m.emission.contents = old; self.picked = nil }
                 self.root.childNodes.forEach { $0.removeFromParentNode() }
                 self.root.addChildNode(l.node)
-                if self.xray { self.xrayOld = [:]; self.applyXray() }     // 重新載入後透視照樣開著
+                self.loaded = l; self.explodeParts = nil
+                if self.xray { self.xrayOld = [:]; self.applyXray() }     // 重新載入後透視、爆炸照樣開著
+                if self.explode > 0 { self.applyExplode(animated: false) }
                 self.loaded = l; self.phoneData = l.phone; self.phoneVer += 1
                 self.message.isHidden = true
                 self.summary(); self.baseInfo = self.info.stringValue
