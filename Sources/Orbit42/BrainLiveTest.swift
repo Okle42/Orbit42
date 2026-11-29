@@ -55,6 +55,16 @@ extension OrbitWindow {
                             check("狀態走過進行中再停在待審", seen.contains("進行中") && seen.last == "待審", seen.joined(separator: "→"))
                             after(6) {        // brainTick 每 5 秒認一次對話
                                 check("認出對話 id", s.conv != nil, s.conv ?? "nil")
+                                if brain == .gemini {      // 11-29：狀態列腳本有把額度存下來、額度卡讀得到真的數字
+                                    let q = BrainQuota.agyLatest(), row = BrainQuota.antigravityRow(q)
+                                    check("Antigravity 額度有存下來", (q?.at ?? .distantPast) > s.startedAt && row.pct != nil, "\(row.json)")
+                                }
+                                if brain == .codex {
+                                    let row = BrainQuota.codexRow(BrainQuota.codexLatest())
+                                    check("ChatGPT 額度讀得到", row.pct != nil, "\(row.json)")
+                                }
+                                let rows = self.host.extraQuota()
+                                check("球體額度卡有這一家", rows.contains { ($0["name"] as? String) == brain.label }, "\(rows)")
                                 check("點列會打開它", SphereEmbed.focusExtra?("sat:" + s.id) == true && SphereEmbed.focusExtra?("sat:nope") == false, "")
                                 self.host.shutdownForTest()
                                 let saved = UserDefaults.standard.string(forKey: Host.restoreKey) ?? ""

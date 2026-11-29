@@ -1,4 +1,5 @@
 import Foundation
+import Orbit42Core
 
 // MARK: - 額度（T1129212158 #4／SPEC S2「額度還沒做」）：讀得到就顯示真的數字，讀不到清楚說「不支援」，不放假數字
 /// 一家大腦的額度列（球體額度卡用）：pct＝已用百分比；讀不到就沒有 pct、note 說為什麼
@@ -74,6 +75,64 @@ struct BrainQuota: Equatable {
         parts.append(ago(q.at, now: now) + "的數字")        // codex 回覆完才更新，不是即時
         return BrainQuota(name: "ChatGPT", pct: q.used.rounded(), note: parts.joined(separator: " · "))
     }
-    /// Antigravity：agy 自己會查額度（log 有 quota_manager doRefreshQuota），但不寫出數字、也沒有查額度的指令（11-29 `agy --help` 確認）
-    static let antigravity = BrainQuota(name: "Antigravity", note: "不支援：agy 沒有公開額度")
+}
+
+// MARK: - Antigravity 額度（11-29 Penny：agy 的自訂狀態列收得到額度）
+// agy 每次更新狀態列都會把一份 JSON 從 stdin 給狀態列指令，裡面有 quota.<名稱>.remaining_fraction／reset_time、plan_tier
+// （11-29 實測 1.5.20：quota.gemini-weekly、3p-5h、3p-weekly；沒在用的那種 reset_time 是 1970）
+// ⇒ Orbit42 開的 Antigravity 衛星用 --settings（只對這一次有效、不改 Keng 的設定檔）掛一支小腳本，把那份 JSON 存成 quota/gemini.json
+extension BrainQuota {
+    static var agyDir: URL { Paths.supportDir.appendingPathComponent("quota", isDirectory: true) }
+    static var agyScript: URL { Paths.supportDir.appendingPathComponent("agy-statusline.sh") }
+
+    /// 狀態列腳本：stdin 原樣存檔（先寫暫存再改名，讀的人不會讀到一半）；不印東西，agy 原本的狀態列照舊（stack_with_default）
+    static func installAgyScript() {
+        let d = agyDir.path.replacingOccurrences(of: "'", with: "'\\''")
+        let body = "#!/bin/sh\n# Orbit42：把 Antigravity 狀態列收到的 JSON（含額度）存起來給球體額度卡（11-29）\nd='\(d)'\nmkdir -p \"$d\" && cat > \"$d/.gemini.$$\" && mv -f \"$d/.gemini.$$\" \"$d/gemini.json\"\n"
+        try? FileManager.default.createDirectory(at: Paths.supportDir, withIntermediateDirectories: true)
+        if (try? String(contentsOf: agyScript, encoding: .utf8)) != body { try? body.write(to: agyScript, atomically: true, encoding: .utf8) }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: agyScript.path)
+    }
+    /// 給 agy 的 --settings（JSON 放在單引號裡給 zsh；腳本路徑有空白 ⇒ JSON 字串裡再包一層雙引號）
+    static var agySettingsFlag: String {
+        let obj: [String: Any] = ["statusLine": ["type": "command", "command": "\"" + agyScript.path + "\"", "stack_with_default": true]]
+        let json = String(decoding: (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data(), as: UTF8.self)
+        return " --settings '" + json.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    struct Agy: Equatable { let windows: [(name: String, used: Double, reset: Date)]; let plan: String?; let at: Date
+        static func == (a: Agy, b: Agy) -> Bool { a.plan == b.plan && a.at == b.at && a.windows.map(\.name) == b.windows.map(\.name) && a.windows.map(\.used) == b.windows.map(\.used) }
+    }
+    static func agyParse(_ d: Data, at: Date) -> Agy? {
+        guard let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let q = j["quota"] as? [String: Any] else { return nil }
+        let iso = ISO8601DateFormatter()
+        var wins: [(String, Double, Date)] = []
+        for (k, v) in q.sorted(by: { $0.key < $1.key }) {
+            guard let e = v as? [String: Any], let rem = (e["remaining_fraction"] as? NSNumber)?.doubleValue,
+                  let rt = (e["reset_time"] as? String).flatMap(iso.date), rt.timeIntervalSince1970 > 86400 else { continue }
+            let span = k.hasSuffix("-weekly") ? "7 天" : k.hasSuffix("-5h") ? "5 小時" : k.hasSuffix("-daily") ? "1 天" : k
+            wins.append(((k.hasPrefix("gemini") ? "" : "其他模型 ") + span, max(0, min(100, (1 - rem) * 100)), rt))
+        }
+        guard !wins.isEmpty else { return nil }
+        let plan = (j["plan_tier"] as? String).map { $0.replacingOccurrences(of: "Antigravity ", with: "").replacingOccurrences(of: " Quota", with: "") }
+        // Gemini 自己的放第一個（球上大字畫它）
+        return Agy(windows: wins.sorted { ($0.0.hasPrefix("其他") ? 1 : 0, $0.0) < ($1.0.hasPrefix("其他") ? 1 : 0, $1.0) }.map { (name: $0.0, used: $0.1, reset: $0.2) }, plan: plan, at: at)
+    }
+    static func agyLatest() -> Agy? {
+        let u = agyDir.appendingPathComponent("gemini.json")
+        guard let d = try? Data(contentsOf: u) else { return nil }
+        return agyParse(d, at: (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date())
+    }
+    static func antigravityRow(_ q: Agy?, now: Date = Date()) -> BrainQuota {
+        guard let q, let main = q.windows.first else { return BrainQuota(name: "Antigravity", note: "讀不到：Orbit42 開的 Antigravity 衛星跑過一次後才會有") }
+        var parts = [main.name + "額度"]
+        if main.reset > now {
+            let f = DateFormatter(); f.locale = Locale(identifier: "zh_Hant_TW"); f.dateFormat = main.reset.timeIntervalSince(now) < 86400 ? "HH:mm" : "M/d"
+            parts.append(f.string(from: main.reset) + " 重置")
+        }
+        for w in q.windows.dropFirst() where w.used >= 1 { parts.append("\(w.name) \(Int(w.used.rounded()))%") }
+        if let p = q.plan, !p.isEmpty { parts.append(p) }
+        parts.append(ago(q.at, now: now) + "的數字")
+        return BrainQuota(name: "Antigravity", pct: main.used.rounded(), note: parts.joined(separator: " · "))
+    }
 }

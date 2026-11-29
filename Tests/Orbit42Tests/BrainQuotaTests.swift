@@ -60,9 +60,34 @@ final class BrainQuotaTests: XCTestCase {
         XCTAssertEqual(BrainQuota.window(10080), "7 天")
     }
 
-    func testAntigravityUnsupported() {
-        XCTAssertNil(BrainQuota.antigravity.pct)
-        XCTAssertTrue(BrainQuota.antigravity.note.contains("不支援"))
-        XCTAssertEqual(BrainQuota.antigravity.json["name"] as? String, "Antigravity")
+    /// 11-29：agy 狀態列收到的 JSON（實測 1.5.20 的欄位，數字照抄）⇒ 真的百分比；沒在用的（reset 1970）不畫
+    func testAntigravityFromStatusLine() {
+        let json = #"{"product":"antigravity","plan_tier":"Antigravity Starter Quota","quota":{"3p-5h":{"remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z","reset_in_seconds":0},"3p-weekly":{"remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z","reset_in_seconds":0},"gemini-weekly":{"remaining_fraction":0.863592,"reset_time":"2026-12-06T12:21:23Z","reset_in_seconds":593743}}}"#
+        let now = ISO8601DateFormatter().date(from: "2026-11-29T15:25:00Z")!
+        let q = BrainQuota.agyParse(Data(json.utf8), at: now.addingTimeInterval(-120))
+        XCTAssertEqual(q?.windows.count, 1, "1970 的不算")
+        XCTAssertEqual(q?.windows.first?.name, "7 天")
+        XCTAssertEqual(q?.windows.first?.used ?? -1, 13.6408, accuracy: 0.001)
+        XCTAssertEqual(q?.plan, "Starter")
+        let r = BrainQuota.antigravityRow(q, now: now)
+        XCTAssertEqual(r.pct, 14)
+        XCTAssertTrue(r.note.contains("7 天額度") && r.note.contains("12/6 重置") && r.note.contains("Starter") && r.note.contains("2 分鐘前的數字"), r.note)
+        // 讀不到：清楚說為什麼，不放假數字
+        let none = BrainQuota.antigravityRow(nil)
+        XCTAssertNil(none.pct); XCTAssertTrue(none.note.contains("讀不到"), none.note)
+        XCTAssertNil(BrainQuota.agyParse(Data(#"{"quota":{}}"#.utf8), at: now))
+        XCTAssertNil(BrainQuota.agyParse(Data("壞掉".utf8), at: now))
+    }
+
+    /// 掛給 agy 的 --settings：JSON 要能被解回來、腳本路徑（有空白）包在雙引號裡
+    func testAgySettingsFlag() throws {
+        let f = BrainQuota.agySettingsFlag
+        XCTAssertTrue(f.hasPrefix(" --settings '") && f.hasSuffix("'"), f)
+        let inner = String(f.dropFirst(" --settings '".count).dropLast())
+        let j = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(inner.utf8)) as? [String: Any])
+        let sl = try XCTUnwrap(j["statusLine"] as? [String: Any])
+        XCTAssertEqual(sl["command"] as? String, "\"" + BrainQuota.agyScript.path + "\"")
+        XCTAssertEqual(sl["stack_with_default"] as? Bool, true)
+        XCTAssertTrue(Brain.gemini.command.hasPrefix("agy --dangerously-skip-permissions --settings"))
     }
 }

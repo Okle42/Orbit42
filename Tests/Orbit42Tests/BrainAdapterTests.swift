@@ -18,7 +18,7 @@ final class BrainAdapterTests: XCTestCase {
     }
 
     func testResumeCommands() {
-        XCTAssertEqual(Brain.gemini.resumeCommand(id), "agy --dangerously-skip-permissions --conversation \(id)")
+        XCTAssertEqual(Brain.gemini.resumeCommand(id), Brain.gemini.command + " --conversation \(id)")
         XCTAssertTrue(Brain.codex.resumeCommand(id).hasPrefix("codex resume \(id)"))
     }
 

@@ -378,7 +378,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
 
     func startTimers() {
-        tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pushSats(); self?.syncPhone(); self?.brainTick() } }
+        tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pushSats(); self?.syncPhone(); self?.brainTick(); self?.serveSatRequests() } }
     }
 
     static var webDir: URL? {
@@ -408,9 +408,10 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             let brain = Brain(rawValue: m["brain"] as? String ?? "claude") ?? .claude
             let n = (counter[brain] ?? 0) + 1; counter[brain] = n
             let cwd = (m["cwd"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? NSHomeDirectory()
-            if brain == .claude, Self.useBackground { openBackground(name: "\(brain.label) \(n)", cwd: cwd); return }
-            let s = Satellite(id: UUID().uuidString.prefix(8).lowercased(), name: "\(brain.label) \(n)", brain: brain, cwd: cwd, command: brain.command)
-            add(s); onOpen(s.id)
+            let name = SatRequest.cleanName(m["name"] as? String) ?? "\(brain.label) \(n)"      // 11-29：orbit sat new --name
+            if brain == .claude, Self.useBackground { openBackground(name: name, cwd: cwd); lastNew = (brain, name, nil); return }
+            let s = Satellite(id: UUID().uuidString.prefix(8).lowercased(), name: name, brain: brain, cwd: cwd, command: brain.command)
+            add(s); onOpen(s.id); lastNew = (brain, name, s.id)
         case "attach":
             guard let job = m["job"] as? String else { return }
             if recentlyClosed(job) { print("attach \(job) skipped: just closed"); fflush(stdout); return }   // 11-24：剛按叉叉關掉的，列表還沒更新，點到不要又叫醒
@@ -743,6 +744,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
     /// 球體額度卡：開著 Antigravity／ChatGPT 衛星才列那一家（BrainQuota.swift）。ChatGPT 讀紀錄檔 ⇒ 30 秒讀一次
     private var codexQuota: (BrainQuota.Codex?, Date)?
+    private var agyQuota: (BrainQuota.Agy?, Date)?
     func extraQuota(now: Date = Date()) -> [[String: Any]] {
         let live = Set(sats.values.filter { $0.brain != .claude && $0.pty != nil && $0.exited == nil && !$0.id.hasPrefix("cmd-") }.map(\.brain))
         var out: [[String: Any]] = []
@@ -750,16 +752,20 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             if codexQuota.map({ now.timeIntervalSince($0.1) > 30 }) ?? true { codexQuota = (BrainQuota.codexLatest(), now) }
             out.append(BrainQuota.codexRow(codexQuota?.0, now: now).json)
         }
-        if live.contains(.gemini) { out.append(BrainQuota.antigravity.json) }
+        if live.contains(.gemini) {            // 11-29：agy 狀態列存下的額度（BrainQuota.agyLatest）；檔案小，10 秒讀一次
+            if agyQuota.map({ now.timeIntervalSince($0.1) > 10 }) ?? true { agyQuota = (BrainQuota.agyLatest(), now) }
+            out.append(BrainQuota.antigravityRow(agyQuota?.0, now: now).json)
+        }
         return out
     }
     private func registerBrains() {
+        BrainQuota.installAgyScript()
         SphereEmbed.extraTeam = { [weak self] in self?.extraTeam() ?? [] }
         SphereEmbed.extraQuota = { [weak self] in self?.extraQuota() ?? [] }
         // 測試：ORBIT_TEST_QUOTA=1 ⇒ 不用真的開 ChatGPT／Antigravity 衛星，額度卡照兩家都開著畫（ChatGPT 讀本機真的紀錄）
         if ProcessInfo.processInfo.environment["ORBIT_TEST_QUOTA"] != nil {
             SphereEmbed.extraQuota = {
-                let rows = [BrainQuota.codexRow(BrainQuota.codexLatest()).json, BrainQuota.antigravity.json]
+                let rows = [BrainQuota.codexRow(BrainQuota.codexLatest()).json, BrainQuota.antigravityRow(BrainQuota.agyLatest()).json]
                 print("quota rows \(rows)"); fflush(stdout); return rows
             }
         }
@@ -781,13 +787,37 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             return Brain.codexConversation(cwd: s.cwd, since: s.startedAt, taken: taken)
         }
     }
+    // MARK: 11-29 orbit sat new：AI 替 Keng 開衛星（SatRequest）。跟按「＋ 新衛星」走同一條路
+    private var lastNew: (Brain, String, String?)?
+    /// 螢幕外測試只有帶 ORBIT_SATREQ_DIR 才收（不然會搶走真的 Orbit42 的請求）
+    static var servesSatRequests: Bool { let e = ProcessInfo.processInfo.environment; return e["ORBIT_OFFSCREEN"] == nil || e["ORBIT_SATREQ_DIR"] != nil }
+    func serveSatRequests() {
+        guard Self.servesSatRequests else { return }
+        for r in SatRequest.takeAll() {
+            guard let brain = Brain(rawValue: r.brain) else { SatRequest.reply(r.id, ok: false, message: "沒開：不認得「\(r.brain)」"); continue }
+            var isDir: ObjCBool = false
+            let cwd = r.cwd.flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &isDir) && isDir.boolValue ? $0 : nil }
+            if r.cwd != nil, cwd == nil { SatRequest.reply(r.id, ok: false, message: "沒開：沒有這個資料夾 \(r.cwd!)"); continue }
+            var m: [String: Any] = ["action": "new", "brain": brain.rawValue]
+            if let cwd { m["cwd"] = cwd }
+            if let n = r.name { m["name"] = n }
+            lastNew = nil
+            userContentController(WKUserContentController(), didReceive: FakeMessage(m))
+            let name = lastNew?.1 ?? brain.label
+            print("sat request \(r.id) → \(brain.rawValue) \(name) \(lastNew?.2 ?? "bg")"); fflush(stdout)
+            SatRequest.reply(r.id, ok: true, message: "已在 Orbit42 開一顆 \(brain.label) 衛星：\(name)（\(cwd ?? NSHomeDirectory())）"
+                             + (brain == .claude && Self.useBackground ? "；Claude 走背景 session，幾秒後出現在球上" : ""))
+        }
+    }
     /// 每秒：忙過就記下（之後停了＝待審）、狀態變了叫球體重推、每 5 秒看一次對話 id
     func brainTick() {
         var changed = false
         for (id, s) in sats where s.brain != .claude && !id.hasPrefix("cmd-") {
             guard let p = s.pty, s.exited == nil else { if s.shownStatus != nil { s.shownStatus = nil; changed = true }; continue }
             let key = lastKey[id]
-            if s.lastOutput != s.hintAt { s.hintAt = s.lastOutput; s.hint = s.brain.busyHint(Brain.plainTail(s.snapshot())) }   // 有新輸出才重看提示列
+            // 有新輸出才重看提示列；這段看不到提示列就沿用上一次的（11-29：agy 產生回答時「esc to cancel」只印一次、之後只重畫轉圈圈，
+            // 轉圈圈超過 4KB 就看不到了，請求卡住、轉圈圈停住時會誤判成做完）
+            if s.lastOutput != s.hintAt { s.hintAt = s.lastOutput; if let h = s.brain.busyHint(Brain.plainTail(s.snapshot())) { s.hint = h } }
             let st = SatStatus.of(lastOutput: s.lastOutput, lastKey: key, worked: s.workedKey != nil && s.workedKey == key, hint: s.hint)
             if st.busy, key != nil { s.workedKey = key }
             if st.status != s.shownStatus { s.shownStatus = st.status; changed = true }

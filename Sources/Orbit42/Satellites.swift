@@ -22,7 +22,7 @@ enum Brain: String, CaseIterable, Sendable {
     var command: String {
         // 11-23 Keng「衛星終端機只要 Context」：球體已經顯示額度／溫度／風扇 ⇒ 這個衛星關掉 flightdeck 面板（狀態列腳本看 TERM_PROGRAM=Orbit42 只畫 Context）
         ["claude": "claude --dangerously-skip-permissions --settings '{\"enabledPlugins\":{\"flightdeck@claude-flightdeck\":false}}'",
-         "gemini": "agy --dangerously-skip-permissions",
+         "gemini": "agy --dangerously-skip-permissions" + BrainQuota.agySettingsFlag,     // 11-29：掛狀態列腳本記額度（只對這顆衛星有效）
          "codex": "codex --dangerously-bypass-approvals-and-sandbox"][rawValue]!
     }
 }
