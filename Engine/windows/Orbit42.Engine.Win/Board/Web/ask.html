@@ -16,9 +16,18 @@
     --acc: #d7261b; --acc-dim: rgba(215,38,27,.5); --rec: rgba(215,38,27,.08); }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: transparent; color: var(--ink); font: 13px/1.45 -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif; overflow: hidden; -webkit-user-select: none; user-select: none; cursor: default; }
-  #wrap { position: relative; width: max-content; }      /* 不可跟著頁寬縮：縮成扇形時頁面只有扇形寬，展開會量到那個寬、永遠撐不回來（11-25 Keng 看到卡片被切） */
-  body.open #wrap, body:not(.open) #over > div { background: var(--panel); border: 1px solid var(--acc-dim); border-radius: 10px; }
-  #card { display: none; width: var(--w, 560px); max-height: calc(var(--maxh, 100000px) - var(--slot) - 2px); overflow-y: auto; padding: 10px 14px 6px; }
+  #wrap { position: relative; width: max-content; display: flex; align-items: center; gap: 8px; }
+  #box { position: relative; }      /* 不可跟著頁寬縮：縮成扇形時頁面只有扇形寬，展開會量到那個寬、永遠撐不回來（11-25 Keng 看到卡片被切） */
+  body.open #box, body:not(.open) #over > div { background: var(--panel); border: 1px solid var(--acc-dim); border-radius: 10px; }
+  /* 11-29 Keng（T1129230208）：多題時卡片框外左右各一顆大箭頭切題（取代右上角小小的 ‹ ›）；第一題／最後一題那側變淡、點不了 */
+  .side { display: none; flex: none; width: 38px; height: 84px; padding: 0; border-radius: 12px; background: var(--panel); border: 1px solid var(--acc-dim);
+    color: var(--acc); font: 300 34px/1 -apple-system, "Helvetica Neue", sans-serif; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  .side:hover { border-color: var(--acc); background: var(--rec); }
+  .side:disabled { opacity: .22; cursor: default; box-shadow: none; } .side:disabled:hover { border-color: var(--acc-dim); background: var(--panel); }
+  body.open .side { display: block; visibility: hidden; } body.open.multi .side { visibility: visible; }      /* 位置一律預留：題數變了卡片和選項都不移動（防點錯） */
+  /* 預留捲軸位置（兩側對稱）：題目很長、卡片要捲時內容不會被捲軸擠出右緣（T1129230208 卡片讓出箭頭位置後變窄才遇到） */
+  /* 預留捲軸位置（兩側對稱）：題目很長、卡片要捲時內容不會被捲軸擠出右緣（T1129230208：卡片讓出箭頭位置變窄後才遇到） */
+  #card { display: none; scrollbar-gutter: stable both-edges; width: var(--w, 560px); max-height: calc(var(--maxh, 100000px) - var(--slot) - 2px); overflow-y: auto; padding: 10px 14px 6px; }
   /* 縮起＝32 方位羅盤（11-25 Keng）：深色綠、淺色紅，中間空心圓放題數。只轉 transform（各自一層，不重畫）；點得到的範圍是固定的圓 */
   :root { --pk: #4fc36a; } :root[data-theme="light"] { --pk: #d7261b; }
   #strip { display: none; position: relative; width: 114px; height: 114px; cursor: pointer; color: var(--pk); }
@@ -72,14 +81,18 @@
   .pick .what { flex: 1 1 100%; font-size: 12px; line-height: 1.45; height: 2.9em; color: var(--ink-dim); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .pick button[data-confirm] { border-color: var(--acc); color: var(--acc); font-weight: 600; }
   .pick button:disabled { opacity: .4; cursor: default; }
-  body.armed.open #wrap { border-color: var(--acc); }
+  body.armed.open #box { border-color: var(--acc); }
 </style>
 </head>
 <body>
 <div id="wrap">
+<button class="side" id="prevQ" tabindex="-1" data-nav="-1" aria-label="上一題（←）" title="上一題（←）">‹</button>
+<div id="box">
 <div id="card" role="dialog" aria-label="等你回答"></div>
 <div id="strip" role="button" aria-label="等你回答，點一下展開"></div>
 <div id="over" aria-live="polite"></div>
+</div>
+<button class="side" id="nextQ" tabindex="-1" data-nav="1" aria-label="下一題（→）" title="下一題（→）">›</button>
 </div>
 <script>
 const $ = id => document.getElementById(id), now = () => performance.now();
@@ -192,6 +205,12 @@ function aim(e) {
   spin = "aim"; rotate(a => a + ((t - a) % 360 + 540) % 360 - 180, 260, "cubic-bezier(.2,.9,.3,1)");
 }
 function whirl() { if (still.matches || !mini()) return; spin = "whirl"; rotate(a => a + 200, 320, "cubic-bezier(.3,0,.2,1)", slow); }
+/* 展開時擋滑鼠的範圍：卡片；多題再加兩顆箭頭。兩側預留的空白讓給底下的終端機 */
+function cardShapes() {
+  const o = $("wrap").getBoundingClientRect();
+  return (document.body.classList.contains("multi") ? [$("box"), $("prevQ"), $("nextQ")] : [$("box")]).map(e => { const r = e.getBoundingClientRect(), x = r.left - o.left, y = r.top - o.top; return [[x, y], [x + r.width, y], [x + r.width, y + r.height], [x, y + r.height]]; })
+    .map(p => p.map(q => q.map(v => Math.round(v * 10) / 10)));
+}
 /* 縮起時看得見的形狀（相對 #wrap 左上角）：四張牌＋數字＋提示 */
 function shapes() {
   const o = $("wrap").getBoundingClientRect(), box = e => { const r = e.getBoundingClientRect(), x = r.left - o.left, y = r.top - o.top; return [[x, y], [x + r.width, y], [x + r.width, y + r.height], [x, y + r.height]]; };
@@ -245,7 +264,10 @@ function patch(list) {
   el.classList.toggle("off", !!blockWhy(c));
   const i = list.indexOf(cur);
   const nav = el.querySelector(".nav"), navSig = list.length > 1 && i >= 0 ? `${i + 1}/${list.length}` : "";
-  if (nav.dataset.sig !== navSig) { nav.dataset.sig = navSig; nav.innerHTML = navSig ? `<button tabindex="-1" data-nav="-1" aria-label="上一題">‹</button>${navSig}<button tabindex="-1" data-nav="1" aria-label="下一題">›</button>` : ""; }
+  if (nav.dataset.sig !== navSig) { nav.dataset.sig = navSig; nav.textContent = navSig; }
+  const multi = list.length > 1;
+  if (document.body.classList.contains("multi") !== multi) { document.body.classList.toggle("multi", multi); size(); }
+  $("prevQ").disabled = !multi || i <= 0; $("nextQ").disabled = !multi || i < 0 || i >= list.length - 1;
   if (!c) return;
   set(".top .nm", titleOf(c)); set(".ago", agoText(c.ago));
   const sig = sigOf(c);
@@ -363,19 +385,22 @@ document.addEventListener("click", e => {
   if (b.dataset.jump != null) return jump();
   if (b.dataset.retry != null) { if (!d || d.b !== b || d.key !== cur || !d.ok) return; const c = live.get(cur); if (c?.askId) { post({ action: "askRetry", sessionId: c.sessionId, askId: c.askId }); bar("這題重新開放了，再按一次答案就送出"); } return; }      // 11-28 待修⑤
   if (!d || d.b !== b || d.key !== cur || !d.ok) return;
-  if (b.dataset.nav) { const l = visible(), i = l.indexOf(cur); cur = l[(i + +b.dataset.nav + l.length) % l.length] ?? null; render(); armed = true; document.body.classList.add("armed"); return; }
+  if (b.dataset.nav) { step(+b.dataset.nav); armed = true; document.body.classList.add("armed"); return; }
   if (b.dataset.go != null) return sendFree(true);
   if (b.dataset.confirm != null) return confirmPick(false, true);
   if (b.dataset.none != null) return confirmPick(true, true);
   if (b.dataset.k != null) return choose(+b.dataset.k, true);
 });
-/* ---- 鍵盤：只有點過卡片、焦點還在這裡才有效 ---- */
+/* 上一題／下一題：到第一題／最後一題就停（箭頭那側已經變淡） */
+function step(d) { const l = visible(), i = l.indexOf(cur), j = i + d; if (i < 0 || j < 0 || j >= l.length) return false; cur = l[j]; render(); return true; }
+/* ---- 鍵盤：只有點過卡片、焦點還在這裡才有效（答案卡沒被點過就不拿焦點，終端機的 ← → 不會被搶） ---- */
 document.addEventListener("compositionend", () => { compEnd = now(); });
 document.addEventListener("keydown", e => {
   if (!armed || e.isComposing || e.keyCode === 229 || now() - compEnd < 150 || e.repeat || e.altKey || e.shiftKey) return;
   if (e.key === "Escape") { e.preventDefault(); return collapse(false); }
   if (e.target.tagName === "TEXTAREA") { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendFree(false); } return; }
   if (e.metaKey || e.ctrlKey) return;
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && open && visible().length > 1) { e.preventDefault(); if (step(e.key === "ArrowLeft" ? -1 : 1)) { armed = true; document.body.classList.add("armed"); } return; }      // 換題會解除；自己按鍵換的照舊可以接著按（跟點箭頭一樣）      // 補充說明框裡的 ← → 上面已經 return，照常移游標
   let k = -1;
   if (e.key === "Enter" && isMulti(live.get(cur))) { e.preventDefault(); return confirmPick(false, false); }      // 勾選題：Enter＝確認放行（沒勾就不動）
   if (/^[1-9]$/.test(e.key)) k = +e.key - 1; else if (e.key === "Enter") { const c = live.get(cur); k = c ? items(c).findIndex(o => o.rec) : -1; }
@@ -387,13 +412,14 @@ document.addEventListener("focusin", e => { if (e.target.tagName === "TEXTAREA")
 document.addEventListener("focusout", e => { if (e.target.tagName === "TEXTAREA") { post({ action: "askTyping", on: false }); if (ghost?.held) setTimeout(endGhost, 0); } });
 
 /* ---- 大小：量自己要多大，原生端擺位置 ---- */
-let sized = "";
+let sized = "", laid = "";
 function shifted() { shiftUntil = now() + LOCK; down = null; }                   // 版面動了：0.5 秒內的點擊不算作答
 function size() {
   const cl = document.body.classList, mode = cl.contains("open") ? "card" : cl.contains("mini") ? "strip" : $("over").children.length ? "bar" : "hidden";
   const r = $("wrap").getBoundingClientRect(), off = mode === "hidden";
-  const o = { action: "askSize", mode, w: off ? 0 : Math.ceil(r.width), h: off ? 0 : Math.ceil(r.height), shapes: off || mode === "card" ? [] : shapes() }, s = JSON.stringify(o);
-  if (s !== sized) { sized = s; shifted(); post(o); }
+  const o = { action: "askSize", mode, w: off ? 0 : Math.ceil(r.width), h: off ? 0 : Math.ceil(r.height), shapes: off ? [] : mode === "card" ? cardShapes() : shapes() }, s = JSON.stringify(o);
+  const lay = JSON.stringify([o.mode, o.w, o.h]);                                  // 只有尺寸／模式變了才算版面動（多題時點擊範圍多了箭頭，不鎖點擊）
+  if (s !== sized) { if (lay !== laid) shifted(); sized = s; laid = lay; post(o); }
 }
 window.askUpdate = askUpdate;
 /* 11-27 Keng 搖桿：十字鍵 ↑↓ 選、✕ 送、○ 復原。第一下 ✕ 只框起建議那顆，再按一次才送；送出照舊走 3 秒復原。
@@ -423,7 +449,10 @@ window.askPad = cmd => {
   return "none";
 };
 window.askTheme = n => { document.documentElement.dataset.theme = n; };
-window.askMax = (w, h) => { shifted(); document.documentElement.classList.toggle("narrow", w <= 340); document.documentElement.style.setProperty("--w", Math.min(560, w) + "px"); document.documentElement.style.setProperty("--maxh", Math.max(120, h) + "px"); size(); };
+let maxW = 560 + 92;                                                              // 原生端還沒給（askMax）之前：卡片 560＋兩側箭頭
+const SIDES = 2 * (38 + 8);                                                         // 兩顆箭頭＋間距
+function applyW() { const w = maxW - SIDES; document.documentElement.classList.toggle("narrow", w <= 340); document.documentElement.style.setProperty("--w", Math.max(200, Math.min(560, w)) + "px"); }
+window.askMax = (w, h) => { shifted(); maxW = w; applyW(); document.documentElement.style.setProperty("--maxh", Math.max(120, h) + "px"); size(); };
 window.askBlur = disarm;
 window.askMoved = shifted;                                                          // 原生端把整張卡移了位置（視窗縮放、拖動）
 window.askRestore = (o, ks) => { open = o !== false; restored = ks || []; for (const k of restored) seen.add(k); if (!open && booted) { const f = [...live.keys()].filter(k => ks && !ks.includes(k)); if (f.length) wantOpen(f.at(-1)); } render(); };                          // 重新載入後：縮成一條的狀態
