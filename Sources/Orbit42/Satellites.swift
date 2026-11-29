@@ -6,6 +6,16 @@ import Orbit42Core
 enum Brain: String, CaseIterable, Sendable {
     case claude, codex, gemini
     var label: String { ["claude": "Claude", "codex": "ChatGPT", "gemini": "Antigravity"][rawValue]! }
+    /// T1129212158 #5：重開紀錄裡舊名字的預設衛星名（「Gemini 1」「Codex 2」）⇒ 換成現在畫面上的叫法（「Antigravity 1」）。
+    /// 只換「舊家名」或「舊家名＋空白＋編號」；自己取的名字（例如「Gemini 研究」）不動
+    func currentName(_ saved: String) -> String {
+        let old: [String] = switch self { case .gemini: ["Gemini"]; case .codex: ["Codex"]; case .claude: [] }
+        for o in old {
+            if saved == o { return label }
+            if saved.hasPrefix(o + " "), Int(saved.dropFirst(o.count + 1)) != nil { return label + saved.dropFirst(o.count) }
+        }
+        return saved
+    }
     /// 11-23 Keng：所有 AI 都用最高權限開（跟他的 `ccc` = claude --dangerously-skip-permissions 一樣）
     /// 11-29 Keng：畫面一律叫 Antigravity（rawValue 還是 gemini，舊的重開紀錄才對得上）
     /// Gemini 走 Antigravity CLI（2026-05 起取代 Gemini CLI，`agy --help` 確認有同名參數）；Codex 用它的全自動參數（本機還沒裝，未實測）

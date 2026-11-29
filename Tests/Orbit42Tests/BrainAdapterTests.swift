@@ -122,4 +122,16 @@ final class BrainAdapterTests: XCTestCase {
         XCTAssertEqual(Brain.gemini.conversation(openFiles: paths), id, paths.filter { $0.contains(".gemini") }.joined(separator: "\n"))
         p.hangup()
     }
+
+    /// T1129212158 #5：重開紀錄裡舊的「Gemini 1」⇒「Antigravity 1」（內部 rawValue 仍是 gemini）
+    func testLegacyNamesRenamedOnRestore() {
+        XCTAssertEqual(Brain(rawValue: "gemini"), .gemini, "舊紀錄的 brain 還是 gemini")
+        XCTAssertEqual(Brain.gemini.currentName("Gemini 1"), "Antigravity 1")
+        XCTAssertEqual(Brain.gemini.currentName("Gemini 12"), "Antigravity 12")
+        XCTAssertEqual(Brain.gemini.currentName("Gemini"), "Antigravity")
+        XCTAssertEqual(Brain.gemini.currentName("Antigravity 2"), "Antigravity 2")
+        XCTAssertEqual(Brain.gemini.currentName("Gemini 研究"), "Gemini 研究", "自己取的名字不動")
+        XCTAssertEqual(Brain.codex.currentName("Codex 3"), "ChatGPT 3")
+        XCTAssertEqual(Brain.claude.currentName("Gemini 1"), "Gemini 1", "別家不換")
+    }
 }

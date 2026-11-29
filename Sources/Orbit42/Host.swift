@@ -711,7 +711,8 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
                 continue
             }
             let brain = Brain(rawValue: e["brain"] ?? "claude") ?? .claude
-            let name = e["name"] ?? brain.label
+            let name = brain.currentName(e["name"] ?? brain.label)
+            if name != e["name"] ?? name { OrbitLog.restore("改名：\(e["name"] ?? "")→\(name)（畫面一律叫 \(brain.label)）") }
             if let n = Int(name.split(separator: " ").last ?? ""), n > (counter[brain] ?? 0) { counter[brain] = n }
             // 11-24：衛星開了還沒講話就關掉，Claude Code 不會留對話紀錄，--resume 會「No conversation found」直接結束 ⇒ 有紀錄才接回
             let sid = brain == .claude && e["sid"].map(hasTranscript) == true ? e["sid"] : nil
