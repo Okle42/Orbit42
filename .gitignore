@@ -12,3 +12,4 @@ windows/**/obj/
 windows/out/
 .claude/
 __pycache__/
+dist/

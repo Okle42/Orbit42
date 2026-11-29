@@ -1,15 +1,30 @@
 # Orbit42
 
-**一顆球，接上各家 AI 的大腦。** 用你已經有的 AI 帳號登入——Claude、ChatGPT、Gemini、Grok——每個 AI 工作者都是一顆繞著球轉的衛星。點衛星，它真的終端機就在旁邊打開，不用再在一堆終端機視窗裡找。
+**一顆球，接上各家 AI 的大腦。** 用你已經有的 AI 帳號登入——Claude、ChatGPT、Antigravity——每個 AI 工作者都是一顆繞著球轉的衛星。點衛星，它真的終端機就在旁邊打開，不用再在一堆終端機視窗裡找。
 
 **42 系列**作品之一，作者 [Okle42](https://github.com/Okle42) · [English](README.md)
 
 <p align="center">
-  <img src="docs/images/orbit42-sphere.png" alt="Orbit42：AI 工作者像衛星繞著球體轉，右上角打開「新衛星」選單（Claude／Gemini／ChatGPT）" width="900">
+  <img src="docs/images/orbit42-sphere.png" alt="Orbit42：AI 工作者像衛星繞著球體轉，右上角打開「新衛星」選單（Claude／Antigravity／ChatGPT）" width="900">
 </p>
 
-> [!NOTE]
-> **狀態：早期（S1）。** 球體、開新衛星、每顆衛星自己的終端機已經能用；各家帳號登入和總覽面板是下一步。路線圖見 [docs/SPEC.md](docs/SPEC.md)。
+## 下載與安裝
+
+1. 到[最新版 Release](https://github.com/Okle42/Orbit42/releases/latest) 下載 **Orbit42-&lt;版本&gt;.dmg**。
+2. 打開 DMG，把 **Orbit42** 拖到「**應用程式**」。
+3. 從「應用程式」打開 Orbit42。App 有 Developer ID 簽章、經過 Apple 公證，macOS 會直接打開、不會跳警告。
+4. 在登入畫面至少登入一家 AI。每一家跑的是它官方的 CLI，要先裝好：
+
+| 衛星 | 跑的 CLI | 安裝 |
+|---|---|---|
+| Claude | Claude Code（`claude`） | [claude.com/claude-code](https://claude.com/claude-code) |
+| ChatGPT | OpenAI Codex CLI（`codex`） | [github.com/openai/codex](https://github.com/openai/codex) |
+| Antigravity | Google Antigravity CLI（`agy`） | [antigravity.google](https://antigravity.google) |
+
+5. 選用：**用 Google 登入** Orbit42 帳號，方案跟著帳號走、換台 Mac 也一樣。
+6. 按「**＋ 新衛星**」，選一家。
+
+需要 macOS 14（Sonoma）以上，Apple 晶片和 Intel 都可以。衛星裡的網頁面板要有 Google Chrome。
 
 > [!IMPORTANT]
 > **原始碼公開，不是開源。** 可以閱讀、個人試用；不可商用或散布。見 [LICENSE](LICENSE)。
@@ -21,6 +36,7 @@
 | 🛰️ **衛星** | 每個 AI 工作者是一顆衛星。工作中的會發亮、轉得比較快；閒著的慢慢飄。 |
 | 🖥️ **真的終端機** | 點衛星，終端機從右邊滑出來，看到的跟一般終端機裡一模一樣。 |
 | 🔑 **用你自己的帳號** | 跑的是各家官方的 CLI，登入、額度、更新都是各家自己的；Orbit42 不經手你的金鑰。 |
+| 🧠 **三種大腦** | Claude、ChatGPT、Antigravity 衛星都會在球體上顯示狀態，重開後接回同一段對話。 |
 | 🌙 **背景 session** | 已經在背景跑的 Claude Code session 可以拉進來看；關掉只關檢視，它照常跑。 |
 | 📱 **iPhone** | 配對 iPhone App，在手機上看同一批衛星、也能打字。 |
 
@@ -68,17 +84,21 @@ flowchart LR
 - **背景 session 也拉得進來。** 已經在背景跑的 Claude Code session 可以拉進來當衛星（`claude attach`）。
 - **引擎。** session 狀態、額度、自檢的引擎和球體在 [`Engine/`](Engine/)。
 
+## 匿名使用統計
+
+TELEMETRY_PLACEHOLDER
+
 ## 路線圖
 
 | 階段 | 內容 | |
 |---|---|---|
-| S1 | 球體＋「新衛星」＋每顆衛星一個真終端機 | ◀ 現在 |
-| S2 | 大腦接口：Claude → Codex → Antigravity（Gemini）→ Grok 的狀態、續接、額度 | |
-| S3 | 第一次打開時用各家官方登入 | |
-| S4 | 內建降頻閘門與風扇守護（來自 [cool42](https://github.com/Okle42/cool42)） | |
+| S1 | 球體＋「新衛星」＋每顆衛星一個真終端機 | ✓ |
+| S2 | 大腦接口：Claude、ChatGPT（Codex）、Antigravity 的狀態與續接 | ✓ |
+| S3 | 第一次打開時用各家官方登入；用 Google 登入 Orbit42 帳號 | ✓ |
+| S4 | 各家額度、內建降頻閘門與風扇守護（來自 [cool42](https://github.com/Okle42/cool42)） | ◀ 下一步 |
 | S5 | 完全獨立：只開 Orbit42 就能工作 | |
 
-## 建置與執行
+## 從原始碼建置
 
 需要 macOS 14 以上、Swift 6，以及至少一家的 AI 工具（例如 Claude Code）。
 
@@ -93,6 +113,7 @@ swift build
 |---|---|
 | `scripts/build_app.sh` | 正式版編譯 → `~/Applications/Orbit42.app`（桌面放捷徑） |
 | `scripts/restart_app.sh "原因"` | 結束並重新打開已安裝的 App（紀錄：`~/Library/Logs/Orbit42/restart.log`） |
+| `scripts/release_dmg.sh` | 下載版：簽章、公證過的 `dist/Orbit42-<版本>.dmg`（要有 Developer ID 憑證） |
 | `scripts/phone_pair.sh` | 顯示 iPhone App 配對用的 QR code／網址（`ios/`，見 `ios/README.md`） |
 
 引擎和球體的原始碼都在 `Engine/`，不需要另外的 repo。

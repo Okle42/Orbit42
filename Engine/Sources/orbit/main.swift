@@ -14,6 +14,7 @@
 //   orbit task cancel <單號>    orbit tasks [--all]
 //   orbit web enable [--port N] | disable | status | rotate   Orbit42 網頁版（只綁 Tailscale；要本人在終端機跑）
 //   orbit cost [--week] | tasks | weekly [--save]   花費紀錄（CostLog.swift，約當 API 牌價）
+//   orbit downloads [--repo Okle42/Orbit42] [--json]   GitHub Release 下載次數（DownloadsCLI.swift）
 //   orbit learn scan | list | approve <編號> | reject <編號>   從過去紀錄整理建議（Lessons.swift；核可才生效）
 //   orbit skill search | list | preview | install   匯入公開 skill（SkillImport.swift；預覽＋危險掃描，核可才裝）
 //   orbit seccheck [--card] [--json] [--wait] [--accept-network] [--open]   本機資安體檢（只看不改，SecCheck.swift）
@@ -492,6 +493,9 @@ if args.first == "web" {
 
 if args.first == "cost" {
     exit(CostCLI.run(args))
+}
+if args.first == "downloads" {
+    exit(DownloadsCLI.run(args))
 }
 if args.first == "learn" {
     exit(LearnCLI.run(args))
