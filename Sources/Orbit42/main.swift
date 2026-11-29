@@ -8,6 +8,7 @@ import Orbit42Core
 //
 // Test hooks (window off-screen, never on the user's display):
 //   ORBIT_OFFSCREEN=1  ORBIT_TEST_JS=<js run 1.5 s after load>  ORBIT_TEST_SHOT=<png> ORBIT_TEST_SHOT_DELAY=<s>  ORBIT_TEST_QUIT=1
+//   ORBIT_TEST_MAX_SEC=<s>  test instances exit by themselves after this (default 600; 0 = no limit)
 
 
 /// Serves files under Web/ as orbit://app/<path>
@@ -162,6 +163,7 @@ MainActor.assumeIsolated {
     EngineMain.run(AgentOptions(regularApp: !orbitTest, waitForAccessibility: false, testOnly: orbitTest,
                                       onLaunch: {
         OrbitWindow.shared.show(test: orbitTest)
+        TestLifetime.arm(orbitEnv, test: orbitTest)       // 11-30：測試實例忘了結束不會一直掛在螢幕上
         // 11-24 外接硬碟斷線偵測：等球體載好（8 秒）再開始，開機就慢速的那句才講得出來
         if !orbitTest { GuardPause.shared.start { OrbitWindow.shared.toast($0) } }
         DockIcon.shared.start()               // 11-24 Dock 圖示跟著深淺色換

@@ -4,6 +4,28 @@ import Orbit42App
 import Orbit42Core
 
 // 螢幕外測試用的掛勾（ORBIT_TEST_*）：原本夾在 OrbitWindow.show 裡，11-25 原樣搬出來。平常不會跑
+
+/// 11-30 T1130011443：測試實例忘了帶 ORBIT_TEST_QUIT（或跑一半出錯）就會一直活著——11-29 23:38 一支 .build/debug 測試
+/// （ORBIT_OFFSCREEN＋球體截圖）掛了 1.5 小時，登入畫面留在 Keng 主螢幕，關不掉（測試視窗不當 key）、按「進入」沒反應。
+/// 測試模式一律有存活上限：ORBIT_TEST_MAX_SEC（預設 600 秒；0＝不限，要長跑的手動測試自己開），時間到自己結束
+enum TestLifetime {
+    static let defaultLimit: TimeInterval = 600
+    static func limit(_ env: [String: String], test: Bool) -> TimeInterval? {
+        guard test else { return nil }
+        guard let s = env["ORBIT_TEST_MAX_SEC"] else { return defaultLimit }
+        guard let v = Double(s.trimmingCharacters(in: .whitespaces)), v >= 0 else { return defaultLimit }
+        return v == 0 ? nil : v
+    }
+    /// 正式 App 不會進來（test＝false）
+    @MainActor static func arm(_ env: [String: String], test: Bool) {
+        guard let t = limit(env, test: test) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+            FileHandle.standardError.write(Data("Orbit42 測試實例跑滿 \(Int(t)) 秒，自己結束（ORBIT_TEST_MAX_SEC）\n".utf8))
+            MainActor.assumeIsolated { OrbitWindow.shared.host.shutdown() }
+            exit(0)
+        }
+    }
+}
 extension OrbitWindow {
     func runTestHooks(_ env: [String: String], test: Bool) {
         guard let root = window.contentView else { return }
