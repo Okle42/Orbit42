@@ -66,15 +66,89 @@ final class ModelXrayTests: XCTestCase {
         print("XRAY summary: \(v.summaryText)")
         let r = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
         r.scene = v.scn.scene; r.pointOfView = v.scn.pointOfView; r.autoenablesDefaultLighting = true
-        for (mode, on) in [("normal", false), ("xray", true)] {
-            v.setXray(on)
+        for (mode, on, ex) in [("normal", false, CGFloat(0)), ("xray", true, 0), ("explode", false, ModelView.explodeDefault), ("explode-xray", true, ModelView.explodeDefault)] {
+            v.setXray(on); v.setExplode(ex, animated: false)
+            if ex > 0 { r.pointOfView?.camera?.orthographicScale *= 2.0 }
             for (theme, bg) in [("dark", NSColor(white: 0.12, alpha: 1)), ("light", NSColor(white: 0.96, alpha: 1))] {
                 v.scn.scene?.background.contents = bg
                 let img = r.snapshot(atTime: 0, with: CGSize(width: 800, height: 534), antialiasingMode: .multisampling4X)
                 let png = NSBitmapImageRep(data: img.tiffRepresentation!)!.representation(using: .png, properties: [:])!
                 try png.write(to: URL(fileURLWithPath: out).appendingPathComponent("\(mode)-\(theme).png"))
             }
+            if ex > 0 { r.pointOfView?.camera?.orthographicScale /= 2.0 }
         }
         v.scn.scene?.background.contents = nil
+    }
+
+    /// 爆炸圖：零件往外推、外殼不動、再按合回去；滑桿調距離；重新載入照樣開著
+    func testExplodeAndPanAndMenu() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("orbit-explode-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // 三個零件：正中間的大方塊（外殼）、左邊、右邊各一塊
+        let u = dir.appendingPathComponent("three.scn")
+        let sc = SCNScene()
+        for (name, x, w) in [("shell", 0.0, 10.0), ("left", -3.0, 2.0), ("right", 3.0, 2.0)] {
+            let n = SCNNode(geometry: SCNBox(width: w, height: w, length: w, chamferRadius: 0)); n.name = name; n.position.x = x
+            sc.rootNode.addChildNode(n)
+        }
+        XCTAssertTrue(sc.write(to: u, options: nil, delegate: nil, progressHandler: nil))
+        let v = ModelView(frame: NSRect(x: 0, y: 0, width: 600, height: 400)); v.layout()
+        var ok: Bool?; v.onLoaded = { ok = $0 }
+        v.open(u); await until(5) { ok != nil }
+        XCTAssertEqual(ok, true, v.messageText)
+        func centers() -> [String: SCNVector3] {
+            var out: [String: SCNVector3] = [:]
+            v.scn.scene?.rootNode.enumerateHierarchy { n, _ in
+                guard n.geometry != nil, n.name != "edges" else { return }
+                let (lo, hi) = n.boundingBox
+                out[n.name ?? "?"] = n.convertPosition(SCNVector3((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2), to: nil)
+            }
+            return out
+        }
+        let before = centers()
+        XCTAssertEqual(before.count, 3, "\(before.keys)")
+        let b = try XCTUnwrap(button(v, "爆炸"), "工具列要有「爆炸」")
+        b.performClick(nil)
+        XCTAssertEqual(b.state, .on); XCTAssertEqual(v.explode, ModelView.explodeDefault)
+        try await Task.sleep(for: .milliseconds(500))
+        let after = centers()
+        func dist(_ p: SCNVector3) -> CGFloat { sqrt(p.x * p.x + p.y * p.y + p.z * p.z) }
+        var moved = 0, still = 0
+        for (k, p) in before {
+            let q = try XCTUnwrap(after[k])
+            if dist(p) < 0.5 { XCTAssertEqual(dist(q), dist(p), accuracy: 1e-3, "外殼（在正中間）不動：\(k)"); still += 1 }
+            else { XCTAssertGreaterThan(dist(q), dist(p) + 1, "零件往外推：\(k)"); moved += 1 }
+        }
+        XCTAssertEqual(moved, 2); XCTAssertEqual(still, 1)
+        // 滑桿拉大＝推更遠
+        v.setExplode(2.2, animated: false)
+        let far = centers()
+        for (k, p) in after where dist(p) > 0.5 { XCTAssertGreaterThan(dist(far[k]!), dist(p) + 0.5, k) }
+        // 再按一次合回去
+        b.performClick(nil); try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(b.state, .off)
+        for (k, p) in centers() { XCTAssertEqual(dist(p), dist(before[k]!), accuracy: 1e-3, "合回原位：\(k)") }
+
+        // 中鍵平移：鏡頭和旋轉中心一起移，往右拖＝模型往右（鏡頭往左）
+        let cam = try XCTUnwrap(v.scn.pointOfView)
+        let p0 = cam.worldPosition, t0 = v.scn.defaultCameraController.target
+        v.scn.pan(dx: 40, dy: 0)
+        let p1 = cam.worldPosition, t1 = v.scn.defaultCameraController.target
+        let right = cam.worldRight
+        let moveR = (p1.x - p0.x) * right.x + (p1.y - p0.y) * right.y + (p1.z - p0.z) * right.z
+        XCTAssertLessThan(moveR, 0, "往右拖：鏡頭往左")
+        XCTAssertEqual(t1.x - t0.x, p1.x - p0.x, accuracy: 1e-4); XCTAssertEqual(t1.z - t0.z, p1.z - p0.z, accuracy: 1e-4)
+        let scale = CGFloat(cam.camera!.orthographicScale) * 2 / v.scn.bounds.height
+        XCTAssertEqual(abs(moveR), 40 * scale, accuracy: 1e-3, "移動量＝游標移動量（模型跟著游標走）")
+
+        // 右鍵：Orbit42 自己的 3D 選單，第一行是檔名
+        let m = try XCTUnwrap(v.contextMenu())
+        XCTAssertEqual(m.items.first?.attributedTitle?.string, "three.scn")
+        let titles = m.items.map(\.title)
+        for t in ["等角", "線框", "透視", "爆炸圖", "在 Finder 中顯示", "拷貝檔案路徑"] { XCTAssertTrue(titles.contains(t), "選單少了 \(t)：\(titles)") }
+        let xi = try XCTUnwrap(m.items.first { $0.title == "透視" })
+        _ = xi.target?.perform(xi.action, with: xi)
+        XCTAssertTrue(v.xray); XCTAssertEqual(button(v, "透視")?.state, .on, "選單點了，工具列也要亮")
+        XCTAssertEqual(v.contextMenu()?.items.first { $0.title == "透視" }?.state, .on)
     }
 }
