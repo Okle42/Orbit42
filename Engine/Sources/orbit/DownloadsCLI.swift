@@ -38,8 +38,9 @@ enum DownloadsCLI {
         }
         let total = rows.reduce(0) { $0 + $1.count }
         let log = Paths.supportDir.appendingPathComponent("downloads.jsonl")
-        let last = (try? String(contentsOf: log, encoding: .utf8))?.split(separator: "\n").last
-            .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+        let last = (try? String(contentsOf: log, encoding: .utf8))?.split(separator: "\n")
+            .compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+            .last { ($0["repo"] as? String) == repo }   // 只跟同一個 repo 的上一筆比
         let stamp = ISO8601DateFormatter().string(from: Date())
         if let line = try? JSONSerialization.data(withJSONObject: ["at": stamp, "repo": repo, "total": total], options: [.sortedKeys]) {
             try? FileManager.default.createDirectory(at: Paths.supportDir, withIntermediateDirectories: true)
