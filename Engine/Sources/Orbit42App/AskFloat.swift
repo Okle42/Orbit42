@@ -11,7 +11,9 @@ public enum AskFloatLayout {
     /// 開著的衛星下緣這麼高是它的輸入框，縮成一條時不可以擋
     public static let inputZone: CGFloat = 96
     /// 卡片最大尺寸
-    public static func maxSize(_ root: NSSize) -> NSSize { NSSize(width: max(200, min(560, root.width - 2 * margin)), height: max(120, root.height - 2 * margin - 30)) }
+    /// 11-29（T1129230208）：卡片左右兩側預留的大箭頭位置（ask.html SIDES：兩顆 38 寬＋間距 8）
+    public static let sides: CGFloat = 92
+    public static func maxSize(_ root: NSSize) -> NSSize { NSSize(width: max(200, min(560 + sides, root.width - 2 * margin)), height: max(120, root.height - 2 * margin - 30)) }
     /// 夾在視窗內；比視窗大就貼左上角（標題列看得到）
     public static func clamp(_ f: NSRect, in root: NSSize) -> NSRect {
         var r = f
@@ -406,7 +408,7 @@ public final class AskFloat: NSObject, WKScriptMessageHandler, WKNavigationDeleg
     /// 這一點（父 view 座標）是不是真的在卡片／牌上（羅盤的透明處不算）
     public func covers(_ p: NSPoint) -> Bool {
         guard !webView.isHidden, webView.frame.contains(p) else { return false }
-        guard mode != "card", !shapes.isEmpty else { return true }
+        guard !shapes.isEmpty else { return true }      // 展開單題＝整個框；多題＝卡片＋左右兩顆箭頭（T1129230208），之外讓給底下
         let q = NSPoint(x: p.x - webView.frame.minX, y: webView.frame.maxY - p.y)
         return shapes.contains { poly in
             guard let f = poly.first, poly.count > 2 else { return false }

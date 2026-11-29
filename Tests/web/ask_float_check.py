@@ -38,6 +38,29 @@ async function checks() {
   await fresh("新題不換掉正在看的", Q("s2", "B")); const pn = pos(); up(Q("s1", "A"), Q("s2", "B"), Q("s3", "C")); ok(S().cur === "s2|a:B", "還是原本那題"); ok(pos() === pn, "新題進來選項不可移動"); ok(el(".nav").textContent.includes("1/3"), "顯示 1/3 " + el(".nav").textContent);
   tap(el('[data-nav="1"]')); ok(S().cur !== "s2|a:B" && S().locked, "換下一題並鎖住"); ok(S().armed, "自己按換題還是可用鍵盤"); key("1"); ok(!S().undo, "鎖住時按鍵不算");
 
+  // 11-29 T1129230208：框外左右大箭頭、← → 切題、補充說明框裡的 ← → 照常、沒點過卡片不搶鍵、右上角沒有小按鈕
+  await fresh("左右大箭頭", Q("s1", "A"));
+  const vis = e => getComputedStyle(e).visibility === "visible" && getComputedStyle(e).display !== "none";
+  ok(!vis(el("#prevQ")) && !vis(el("#nextQ")), "單題不顯示箭頭"); ok(!el(".top button"), "右上角沒有小按鈕");
+  const w1 = el("#wrap").getBoundingClientRect().width, p1 = pos();
+  up(Q("s1", "A"), Q("s2", "B"), Q("s3", "C")); await wait(560);
+  ok(vis(el("#prevQ")) && vis(el("#nextQ")), "多題顯示兩顆箭頭"); ok(el("#wrap").getBoundingClientRect().width === w1 && pos() === p1, "多題進來卡片寬度、選項位置不變");
+  ok(!el(".top button") && el(".nav").textContent === "1/3", "右上角只留頁碼 " + el(".nav").textContent);
+  const bx = el("#box").getBoundingClientRect(), lb = el("#prevQ").getBoundingClientRect(), rb = el("#nextQ").getBoundingClientRect();
+  ok(lb.right <= bx.left && rb.left >= bx.right, "箭頭在卡片框外");
+  ok(Math.abs((lb.top + lb.height / 2) - (bx.top + bx.height / 2)) < 2 && lb.height >= 60 && lb.width >= 30, "垂直置中、夠大 " + JSON.stringify([lb.width, lb.height]));
+  ok(el("#prevQ").disabled && !el("#nextQ").disabled, "第一題：左邊變淡點不了");
+  ok(JSON.parse(sized).shapes.length === 3, "點擊範圍＝卡片＋兩顆箭頭（旁邊空白讓給終端機）");
+  tap(el("#prevQ")); ok(S().cur === "s1|a:A", "第一題再按左邊不動");
+  tap(el("#nextQ")); ok(S().cur === "s2|a:B" && el(".nav").textContent === "2/3", "右箭頭到第 2 題");
+  await wait(560); key("ArrowRight"); ok(S().cur === "s3|a:C", "→ 到第 3 題"); ok(el("#nextQ").disabled && !el("#prevQ").disabled, "最後一題：右邊變淡");
+  await wait(560); key("ArrowRight"); ok(S().cur === "s3|a:C", "最後一題按 → 不繞回第一題");
+  key("ArrowLeft"); ok(S().cur === "s2|a:B", "← 回第 2 題");
+  await wait(560); const tx = el("textarea"); press(tx); tx.focus(); tx.value = "abc"; tx.setSelectionRange(3, 3); key("ArrowLeft", {}, tx); ok(S().cur === "s2|a:B", "補充說明框裡 ← 不切題"); tx.blur();
+  await wait(560); key("1"); ok(S().undo === "s2|a:B", "數字鍵照舊作答"); await wait(3100);
+  await fresh("沒點過卡片不搶 ← →", Q("s1", "A"), Q("s2", "B")); ok(!S().armed, "還沒點卡片"); key("ArrowRight"); ok(S().cur === "s1|a:A", "沒點過卡片按 → 不切題（鍵留給終端機）");
+  await fresh("只剩一題箭頭收起", Q("s1", "A"), Q("s2", "B")); up(Q("s1", "A")); await wait(560); ok(!vis(el("#prevQ")) && !vis(el("#nextQ")), "剩一題箭頭藏起"); ok(JSON.parse(sized).shapes.length === 1, "點擊範圍只剩卡片");
+
   await fresh("看到一半被答掉", Q("s1", "A"), Q("s2", "B")); up(Q("s2", "B")); ok(S().ghost && (el("#over .st")?.textContent || "").includes("已經在別處"), "要明講"); ok(getComputedStyle(el(".opts")).pointerEvents === "none", "按鈕停用"); tap(el("#card")); key("1"); ok(!S().undo && !S().armed, "不可作答");
   await wait(1600); ok(S().cur === "s2|a:B" && S().locked, "自動換下一題並鎖住"); tap(opt(0)); ok(!S().undo, "換過去那一下不算");
   await fresh("打字中被答掉", Q("s1", "A"), Q("s2", "B")); const ta = el("textarea"); press(ta); ta.focus(); ta.value = "打到一半"; ev(ta, "input"); up(Q("s2", "B")); await wait(1700); ok(S().ghost && el("textarea") === ta && ta.value === "打到一半", "打字中不換題、字還在"); key("Enter", { metaKey: true }, ta); ok(!S().undo, "送不出去"); ta.blur(); await wait(60); ok(S().cur === "s2|a:B", "離開輸入框才換"); ok(el("textarea").value === "", "草稿不可跑到下一題");
@@ -62,7 +85,7 @@ async function checks() {
   await fresh("版面", Q("s1", "A", { ask: "很長的問題".repeat(40), options: ["很長的選項".repeat(20), "b".repeat(120), "c", "d"], summary: "摘要".repeat(60) }));
   for (const w of [560, 440, 240]) { askMax(w, 900); await wait(60); const c = el("#card"); ok(c.scrollWidth <= c.clientWidth, w + " 寬不可橫向裁字"); for (const x of c.querySelectorAll(".q,.opt,.sum,.nm")) ok(x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).display === "inline", w + " 裁字 " + x.className); ok(JSON.parse(sized).h >= Math.min(c.scrollHeight, 900) - 2, "回報高度夠"); }
   askMax(440, 260); await wait(60); ok(el("#card").getBoundingClientRect().height <= 261 && el("#card").scrollHeight > 261 && getComputedStyle(el("#card")).overflowY === "auto", "矮視窗可以捲到全部");
-  const bg = getComputedStyle(el("#wrap")).backgroundColor; ok(!/rgba/.test(bg), "不透明底 " + bg); up(); await wait(1700); ok(JSON.parse(sized).mode === "hidden" || S().undo, "沒題就收");
+  const bg = getComputedStyle(el("#box")).backgroundColor; ok(!/rgba/.test(bg), "不透明底 " + bg); up(); await wait(1700); ok(JSON.parse(sized).mode === "hidden" || S().undo, "沒題就收");
   await reviews(); await stacks(); await opens(); await picks();
 }
 /* T1125120137 縮起時新題自動展開 */
