@@ -477,8 +477,10 @@ extension OrbitWindow {
     }
     /// scripts/orbit3d 送來的一筆（測試直接呼叫這裡，不走系統廣播）
     func openFromScript(_ path: String, sat: String, job: String, kind: String) {
-        if kind == "web" { if let u = WebPane.parse(path) { openWeb(u, sat: sat, job: job) } }
-        else { openView(URL(fileURLWithPath: path), sat: sat, job: job) }
+        autoOpen {                     // 背景 AI 叫出來的：不算使用者動過（點空白收起後照樣叫得回來，T1130004147）
+            if kind == "web" { if let u = WebPane.parse(path) { openWeb(u, sat: sat, job: job) } }
+            else { openView(URL(fileURLWithPath: path), sat: sat, job: job) }
+        }
     }
     func pickModel(into v: ModelView? = nil, sat: String = "") {
         let p = NSOpenPanel()

@@ -171,7 +171,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         guard let s = sats[id], s.pty != nil, s.exited == nil, isClaude(id) else { end(id); return }
         wrapping.insert(id)
         guard commit else { clearThenEnd(id); return }
-        onOpen(id)                                     // 讓你看得到它在收工
+        OrbitWindow.shared.autoOpen { onOpen(id) }     // 讓你看得到它在收工（程式自己叫出來的，T1130004147）
         submit(id, Self.wrapUpPrompt)
         let t0 = Date()
         var seenBusy = false, lastBusy = Date.distantPast

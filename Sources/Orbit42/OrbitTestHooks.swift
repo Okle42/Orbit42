@@ -9,6 +9,7 @@ extension OrbitWindow {
         guard let root = window.contentView else { return }
         _ = root
         runAskShot(env, test: test)         // AskShotTest.swift：答案卡（多題左右大箭頭）整個畫面截圖
+        runBlankToggleTest(env, test: test)  // BlankToggleTest.swift：點球體空白處＝全收／再點叫回
         runReadmeShot(env, test: test)      // ReadmeShotHook.swift：README 用的衛星 Chrome 截圖
         runAccountTest(env, test: test)     // AccountTestHook.swift：真的登一次 Google
         runHeadlessWakeTest(env, test: test) // HeadlessWakeTest.swift：卡 110 欄的衛星顯示後要重新量
