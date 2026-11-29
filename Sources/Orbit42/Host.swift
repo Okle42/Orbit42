@@ -274,6 +274,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     func has(_ id: String) -> Bool { sats[id] != nil }
     /// 測試：這顆衛星的終端機輸出（含回顯）
     func ptyForTest(_ id: String) -> Bool { sats[id]?.pty != nil }
+    func viewForTest(_ id: String) -> WKWebView? { views[id] }
     func outputForTest(_ id: String) -> String { sats[id].map { String(decoding: $0.snapshot(), as: UTF8.self) } ?? "" }
     /// 測試：某一家的衛星（最後開的那顆）
     func satForTest(_ brain: Brain) -> Satellite? { order.reversed().compactMap { sats[$0] }.first { $0.brain == brain && !$0.id.hasPrefix("cmd-") } }
@@ -396,6 +397,9 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         switch a {
         case "ready":
             guard let from, let v = views[from] else { return }
+            // T1129212158 #3：網頁還在載入時切深淺色，那次 orbitTheme 打不到（函式還沒定義）⇒ 這顆停在網址帶的舊那套，
+            // 之後的字也照舊色票上色（深色裡還是紅字）。載好時照現在的再對一次（一樣就不動）
+            Self.call(v, "window.orbitTheme", [theme])
             Self.call(v, "window.orbitSats", [order.compactMap { sats[$0]?.json }])
             Self.call(v, "window.orbitOpened", [from])
         case "new":

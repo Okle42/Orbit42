@@ -911,6 +911,20 @@ document.addEventListener("click", () => { $("menu").classList.remove("on"); $("
 // 測試用：在目前打開的終端機打字（跟手打一樣走 input）
 document.addEventListener("paste", () => { window.__pastes = (window.__pastes || 0) + 1; }, true);
 window.orbitPaste = (id, text) => { const t = terms.get(id); if (t) t.term.paste(text); };
+// 測試（RecolorTest.swift）：每個標記字母那一格的字色／底色（#rrggbb、p<色票號>、def）＋對終端機底色的對比
+const cellHex = (c, fg) => (fg ? c.isFgRGB() : c.isBgRGB()) ? "#" + (fg ? c.getFgColor() : c.getBgColor()).toString(16).padStart(6, "0")
+  : (fg ? c.isFgPalette() : c.isBgPalette()) ? "p" + (fg ? c.getFgColor() : c.getBgColor()) : "def";
+const lum = h => { const v = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(x => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+const realHex = (h, fg) => h === "def" ? (fg ? THEME.foreground : THEME.background).slice(0, 7) : h[0] === "p" ? ([THEME.black, THEME.red, THEME.green, THEME.yellow, THEME.blue, THEME.magenta, THEME.cyan, THEME.white, THEME.brightBlack, THEME.brightRed, THEME.brightGreen, THEME.brightYellow, THEME.brightBlue, THEME.brightMagenta, THEME.brightCyan, THEME.brightWhite][+h.slice(1)] || "#808080").slice(0, 7) : h;
+window.orbitCells = (id, tags) => {
+  const t = terms.get(id); if (!t) return "no term"; const b = t.term.buffer.active, out = [];
+  for (const tag of tags) for (let y = 0; y < b.length; y++) { const l = b.getLine(y); let hit = false;
+    for (let x = 0; l && x < l.length; x++) { const c = l.getCell(x); if (c?.getChars() !== tag) continue;
+      const f = cellHex(c, true), g = cellHex(c, false), a = lum(realHex(f, true)), z = lum(realHex(g, false));
+      out.push(`${tag}=${f}/${g}`, `cr${tag}=${((Math.max(a, z) + 0.05) / (Math.min(a, z) + 0.05)).toFixed(2)}`); hit = true; break; }
+    if (hit) break; }
+  return out.join(" ");
+};
 window.orbitTest = { ctrlV: () => { const t = terms.get(active); t?.term.textarea?.dispatchEvent(new KeyboardEvent("keydown", { key: "v", code: "KeyV", keyCode: 86, ctrlKey: true, bubbles: true, cancelable: true })); return "ok"; }, dom: () => { const a = document.activeElement; const t = terms.get(active); return `active=${a?.tagName}.${a?.className} xtermTA=${a === t?.term.textarea} hasFocus=${document.hasFocus()} pastes=${window.__pastes||0}`; }, clearSel: () => { const t = terms.get(active); t?.term.clearSelection(); return "ok"; }, selection: () => { const t = terms.get(active); return t ? t.term.getSelection() : "no term"; }, select: () => { const t = terms.get(active); if (!t) return ""; t.term.selectAll(); return t.term.getSelection(); }, doll: () => { const t = terms.get(active); return t?.dollCv ? t.dollCv.style.cssText : "no doll"; }, type: text => active && post({ action: "input", id: active, data: text }), active: () => active,
   screen: () => { const t = terms.get(active); if (!t) return ""; const b = t.term.buffer.active, out = []; for (let i = 0; i < b.length; i++) out.push(b.getLine(i)?.translateToString(true)); return out.join("\n"); } };
 window.orbitTheme(themeName);
