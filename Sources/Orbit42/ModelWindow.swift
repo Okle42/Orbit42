@@ -228,13 +228,73 @@ final class ModelSceneView: SCNView {
     }
 }
 
+/// 11-30 Keng（T1130212443）：圖片比面板小時，NSScrollView 預設把圖貼在左下角 ⇒ 1920×1080 縮到面板寬後黏在底部、上面空一截。
+/// 圖比面板小的那個方向就置中
+final class CenteringClipView: NSClipView {
+    override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
+        var r = super.constrainBoundsRect(proposed)
+        guard let f = documentView?.frame else { return r }
+        if r.width > f.width { r.origin.x = f.minX - (r.width - f.width) / 2 }
+        if r.height > f.height { r.origin.y = f.minY - (r.height - f.height) / 2 }
+        return r
+    }
+}
+
+/// 圖片檢視：左鍵拖＝平移、滾輪／觸控板兩指上下＝縮放（跟 3D 面板同一套）、捏合＝縮放、雙擊＝回到置中放得下
+final class PictureScrollView: NSScrollView {
+    var onFit: () -> Void = {}
+    private(set) var userMoved = false          // 使用者縮放／拖過：面板改大小時不要把他調好的畫面重設
+    func resetMoved() { userMoved = false }
+    private var dragFrom: NSPoint?
+    /// 以畫面上的點 p（scroll view 座標）為中心縮放
+    func zoom(by factor: CGFloat, at p: NSPoint) {
+        let target = min(max(magnification * factor, minMagnification), maxMagnification)
+        guard target != magnification else { return }
+        setMagnification(target, centeredAt: contentView.convert(p, from: self))
+        userMoved = true
+    }
+    /// 平移：圖跟著游標走（dx、dy 是畫面上的點數，往右／往上為正；NSScrollView 本身是上下顛倒的座標，不能拿它算）
+    func pan(dx: CGFloat, dy: CGFloat) {
+        let m = max(magnification, 0.0001)
+        var b = contentView.bounds
+        b.origin.x -= dx / m
+        b.origin.y -= dy / m
+        contentView.setBoundsOrigin(contentView.constrainBoundsRect(b).origin)
+        reflectScrolledClipView(contentView)
+        userMoved = true
+    }
+    override func scrollWheel(with e: NSEvent) {
+        let d = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY * 0.004 : e.scrollingDeltaY * 0.05
+        guard d != 0 else { return }
+        zoom(by: exp(d), at: convert(e.locationInWindow, from: nil))
+    }
+    override func magnify(with e: NSEvent) { super.magnify(with: e); userMoved = true }
+    override func mouseDown(with e: NSEvent) {
+        if e.clickCount >= 2 { dragFrom = nil; userMoved = false; onFit(); return }
+        dragFrom = e.locationInWindow
+        NSCursor.closedHand.push()
+    }
+    override func mouseDragged(with e: NSEvent) {
+        guard let f = dragFrom else { return }
+        let p = e.locationInWindow
+        pan(dx: p.x - f.x, dy: p.y - f.y); dragFrom = p
+    }
+    override func mouseUp(with e: NSEvent) { if dragFrom != nil { NSCursor.pop() }; dragFrom = nil }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+}
+
+/// 圖片本身不吃滑鼠：點、拖、雙擊都交給外面的 PictureScrollView
+final class PassThroughImageView: NSImageView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// 3D 小視窗的內容：上面一排按鈕、中間模型、下面一行資訊；外框（標題列、三顆燈）跟終端機同一個 TermWindowView
 @MainActor
 final class ModelView: NSView {
     let scn = ModelSceneView()
     private let info = NSTextField(labelWithString: ""), message = NSTextField(wrappingLabelWithString: "")
     private let bar = NSStackView(), files = NSPopUpButton(), shut = NSButton(title: "✕", target: nil, action: nil)
-    private let flat = NSScrollView(), picture = NSImageView()
+    private let flat = PictureScrollView(), picture = PassThroughImageView()
     private var viewButtons: [NSButton] = []
     private(set) var history: [URL] = []
     /// 長在衛星裡：多一顆關面板的鈕
@@ -302,7 +362,9 @@ final class ModelView: NSView {
         fold.bezelStyle = .inline; fold.font = .systemFont(ofSize: 11); fold.target = self; fold.action = #selector(tuckAway); fold.isHidden = true
         fold.toolTip = "收起（小衛星留著，點它叫回來）"
         bar.addArrangedSubview(fold); bar.addArrangedSubview(shut); bar.addArrangedSubview(files)
+        flat.contentView = CenteringClipView(); flat.contentView.drawsBackground = false
         flat.documentView = picture; flat.drawsBackground = false; flat.allowsMagnification = true
+        flat.autohidesScrollers = true; flat.onFit = { [weak self] in self?.fitPicture(force: true) }
         flat.minMagnification = 0.02; flat.maxMagnification = 20; flat.hasVerticalScroller = true; flat.hasHorizontalScroller = true; flat.isHidden = true
         picture.imageScaling = .scaleNone; picture.unregisterDraggedTypes()
         addSubview(flat)
@@ -323,7 +385,7 @@ final class ModelView: NSView {
         bar.frame = NSRect(x: 12, y: h - 30, width: min(bar.fittingSize.width, max(0, w - 24)), height: 24)
         info.frame = NSRect(x: 12, y: 6, width: max(0, w - 40), height: 16)
         scn.frame = NSRect(x: 0, y: 26, width: w, height: max(0, h - 60))
-        flat.frame = scn.frame; fitPicture()
+        flat.frame = scn.frame; fitPicture(force: false)
         message.frame = NSRect(x: 30, y: h / 2 - 40, width: max(0, w - 60), height: 80)
     }
     @objc private func tap(_ b: NSButton) { act(b.tag) }
@@ -467,10 +529,21 @@ final class ModelView: NSView {
     @objc private func close() { onShut?() }
     @objc private func tuckAway() { onTuck() }
     @objc private func again() { let i = files.indexOfSelectedItem; if history.indices.contains(i) { open(history[i]) } }
-    private func fitPicture() {
+    /// 等比縮到放得下、置中（CenteringClipView）。force＝false 是面板改大小：使用者縮放／拖過就不動他的畫面
+    func fitPicture(force: Bool = true) {
         guard !flat.isHidden, let s = picture.image?.size, s.width > 0, s.height > 0, flat.bounds.width > 10, flat.bounds.height > 10 else { return }
-        flat.magnify(toFit: NSRect(origin: .zero, size: s))
+        guard force || !flat.userMoved else { return }
+        // 自己算倍率、留一點點餘量：magnify(toFit:) 會多出零點幾點，捲軸就跑出來、圖也被擠小（直式圖實測）
+        let area = flat.frame.size
+        let m = min(max(min(area.width / s.width, area.height / s.height) * 0.998, flat.minMagnification), flat.maxMagnification)
+        flat.setMagnification(m, centeredAt: NSPoint(x: s.width / 2, y: s.height / 2))
+        flat.contentView.setBoundsOrigin(flat.contentView.constrainBoundsRect(flat.contentView.bounds).origin)
+        flat.reflectScrolledClipView(flat.contentView)
+        flat.resetMoved()
     }
+    /// 測試用：圖片在面板裡的位置（面板座標）
+    var pictureRectInPane: NSRect { picture.convert(picture.bounds, to: flat) }
+    var pictureScroll: PictureScrollView { flat }
     private func openImage(_ u: URL) {
         guard let d = try? Data(contentsOf: u), let img = NSImage(data: d), img.size.width > 0 else {
             message.stringValue = "這張圖打不開（讀不到或檔案壞掉）"; onLoaded(false); return
@@ -480,7 +553,7 @@ final class ModelView: NSView {
         phoneData = d.count <= PhoneMesh.maxBytes && !["svg", "pdf"].contains(u.pathExtension.lowercased()) ? d : img.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
         phoneVer += 1
         picture.image = img; picture.frame = NSRect(origin: .zero, size: size)
-        flat.isHidden = false; message.isHidden = true; fitPicture()
+        flat.isHidden = false; message.isHidden = true; flat.resetMoved(); fitPicture(force: true)
         baseInfo = "\(Int(size.width)) × \(Int(size.height))"
         info.stringValue = "\(Int(size.width)) × \(Int(size.height))   \(u.pathExtension.uppercased())"
         onLoaded(true)
