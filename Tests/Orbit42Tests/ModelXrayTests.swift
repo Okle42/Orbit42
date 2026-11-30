@@ -80,6 +80,21 @@ final class ModelXrayTests: XCTestCase {
         v.scn.scene?.background.contents = nil
     }
 
+    /// 11-30 PH5 吊燈：同一根軸上套在一起的零件（方向相同）要逐片排開、互不重疊；方向不同的照舊推 k
+    func testExplodeStacksCoaxialParts() {
+        let up = SCNVector3(0, 1, 0), right = SCNVector3(1, 0, 0)
+        // 4 片都往上、範圍互相重疊（像一層套一層）；1 片往右；1 片在正中間不動
+        let dirs = [up, up, up, up, right, SCNVector3Zero]
+        let spans: [(lo: CGFloat, hi: CGFloat)] = [(-31, -4), (-26, -5), (-6, 19), (-8, 27), (10, 20), (-3, 3)]
+        let k: CGFloat = 10
+        let o = ModelView.explodeOffsets(dirs: dirs, spans: spans, k: k)
+        XCTAssertEqual(o[4], k, accuracy: 1e-9, "單獨一個方向的照舊推 k")
+        XCTAssertEqual(o[5], 0, "正中間的不動")
+        let moved = (0..<4).map { (lo: spans[$0].lo + o[$0], hi: spans[$0].hi + o[$0]) }.sorted { $0.lo < $1.lo }
+        for (a, b) in zip(moved, moved.dropFirst()) { XCTAssertGreaterThanOrEqual(b.lo - a.hi, k * 0.15 - 1e-9, "同方向的零件要拆開不重疊") }
+        for i in 0..<4 { XCTAssertGreaterThanOrEqual(o[i], k) }
+    }
+
     /// 爆炸圖：零件往外推、外殼不動、再按合回去；滑桿調距離；重新載入照樣開著
     func testExplodeAndPanAndMenu() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("orbit-explode-\(UUID().uuidString.prefix(8))")

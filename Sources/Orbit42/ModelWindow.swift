@@ -253,7 +253,9 @@ final class ModelView: NSView {
     /// 11-30 Keng（T1130005813）：爆炸圖。零件沿「離模型中心的方向」往外推 explode × 模型半徑；0＝關
     private(set) var explode: CGFloat = 0
     static let explodeDefault: CGFloat = 1.2
-    private var explodeParts: [(node: SCNNode, home: SCNVector3, dir: SCNVector3)]?
+    /// span＝零件原位時沿 dir 的投影範圍（世界座標），同方向的零件靠它依序排開
+    private var explodeParts: [ExplodePart]?
+    private struct ExplodePart { let node: SCNNode; let home: SCNVector3; let dir: SCNVector3; let span: (lo: CGFloat, hi: CGFloat) }
     private let explodeSlider = NSSlider(value: Double(ModelView.explodeDefault), minValue: 0.1, maxValue: 2.5, target: nil, action: nil)
     private var picked: (SCNMaterial, Any?)?
     private var token = 0
@@ -372,36 +374,61 @@ final class ModelView: NSView {
         applyExplode(animated: animated)
     }
     /// 「零件」＝最上層有形狀的節點（底下的邊線、子零件跟著它走）；方向用原位的中心算一次記住
-    private func explodeTargets() -> [(node: SCNNode, home: SCNVector3, dir: SCNVector3)] {
+    private func explodeTargets() -> [ExplodePart] {
         if let e = explodeParts { return e }
-        var out: [(SCNNode, SCNVector3, SCNVector3)] = []
+        var nodes: [SCNNode] = []
         func walk(_ n: SCNNode) {
-            if n.geometry != nil, n.name != "edges" {
-                let (lo, hi) = n.boundingBox
-                let c = n.convertPosition(SCNVector3((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2), to: nil)
-                let len = sqrt(c.x * c.x + c.y * c.y + c.z * c.z)
-                let dir = len > 1e-9 ? SCNVector3(c.x / len, c.y / len, c.z / len) : SCNVector3Zero
-                out.append((n, n.position, dir)); return
-            }
+            if n.geometry != nil, n.name != "edges" { nodes.append(n); return }
             n.childNodes.forEach(walk)
         }
         walk(root)
-        // 中心幾乎在正中間的（外殼）不動
         let r = loaded.map { l -> CGFloat in let x = CGFloat(l.size.x), y = CGFloat(l.size.y), z = CGFloat(l.size.z); return sqrt(x * x + y * y + z * z) / 2 } ?? 1
-        explodeParts = out.map { p in
-            let (lo, hi) = p.0.boundingBox
-            let c = p.0.convertPosition(SCNVector3((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2), to: nil)
-            return sqrt(c.x * c.x + c.y * c.y + c.z * c.z) < r * 0.03 ? (p.0, p.1, SCNVector3Zero) : (p.0, p.1, p.2)
+        explodeParts = nodes.map { n in
+            let (lo, hi) = n.boundingBox
+            let c = n.convertPosition(SCNVector3((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2), to: nil)
+            let len = sqrt(c.x * c.x + c.y * c.y + c.z * c.z)
+            // 中心幾乎在正中間的（外殼）不動
+            let dir = len > 1e-9 && len >= r * 0.03 ? SCNVector3(c.x / len, c.y / len, c.z / len) : SCNVector3Zero
+            var s0 = CGFloat.greatestFiniteMagnitude, s1 = -CGFloat.greatestFiniteMagnitude
+            for cx in [lo.x, hi.x] { for cy in [lo.y, hi.y] { for cz in [lo.z, hi.z] {
+                let w = n.convertPosition(SCNVector3(cx, cy, cz), to: nil)
+                let t = CGFloat(w.x * dir.x + w.y * dir.y + w.z * dir.z)
+                s0 = min(s0, t); s1 = max(s1, t)
+            } } }
+            return ExplodePart(node: n, home: n.position, dir: dir, span: (s0, s1))
         }
         return explodeParts!
+    }
+    /// 每個零件要沿 dir 推多遠（世界單位）。原則照舊：推 k＝explode × 模型半徑。
+    /// 11-30 Keng（PH5 吊燈 6 片只拆成 3 群）：同一根軸上一層套一層的零件方向相同，推一樣遠會黏在一起；
+    /// 所以方向幾乎相同的零件分成一組，由內到外依序排開：每片至少離前一片 gap＝0.15k，整片不重疊
+    static func explodeOffsets(dirs: [SCNVector3], spans: [(lo: CGFloat, hi: CGFloat)], k: CGFloat) -> [CGFloat] {
+        var out = [CGFloat](repeating: 0, count: dirs.count)
+        var done = [Bool](repeating: false, count: dirs.count)
+        func dot(_ a: SCNVector3, _ b: SCNVector3) -> CGFloat { CGFloat(a.x * b.x + a.y * b.y + a.z * b.z) }
+        let gap = k * 0.15
+        for i in dirs.indices where !done[i] {
+            guard dot(dirs[i], dirs[i]) > 0.5 else { done[i] = true; continue }     // 不動的外殼
+            let group = dirs.indices.filter { !done[$0] && dot(dirs[$0], dirs[$0]) > 0.5 && dot(dirs[$0], dirs[i]) > 0.98 }
+            group.forEach { done[$0] = true }
+            var prevEnd: CGFloat?
+            for j in group.sorted(by: { (spans[$0].lo + spans[$0].hi) < (spans[$1].lo + spans[$1].hi) }) {
+                var o = k
+                if let e = prevEnd { o = max(o, e + gap - spans[j].lo) }
+                out[j] = o; prevEnd = spans[j].hi + o
+            }
+        }
+        return out
     }
     private func applyExplode(animated: Bool) {
         guard let l = loaded else { return }
         let x = CGFloat(l.size.x), y = CGFloat(l.size.y), z = CGFloat(l.size.z)
         let k = sqrt(x * x + y * y + z * z) / 2 * explode
+        let parts = explodeTargets()
+        let off = explode > 0 ? Self.explodeOffsets(dirs: parts.map(\.dir), spans: parts.map(\.span), k: k) : parts.map { _ in 0 }
         SCNTransaction.begin(); SCNTransaction.animationDuration = animated ? 0.35 : 0
-        for p in explodeTargets() {
-            let w = SCNVector3(p.dir.x * k, p.dir.y * k, p.dir.z * k)
+        for (p, m) in zip(parts, off) {
+            let w = SCNVector3(p.dir.x * m, p.dir.y * m, p.dir.z * m)
             let d = p.node.parent?.convertVector(w, from: nil) ?? w
             p.node.position = SCNVector3(p.home.x + d.x, p.home.y + d.y, p.home.z + d.z)
         }
