@@ -243,6 +243,15 @@ final class CenteringClipView: NSClipView {
 /// 圖片檢視：左鍵拖＝平移、滾輪／觸控板兩指上下＝縮放（跟 3D 面板同一套）、捏合＝縮放、雙擊＝回到置中放得下
 final class PictureScrollView: NSScrollView {
     var onFit: () -> Void = {}
+    var onStep: (Int) -> Void = { _ in }
+    override var acceptsFirstResponder: Bool { true }
+    override func keyDown(with e: NSEvent) {
+        switch e.keyCode {
+        case 123: onStep(-1)
+        case 124: onStep(1)
+        default: super.keyDown(with: e)
+        }
+    }
     private(set) var userMoved = false          // 使用者縮放／拖過：面板改大小時不要把他調好的畫面重設
     func resetMoved() { userMoved = false }
     private var dragFrom: NSPoint?
@@ -270,6 +279,7 @@ final class PictureScrollView: NSScrollView {
     }
     override func magnify(with e: NSEvent) { super.magnify(with: e); userMoved = true }
     override func mouseDown(with e: NSEvent) {
+        window?.makeFirstResponder(self)          // 點過圖片，← → 就能換張
         if e.clickCount >= 2 { dragFrom = nil; userMoved = false; onFit(); return }
         dragFrom = e.locationInWindow
         NSCursor.closedHand.push()
@@ -294,6 +304,8 @@ final class ModelView: NSView {
     let scn = ModelSceneView()
     private let info = NSTextField(labelWithString: ""), message = NSTextField(wrappingLabelWithString: "")
     private let bar = NSStackView(), files = NSPopUpButton(), shut = NSButton(title: "✕", target: nil, action: nil)
+    /// 11-30 Keng（T1130212443）：開了好幾個檔，下拉選單旁邊多左右箭頭；鍵盤 ← → 也能換（下拉選單保留）
+    private let prevBtn = NSButton(title: "‹", target: nil, action: nil), nextBtn = NSButton(title: "›", target: nil, action: nil)
     private let flat = PictureScrollView(), picture = PassThroughImageView()
     private var viewButtons: [NSButton] = []
     private(set) var history: [URL] = []
@@ -361,7 +373,15 @@ final class ModelView: NSView {
         shut.toolTip = "關掉（小衛星也不見，終端機照跑）"
         fold.bezelStyle = .inline; fold.font = .systemFont(ofSize: 11); fold.target = self; fold.action = #selector(tuckAway); fold.isHidden = true
         fold.toolTip = "收起（小衛星留著，點它叫回來）"
-        bar.addArrangedSubview(fold); bar.addArrangedSubview(shut); bar.addArrangedSubview(files)
+        for (b, t, s, sym) in [(prevBtn, "上一個（←）", #selector(prevFile), "chevron.left"), (nextBtn, "下一個（→）", #selector(nextFile), "chevron.right")] {
+            b.bezelStyle = .inline; b.font = .systemFont(ofSize: 11); b.target = self; b.action = s; b.toolTip = t; b.isHidden = true
+            if let img = NSImage(systemSymbolName: sym, accessibilityDescription: t)?.withSymbolConfiguration(.init(pointSize: 11, weight: .semibold)) {
+                b.image = img; b.title = ""; b.imagePosition = .imageOnly
+                b.widthAnchor.constraint(greaterThanOrEqualToConstant: 26).isActive = true
+            }
+        }
+        bar.addArrangedSubview(fold); bar.addArrangedSubview(shut); bar.addArrangedSubview(prevBtn); bar.addArrangedSubview(files); bar.addArrangedSubview(nextBtn)
+        flat.onStep = { [weak self] d in self?.step(d) }
         flat.contentView = CenteringClipView(); flat.contentView.drawsBackground = false
         flat.documentView = picture; flat.drawsBackground = false; flat.allowsMagnification = true
         flat.autohidesScrollers = true; flat.onFit = { [weak self] in self?.fitPicture(force: true) }
@@ -379,6 +399,20 @@ final class ModelView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     override var acceptsFirstResponder: Bool { true }
+    @objc private func prevFile() { step(-1) }
+    @objc private func nextFile() { step(1) }
+    /// 換上一個／下一個檔（頭尾相接）；只有一個檔就不動
+    func step(_ d: Int) {
+        guard history.count > 1, let u = url, let i = history.firstIndex(of: u) else { return }
+        open(history[(i + d + history.count) % history.count])
+    }
+    override func keyDown(with e: NSEvent) {
+        switch e.keyCode {
+        case 123 where history.count > 1: step(-1)
+        case 124 where history.count > 1: step(1)
+        default: super.keyDown(with: e)
+        }
+    }
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height
@@ -544,6 +578,9 @@ final class ModelView: NSView {
     /// 測試用：圖片在面板裡的位置（面板座標）
     var pictureRectInPane: NSRect { picture.convert(picture.bounds, to: flat) }
     var pictureScroll: PictureScrollView { flat }
+    /// 測試用：左右箭頭有沒有出現、按一下
+    var arrowsShown: Bool { !prevBtn.isHidden && !nextBtn.isHidden }
+    func clickArrow(next: Bool) { (next ? nextBtn : prevBtn).performClick(nil) }
     private func openImage(_ u: URL) {
         guard let d = try? Data(contentsOf: u), let img = NSImage(data: d), img.size.width > 0 else {
             message.stringValue = "這張圖打不開（讀不到或檔案壞掉）"; onLoaded(false); return
@@ -566,6 +603,7 @@ final class ModelView: NSView {
         files.removeAllItems()
         for h in history { files.menu?.addItem(NSMenuItem(title: h.lastPathComponent, action: nil, keyEquivalent: "")) }
         files.selectItem(at: history.firstIndex(of: u) ?? 0); files.isHidden = history.count < 2
+        prevBtn.isHidden = history.count < 2; nextBtn.isHidden = history.count < 2
         let img = ModelLoader.image.contains(u.pathExtension.lowercased())
         viewButtons.forEach { $0.isHidden = img }; explodeSlider.isHidden = img || explode == 0; flat.isHidden = true; picture.image = nil; scn.isHidden = img
         needsLayout = true

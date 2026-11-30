@@ -81,6 +81,36 @@ extension OrbitWindow {
                                         let c = s.contentView.frame, r4 = v.pictureRectInPane
                                         check("雙擊回到置中放得下", near(r4.midX, c.midX) && near(r4.midY, c.midY) && r4.width <= c.width + 1 && r4.height <= c.height + 1, "圖 \(r4) 面板 \(c)")
                                         shot(id, "z-4雙擊回置中")
+                                        arrows(v, s)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    @MainActor func arrows(_ v: ModelView, _ s: PictureScrollView) {
+                        // 11-30 Keng：多張圖加左右箭頭、鍵盤 ← → 也能換；頭尾相接；換過去照樣置中
+                        let names = { v.url?.lastPathComponent ?? "-" }
+                        check("多張時出現左右箭頭", v.arrowsShown, "\(v.history.count) 張")
+                        let last = names()
+                        v.clickArrow(next: true)
+                        after(1.0) {
+                            check("按 › 換下一張（最後一張接回第一張）", names() == v.history.first?.lastPathComponent, "\(last) → \(names())")
+                            func key(_ code: UInt16) {
+                                guard let win = s.window, let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: win.windowNumber,
+                                                                           context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code) else { return }
+                                s.keyDown(with: e)
+                            }
+                            key(124)
+                            after(1.0) {
+                                check("鍵盤 → 換下一張", names() == v.history[1].lastPathComponent, names())
+                                key(123); key(123)
+                                after(1.0) {
+                                    check("鍵盤 ← 換上一張（第一張接回最後一張）", names() == v.history.last?.lastPathComponent, names())
+                                    v.clickArrow(next: false)
+                                    after(1.0) {
+                                        let c = s.contentView.frame, r = v.pictureRectInPane
+                                        check("按 ‹ 換上一張、照樣置中", names() == v.history[v.history.count - 2].lastPathComponent && near(r.midX, c.midX) && near(r.midY, c.midY), "\(names()) 圖 \(r) 面板 \(c)")
+                                        shot(id, "z-5左右箭頭")
                                         print("picture done fails=\(fails)"); fflush(stdout)
                                         self.host.shutdown(); exit(fails == 0 ? 0 : 1)
                                     }
