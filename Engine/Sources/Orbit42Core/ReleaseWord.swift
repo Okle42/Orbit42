@@ -91,7 +91,11 @@ extension CaptainInbox {
             // 界線不變：只有本人輸入（keyboard／card）走得到這裡、一定要單號（「放行！」不帶單號仍只放自己 session 的）、紀錄寫明在誰那裡按的
             let owner = all().first { $0.id == id.uppercased() }?.sid
             let at = owner.map { $0 == sid ? "" : "（在 \(NicknameStore.get(sid)?.name ?? String(sid.prefix(8))) 的卡片／終端機放行別的 session 的單）" } ?? ""
-            guard let i = release(id: id, target: nil, by: by, byName: byName + at, source: source, now: now) else { return miss("找不到單號 \(id)（打錯、已放行過、或超過一天）") }
+            guard let i = release(id: id, target: nil, by: by, byName: byName + at, source: source, now: now) else {
+                // T1130205236：已經放行過的（例如在另一張卡上按過）明講，不說找不到
+                if let done = alreadyReleased(id, now: now) { return .missed(done + "（這次沒有再放行一次；剛才被擋的指令放行後 30 分鐘內可以重跑一次）。") }
+                return miss("找不到單號 \(id)（打錯、或超過一天）")
+            }
             return .released(i)
         case .allOpen:
             // 只放按下這一刻已經在等的（所有 session）；每張照單張放行寫一筆紀錄、一樣 30 分鐘一次。不留任何「一直開著」的狀態，之後的新單照擋

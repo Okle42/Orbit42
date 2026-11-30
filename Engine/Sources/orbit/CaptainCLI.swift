@@ -56,7 +56,8 @@ enum CaptainCLI {
             }
             if let why = Caller.check(sid) { err("orbit release：\(why)，沒有放行（已記錄）"); return 1 }
             guard let i = CaptainInbox.release(id: id, target: nil, by: sid, byName: Nicknames.captainTitle, source: "release 指令", now: Date()) else {
-                err("找不到等放行的單號 \(id)（打錯、已放行過、或超過 24 小時）"); return 1
+                if let done = CaptainInbox.alreadyReleased(id, now: Date()) { out(done + "（這次沒有再放行）"); return 0 }   // T1130205236
+                err("找不到等放行的單號 \(id)（打錯、或超過 24 小時）"); return 1
             }
             out("已放行 \(i.id)：\(CaptainLink.label(i.name, i.project))・\(i.text)（30 分鐘內、限一次）")
             if let r = Peer.find(i.sid) {
