@@ -231,12 +231,14 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
     /// 3D／圖片開在衛星裡：指定的衛星（scripts/orbit3d 帶 sat 或 job）；沒指定＝最上面那顆開著的；一顆都沒有才另開獨立視窗
     /// 11-29：帶了 job 卻對不到衛星（背景 session 還沒掛上來）⇒ 先把它接成衛星；接不了（session 不在了）⇒ 最上面那顆。
     /// 以前這裡直接開獨立視窗，而且一個檔一個（orbit3d 一次給 4 個檔就冒 4 個）
-    func openView(_ url: URL, sat: String = "", job: String = "") {
+    func openView(_ url: URL, sat: String = "", job: String = "", replace: Bool = false) {
         let id = targetSat(sat: sat, job: job)
         guard let id else { openModel(url); return }
         // 同一個檔原本開在獨立視窗 ⇒ 吃進來
         for (k, x) in satWins where k.hasPrefix("3d-") && (x.content as? ModelView)?.url?.standardizedFileURL == url.standardizedFileURL { closeModel(x) }
         let v = modelPane(id)
+        // T1130215434 orbit3d --replace：同一系列的舊版（例如 _v3n 換 _v3o）先從這塊面板拿掉
+        if replace { let old = ViewFiles.replaced(by: url, in: v.history); if !old.isEmpty { v.remove(old) } }
         showMoon(id, "3d"); v.open(url)
     }
     private func modelPane(_ id: String) -> ModelView {
@@ -318,6 +320,10 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
         if !job.isEmpty, let id = host.attachLive(job: job) { return id }
         return topSat()
     }
+    /// 每顆衛星的 3D／圖片面板
+    var modelPanes: [(String, ModelView)] { moons.compactMap { id, m in (m["3d"] as? ModelView).map { (id, $0) } }.sorted { $0.0 < $1.0 } }
+    /// 關東西用：最上面那顆（不接背景 session）
+    func targetSatNoAttach() -> String? { topSat() }
     private func topSat() -> String? {
         satWins.filter { !$0.key.hasPrefix("3d-") && !$0.value.isHidden && $0.value.wantShown }
             .max { ($0.value.layer?.zPosition ?? 0) < ($1.value.layer?.zPosition ?? 0) }?.key

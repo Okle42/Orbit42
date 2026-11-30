@@ -103,9 +103,12 @@ final class ModelReloadTests: XCTestCase {
             var loads = 0; v.onLoaded = { if $0 { loads += 1 } }
             v.open(a); await until { loads == 1 }; v.open(b); await until { loads == 2 }
             v.layoutSubtreeIfNeeded()
-            let pop = try XCTUnwrap(v.subviews.compactMap { $0 as? NSStackView }.first?.arrangedSubviews.compactMap { $0 as? NSPopUpButton }.first)
+            // 11-30 T1130215434：選單搬到右邊那組（nav），找全部工具列
+            let pop = try XCTUnwrap(v.subviews.compactMap { $0 as? NSStackView }.flatMap(\.arrangedSubviews).compactMap { $0 as? NSPopUpButton }.first)
             XCTAssertFalse(pop.isHidden); XCTAssertEqual(pop.bezelStyle, .inline); XCTAssertEqual(pop.font?.pointSize, 11)
-            XCTAssertEqual(pop.itemTitles, ["a.stl", "b.stl"], "選單內容不變")
+            // 11-30 T1130215434：每項＝檔名＋全形空白＋修改時間
+            XCTAssertEqual(pop.itemTitles.map { $0.components(separatedBy: "　").first ?? "" }, ["a.stl", "b.stl"], "選單檔名不變")
+            XCTAssertTrue(pop.itemTitles.allSatisfy { $0.range(of: #"　(\d\d-\d\d )?\d\d:\d\d$"#, options: .regularExpression) != nil }, "\(pop.itemTitles)")
             let btn = try XCTUnwrap(v.subviews.compactMap { $0 as? NSStackView }.first?.arrangedSubviews.first as? NSButton)
             XCTAssertEqual(pop.fittingSize.height, btn.fittingSize.height, accuracy: 3, "高度跟旁邊按鈕一樣")
             if let out = ProcessInfo.processInfo.environment["ORBIT_TEST_SHOTS"], let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {

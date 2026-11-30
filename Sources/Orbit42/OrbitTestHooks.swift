@@ -38,6 +38,7 @@ extension OrbitWindow {
         runKeep3DTest(env, test: test)       // Keep3DTest.swift：重開後 3D 面板開回來
         runOrbit3DTargetTest(env, test: test) // Orbit3DTargetTest.swift：orbit3d 開在發起的那顆衛星、連開只有一塊
         runPictureCenterTest(env, test: test) // PictureCenterTest.swift：圖片置中、拖曳平移、縮放、雙擊回置中
+        runViewCloseTest(env, test: test)     // ViewCloseTest.swift：orbit3d --replace 換掉舊版、--close 關掉、選單帶修改時間
         runDropTest(env, test: test)          // DropTest.swift：拖檔案進衛星終端機＝貼上路徑
         runRecolorTest(env, test: test)       // RecolorTest.swift：切深淺色時舊輸出的真彩色字跟著換
         runCopyPasteTest(env, test: test)    // CopyPasteTest.swift：衛星終端機 ⌘C／⌘V（含滑過換聚焦）

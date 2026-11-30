@@ -1,16 +1,32 @@
 #!/bin/zsh
 # 在 Orbit42 裡打開 3D 檔案、圖片或網頁：scripts/orbit3d <檔案或網址> [更多]
 # 從衛星裡（或背景 session 裡）跑 ⇒ 開在那顆衛星的終端機視窗裡；其他地方跑 ⇒ 開在最上面那顆衛星
+# 11-30（T1130215434）：
+#   scripts/orbit3d --replace <檔案>   先關掉同一系列的舊版再開（同資料夾、檔名只差版本號：_v3n → _v3o）
+#   scripts/orbit3d --close <檔案|all> 關掉面板裡的這個檔；all＝這顆衛星面板裡的全部（全關了面板收掉）
+# 同一件事也可以用 orbit 3d（裝好的 Orbit42 都有，不用 repo）
+mode=open
+send() {   # $1 kind  $2 目標  $3 mode
+  job="${CLAUDE_JOB_DIR:+${CLAUDE_JOB_DIR:t}}"
+  sat=""; [[ -z "$job" ]] && sat="${ORBIT_SAT:-}"      # 有 job 只看 job：背景 session 可能繼承到別顆衛星的 ORBIT_SAT
+  O42_KIND="$1" O42_FILE="$2" O42_MODE="$3" O42_JOB="$job" O42_SAT="$sat" osascript -l JavaScript -e 'ObjC.import("Foundation");
+    const env = $.NSProcessInfo.processInfo.environment, get = k => env.objectForKey(k).js || "";
+    $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately(
+      "ai.okle42.orbit42.open3d", get("O42_FILE"), $({job: get("O42_JOB"), sat: get("O42_SAT"), kind: get("O42_KIND"), mode: get("O42_MODE")}), true)' >/dev/null
+}
 for f in "$@"; do
+  case "$f" in
+    --replace) mode=replace; continue ;;
+    --close) mode=close; continue ;;
+  esac
+  if [[ "$mode" == close ]]; then
+    if [[ "$f" == all ]]; then send close all ""; else send close "${f:A}" ""; fi
+    continue
+  fi
   if [[ "$f" == http://* || "$f" == https://* ]]; then kind=web; target="$f"
   else
     [[ -r "$f" ]] || { echo "讀不到：$f" >&2; exit 1; }
     kind=file; target="${f:A}"; [[ "${f:l}" == *.html || "${f:l}" == *.htm ]] && kind=web
   fi
-  job="${CLAUDE_JOB_DIR:+${CLAUDE_JOB_DIR:t}}"
-  sat=""; [[ -z "$job" ]] && sat="${ORBIT_SAT:-}"      # 有 job 只看 job：背景 session 可能繼承到別顆衛星的 ORBIT_SAT
-  O42_KIND="$kind" O42_FILE="$target" O42_JOB="$job" O42_SAT="$sat" osascript -l JavaScript -e 'ObjC.import("Foundation");
-    const env = $.NSProcessInfo.processInfo.environment, get = k => env.objectForKey(k).js || "";
-    $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately(
-      "ai.okle42.orbit42.open3d", get("O42_FILE"), $({job: get("O42_JOB"), sat: get("O42_SAT"), kind: get("O42_KIND")}), true)' >/dev/null
+  send "$kind" "$target" "$mode"
 done

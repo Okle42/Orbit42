@@ -3,6 +3,7 @@ import SceneKit
 import SceneKit.ModelIO
 import ModelIO
 import UniformTypeIdentifiers
+import Orbit42Core
 
 /// 3D 檔案怎麼讀：系統本來就會的直接開；CAD 走 FreeCAD、GLB／FBX／blend 走 Blender（都是本機無頭轉檔，原檔只讀）
 enum ModelLoader {
@@ -303,6 +304,9 @@ final class PassThroughImageView: NSImageView {
 final class ModelView: NSView {
     let scn = ModelSceneView()
     private let info = NSTextField(labelWithString: ""), message = NSTextField(wrappingLabelWithString: "")
+    /// 11-30 Keng（T1130215434）：右邊一組固定在同一行最右邊：收起、✕、◄ 檔案選單 ►（選單固定寬，換檔時箭頭不動）
+    private let nav = NSStackView()
+    static let filesWidth: CGFloat = 200
     private let bar = NSStackView(), files = NSPopUpButton(), shut = NSButton(title: "✕", target: nil, action: nil)
     /// 11-30 Keng（T1130212443）：開了好幾個檔，下拉選單旁邊多左右箭頭；鍵盤 ← → 也能換（下拉選單保留）
     private let prevBtn = NSButton(title: "‹", target: nil, action: nil), nextBtn = NSButton(title: "›", target: nil, action: nil)
@@ -369,8 +373,11 @@ final class ModelView: NSView {
         files.bezelStyle = .inline; files.isBordered = true; files.font = .systemFont(ofSize: 11)
         (files.cell as? NSPopUpButtonCell)?.arrowPosition = .arrowAtBottom
         files.target = self; files.action = #selector(again); files.isHidden = true
+        (files.cell as? NSPopUpButtonCell)?.lineBreakMode = .byTruncatingMiddle      // 太長截中間：版本號和副檔名都看得到
+        files.widthAnchor.constraint(equalToConstant: Self.filesWidth).isActive = true
+        files.setContentCompressionResistancePriority(.required, for: .horizontal)
         shut.bezelStyle = .inline; shut.font = .systemFont(ofSize: 11); shut.target = self; shut.action = #selector(close); shut.isHidden = true
-        shut.toolTip = "關掉（小衛星也不見，終端機照跑）"
+        shut.toolTip = "關掉這一張（換到下一張；最後一張關掉，面板和小衛星才收掉，終端機照跑）"
         fold.bezelStyle = .inline; fold.font = .systemFont(ofSize: 11); fold.target = self; fold.action = #selector(tuckAway); fold.isHidden = true
         fold.toolTip = "收起（小衛星留著，點它叫回來）"
         for (b, t, s, sym) in [(prevBtn, "上一個（←）", #selector(prevFile), "chevron.left"), (nextBtn, "下一個（→）", #selector(nextFile), "chevron.right")] {
@@ -380,7 +387,8 @@ final class ModelView: NSView {
                 b.widthAnchor.constraint(greaterThanOrEqualToConstant: 26).isActive = true
             }
         }
-        bar.addArrangedSubview(fold); bar.addArrangedSubview(shut); bar.addArrangedSubview(prevBtn); bar.addArrangedSubview(files); bar.addArrangedSubview(nextBtn)
+        for x in [fold, shut, prevBtn, files, nextBtn] { nav.addArrangedSubview(x) }
+        nav.spacing = 6
         flat.onStep = { [weak self] d in self?.step(d) }
         flat.contentView = CenteringClipView(); flat.contentView.drawsBackground = false
         flat.documentView = picture; flat.drawsBackground = false; flat.allowsMagnification = true
@@ -388,7 +396,7 @@ final class ModelView: NSView {
         flat.minMagnification = 0.02; flat.maxMagnification = 20; flat.hasVerticalScroller = true; flat.hasHorizontalScroller = true; flat.isHidden = true
         picture.imageScaling = .scaleNone; picture.unregisterDraggedTypes()
         addSubview(flat)
-        bar.spacing = 6; addSubview(bar)
+        bar.spacing = 6; addSubview(bar); addSubview(nav)
         info.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         info.textColor = .secondaryLabelColor; info.lineBreakMode = .byTruncatingTail
         addSubview(info)
@@ -416,7 +424,9 @@ final class ModelView: NSView {
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height
-        bar.frame = NSRect(x: 12, y: h - 30, width: min(bar.fittingSize.width, max(0, w - 24)), height: 24)
+        let nw = nav.fittingSize.width
+        nav.frame = NSRect(x: max(12, w - 12 - nw), y: h - 30, width: nw, height: 24)
+        bar.frame = NSRect(x: 12, y: h - 30, width: min(bar.fittingSize.width, max(0, nav.frame.minX - 18)), height: 24)
         info.frame = NSRect(x: 12, y: 6, width: max(0, w - 40), height: 16)
         scn.frame = NSRect(x: 0, y: 26, width: w, height: max(0, h - 60))
         flat.frame = scn.frame; fitPicture(force: false)
@@ -560,7 +570,11 @@ final class ModelView: NSView {
         }
     }
 
-    @objc private func close() { onShut?() }
+    /// ✕＝只關目前這一張：換到下一張；最後一張才收掉整塊面板（11-30 Keng）
+    @objc private func close() {
+        guard history.count > 1, let u = url else { onShut?(); return }
+        remove([u])
+    }
     @objc private func tuckAway() { onTuck() }
     @objc private func again() { let i = files.indexOfSelectedItem; if history.indices.contains(i) { open(history[i]) } }
     /// 等比縮到放得下、置中（CenteringClipView）。force＝false 是面板改大小：使用者縮放／拖過就不動他的畫面
@@ -579,7 +593,14 @@ final class ModelView: NSView {
     var pictureRectInPane: NSRect { picture.convert(picture.bounds, to: flat) }
     var pictureScroll: PictureScrollView { flat }
     /// 測試用：左右箭頭有沒有出現、按一下
-    var arrowsShown: Bool { !prevBtn.isHidden && !nextBtn.isHidden }
+    var arrowsShown: Bool { !prevBtn.isHidden && !nextBtn.isHidden && prevBtn.isEnabled }
+    func clickClose() { shut.performClick(nil) }
+    /// 測試用：右邊那組各顆在面板裡的位置
+    var navFrames: (fold: NSRect, shut: NSRect, prev: NSRect, files: NSRect, next: NSRect) {
+        layoutSubtreeIfNeeded()
+        func f(_ v: NSView) -> NSRect { v.convert(v.bounds, to: self) }
+        return (f(fold), f(shut), f(prevBtn), f(files), f(nextBtn))
+    }
     func clickArrow(next: Bool) { (next ? nextBtn : prevBtn).performClick(nil) }
     private func openImage(_ u: URL) {
         guard let d = try? Data(contentsOf: u), let img = NSImage(data: d), img.size.width > 0 else {
@@ -596,14 +617,36 @@ final class ModelView: NSView {
         onLoaded(true)
     }
 
+    /// 下拉選單：每一項＝檔名＋修改時間（T1130215434：新舊一眼看得出；只開一個檔也顯示）
+    func rebuildMenu() {
+        files.removeAllItems()
+        for h in history { files.menu?.addItem(NSMenuItem(title: ViewFiles.label(h, modified: ViewFiles.modified(h)), action: nil, keyEquivalent: "")) }
+        files.selectItem(at: url.flatMap { history.firstIndex(of: $0) } ?? 0)
+        files.isHidden = history.isEmpty
+        files.toolTip = url.map { ViewFiles.label($0, modified: ViewFiles.modified($0)) }      // 截斷了也看得到全名
+        // 箭頭只要有檔就一直在（只有一張時灰掉），不然一張變兩張時選單會往左跳
+        prevBtn.isHidden = history.isEmpty; nextBtn.isHidden = history.isEmpty
+        prevBtn.isEnabled = history.count > 1; nextBtn.isEnabled = history.count > 1
+        needsLayout = true
+    }
+    var menuTitles: [String] { files.itemTitles }
+    /// 關掉其中幾個檔（orbit3d --close／--replace、✕）。關的是正在看的 ⇒ 換到原本位置的下一張（已經是最後就前一張）。回傳還剩幾個
+    @discardableResult
+    func remove(_ us: [URL]) -> Int {
+        let gone = Set(us.map(\.standardizedFileURL))
+        let wasShown = url.map { gone.contains($0.standardizedFileURL) } ?? false
+        let at = url.flatMap { history.firstIndex(of: $0) } ?? 0
+        let before = history.prefix(at).filter { gone.contains($0.standardizedFileURL) }.count
+        history.removeAll { gone.contains($0.standardizedFileURL) }
+        if history.isEmpty { cancel(); url = nil; rebuildMenu(); return 0 }
+        if wasShown { open(history[min(at - before, history.count - 1)]) } else { rebuildMenu() }
+        return history.count
+    }
     func open(_ u: URL) {
         cancel()
         url = u; phoneData = nil; phoneVer += 1; baseInfo = ""
         if !history.contains(u) { history.append(u) }
-        files.removeAllItems()
-        for h in history { files.menu?.addItem(NSMenuItem(title: h.lastPathComponent, action: nil, keyEquivalent: "")) }
-        files.selectItem(at: history.firstIndex(of: u) ?? 0); files.isHidden = history.count < 2
-        prevBtn.isHidden = history.count < 2; nextBtn.isHidden = history.count < 2
+        rebuildMenu()
         let img = ModelLoader.image.contains(u.pathExtension.lowercased())
         viewButtons.forEach { $0.isHidden = img }; explodeSlider.isHidden = img || explode == 0; flat.isHidden = true; picture.image = nil; scn.isHidden = img
         needsLayout = true
@@ -667,7 +710,7 @@ final class ModelView: NSView {
         let t = reloadToken
         if ModelLoader.image.contains(u.pathExtension.lowercased()) {
             guard let d = try? Data(contentsOf: u), let img = NSImage(data: d), img.size.width > 0 else { return reloadFail() }
-            _ = img; reloadFailed = false; reloads += 1; openImage(u); return
+            _ = img; reloadFailed = false; reloads += 1; openImage(u); rebuildMenu(); return
         }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let r = Result { try ModelLoader.load(u) { p in
@@ -689,7 +732,7 @@ final class ModelView: NSView {
                 self.loaded = l; self.phoneData = l.phone; self.phoneVer += 1
                 self.message.isHidden = true
                 self.summary(); self.baseInfo = self.info.stringValue
-                self.reloadFailed = false; self.reloads += 1
+                self.reloadFailed = false; self.reloads += 1; self.rebuildMenu()
                 if !had { self.look(0) }     // 之前沒畫出東西（第一次讀失敗）才擺預設視角
                 self.onLoaded(true)
             } }
@@ -774,15 +817,35 @@ extension OrbitWindow {
         DistributedNotificationCenter.default().addObserver(forName: Self.openNote, object: nil, queue: .main) { n in
             guard let path = n.object as? String else { return }
             let sat = n.userInfo?["sat"] as? String ?? "", job = n.userInfo?["job"] as? String ?? "", kind = n.userInfo?["kind"] as? String ?? ""
-            MainActor.assumeIsolated { OrbitWindow.shared.openFromScript(path, sat: sat, job: job, kind: kind) }
+            let replace = (n.userInfo?["mode"] as? String) == "replace"
+            MainActor.assumeIsolated { OrbitWindow.shared.openFromScript(path, sat: sat, job: job, kind: kind, replace: replace) }
         }
     }
     /// scripts/orbit3d 送來的一筆（測試直接呼叫這裡，不走系統廣播）
-    func openFromScript(_ path: String, sat: String, job: String, kind: String) {
+    /// kind：file／web 開；close 關（path＝檔案或 all）。replace：先關掉同一系列的舊版（ViewFiles.family）再開（T1130215434）
+    func openFromScript(_ path: String, sat: String, job: String, kind: String, replace: Bool = false) {
+        if kind == "close" { closeFromScript(path, sat: sat, job: job); return }
         autoOpen {                     // 背景 AI 叫出來的：不算使用者動過（點空白收起後照樣叫得回來，T1130004147）
             if kind == "web" { if let u = WebPane.parse(path) { openWeb(u, sat: sat, job: job) } }
-            else { openView(URL(fileURLWithPath: path), sat: sat, job: job) }
+            else { openView(URL(fileURLWithPath: path), sat: sat, job: job, replace: replace) }
         }
+    }
+    /// orbit3d --close <檔|all>：關發起的那顆衛星（沒指定＝最上面那顆）面板裡的檔；全關了就把面板收掉。
+    /// 指定的檔不在那顆、在別顆 ⇒ 也關（「關這個檔」比「關在哪」好記）。不會為了關東西去接上背景 session
+    func closeFromScript(_ path: String, sat: String, job: String) {
+        let home = pickSat(sat: sat, job: job)
+        let panes = modelPanes
+        func drop(_ id: String, _ v: ModelView, _ us: [URL]) { if v.remove(us) == 0 { dropMoon(id, "3d") } }
+        if path == "all" {
+            let id = home ?? (sat.isEmpty && job.isEmpty ? targetSatNoAttach() : nil)
+            if let id, let v = moonViews(id)["3d"] as? ModelView { drop(id, v, v.history) }
+            return
+        }
+        let u = URL(fileURLWithPath: path).standardizedFileURL
+        let hit = panes.filter { $0.1.history.contains { $0.standardizedFileURL == u } }
+        for (id, v) in hit { drop(id, v, [u]) }
+        // 獨立 3D 視窗開著同一個檔也關
+        for (k, x) in satWins where k.hasPrefix("3d-") && (x.content as? ModelView)?.url?.standardizedFileURL == u { closeModel(x) }
     }
     func pickModel(into v: ModelView? = nil, sat: String = "") {
         let p = NSOpenPanel()
