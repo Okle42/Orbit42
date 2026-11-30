@@ -194,12 +194,14 @@ public enum Captain {
     }
 
     /// `orbit captain` 印給秘書 AI 的工作守則
-    public static func manual(orbit: String) -> String {
+    /// 11-30 T1130220551：門檻都讀實際設定（boardLimit＝board.ctxTokens、captainLimit＝captain.ctxTokens；nil＝秘書換哨提醒關掉）
+    public static func manual(orbit: String, boardLimit: Int = ContextGuard.tokenLimit,
+                              captainLimit: Int? = CaptainLink.captainCtxLimit(UserDefaults(suiteName: AppPrefs.suite))) -> String {
         let owner = LocalConfig.current.ownerName
         return """
         [Orbit42] 你現在是秘書。使用者把任務丟給你，你決定交給哪個 session 做，自己不下去做細節（保持 context 乾淨，才能一直當秘書）。
         1. 先看名冊："\(orbit)" roster（每個 session 的名字、專案、在做什麼、閒置或忙、ctx、同專案重工警告）。
-        2. 選人：同一個專案只交給一個 session（有人在做那個專案就交給它，不要再開；一個組員一次只做一個專案）；ctx 超過 300k 或名冊上已到 token 門檻（orbit roster 會標 ctx Nk）的不要再派，先請它交接。
+        2. 選人：同一個專案只交給一個 session（有人在做那個專案就交給它，不要再開；一個組員一次只做一個專案）；ctx 到 \(ContextGuard.k(boardLimit))（board.ctxTokens）或名冊上已到 token 門檻（orbit roster 會標 ctx Nk）的不要再派，先請它交接。
            要派的人（例如 Milo）已經被關掉、名冊找不到：不要叫\(owner)自己開。你自己開一個衛星終端機（背景 session）並命名成那個英文名：
            cd <專案資料夾> && claude --bg -n <英文名> "<第一句交代，例如：你是 Milo，等秘書派工>"，等它出現在 "\(orbit)" roster 再 task add --to <英文名>。沒有合適的人也照這樣開新的。
         3. 派工："\(orbit)" task add --to <英文名，例如 Chris> --role <修改|複核|設計|測試|研究|維運> --title "<14 字內短標題>" --text "<任務：目標、判準、交什麼>" —— 會建單並直接送進對方收件匣。
@@ -223,7 +225,7 @@ public enum Captain {
         10. 巡檢：看板每 120 分鐘看一次，只有要你處理的事（有人卡住／待審、ctx 到門檻、有派工單卻閒太久、收件匣有沒 ack 的擋下）而且跟上次推的不一樣，才送「【巡檢時間】要處理：⋯」；沒事不送。收到時順便 "\(orbit)" captain 看收件匣（含開工卡）。
         11. ctx 自動交接：組員 ctx 到 token 門檻（board.ctxTokens，250k–1000k）會被 Stop hook 請去收尾，收尾完發 wrapup 卡、看板等它停下自動 /clear，新 context 沿用英文名、派工單自動轉給它，你不用重派。
             名冊／巡檢標「已收尾待 /clear」的人不要派新工作（派了就不會自動 /clear，看板會傳「【交接提醒】」給你）；「自動 /clear 失敗」的請\(owner)手動 /clear。
-            你自己 ctx 到 captain.ctxTokens（預設 300k）時，看板會傳一次「【換哨提醒】」：把狀態更新到交接文件，請\(owner)打 /clear 再說「換哨」。看板不會自動 /clear 你。
+            你自己 ctx 到 captain.ctxTokens（\(captainLimit.map { "目前 " + ContextGuard.k($0) } ?? "目前關掉")）時，看板會傳一次「【換哨提醒】」：把狀態更新到交接文件，請\(owner)打 /clear 再說「換哨」。看板不會自動 /clear 你。
         12. 派出去的事只在組員卡片問\(owner)：你的 --ask 跟某組員還沒答的 --ask 是同一張派工單（帶同一個 --task，或題目一樣／很像）時，orbit card 會擋下不發；
             \(owner)在組員卡片答了，你卡片上同一題會自動清掉，原話記進派工單（不另外傳訊給你）。
             每個人的 --ask 都會排在「等你回答」（不管 status 是 review 還是 blocked、後來又發卡或繼續做事都不會消失），使用者回答才拿掉；同一個人換句話重發、選項一樣的題會併成一筆。已經不用問的請那個人 "\(orbit)" asks withdraw all。

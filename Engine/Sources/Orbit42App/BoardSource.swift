@@ -621,7 +621,7 @@ final class BoardModel: ObservableObject {
         }
     }
 
-    /// 秘書換哨提醒（11-10）：秘書 ctx 過 captain.ctxTokens（預設 300k，11-26 從 750k 降）送一次【換哨提醒】；不自動 /clear 秘書。
+    /// 秘書換哨提醒（11-10）：秘書 ctx 過 captain.ctxTokens（沒設過＝300k；Keng 本機設 750k，以 defaults 實際值為準）送一次【換哨提醒】；不自動 /clear 秘書。
     /// 送過的秘書 sessionId 記在 board/captain-shift.json（看板重開不重送）
     private var shiftFile: URL { BoardPaths.dir.appendingPathComponent("captain-shift.json") }
     private lazy var shiftSent: Set<String> = (try? BoardJSON.decoder.decode(Set<String>.self, from: Data(contentsOf: shiftFile))) ?? []

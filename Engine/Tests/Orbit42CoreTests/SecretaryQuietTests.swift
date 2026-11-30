@@ -51,10 +51,17 @@ struct SecretaryQuietTests {
         #expect(CardRelay.plan(reports: ["T": status], captain: "CAP", captainLive: true, state: &st, now: now + 200) { _, _ in "t" }.isEmpty)
     }
 
-    @Test("秘書守則與開場說明：等待的回合不用發卡、巡檢 120 分鐘、門檻 300k、已答不另外傳訊")
-    func manualText() {
-        let m = Captain.manual(orbit: "orbit")
-        #expect(m.contains("每 120 分鐘")); #expect(m.contains("預設 300k")); #expect(m.contains("不用發卡片"))
+    @Test("秘書守則與開場說明：等待的回合不用發卡、巡檢 120 分鐘、門檻照實際設定、已答不另外傳訊")
+    func manualText() throws {
+        let m = Captain.manual(orbit: "orbit", boardLimit: 750_000, captainLimit: 750_000)
+        #expect(m.contains("每 120 分鐘")); #expect(m.contains("captain.ctxTokens（目前 750k）")); #expect(m.contains("不用發卡片"))
+        #expect(!m.contains("300k"))                                                   // 11-30 T1130220551：不再寫死
+        #expect(Captain.manual(orbit: "orbit", captainLimit: nil).contains("captain.ctxTokens（目前關掉）"))
+        // 預設參數讀 defaults：自己開一個 suite 設值，經 captainCtxLimit 算出來的才是印出來的
+        let (d, n) = try defaults(); defer { d.removePersistentDomain(forName: n) }
+        d.set(640_000, forKey: CaptainLink.captainCtxKey)
+        #expect(Captain.manual(orbit: "orbit", captainLimit: CaptainLink.captainCtxLimit(d)).contains("（目前 640k）"))
+        #expect(CardRules.brief(orbit: "orbit", limit: ContextGuard.clamp(555_000)).contains("ctx 到 560k（board.ctxTokens）"))
         #expect(!m.contains("會傳「【使用者已答】"))
         #expect(CardRules.brief(orbit: "orbit").contains("整張卡都不用發"))
     }
