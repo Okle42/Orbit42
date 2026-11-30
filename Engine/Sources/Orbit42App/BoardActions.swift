@@ -280,6 +280,7 @@ enum BoardActions {
         let ask: PendingAsk, raw: String, queued: Int
         switch AskQueue.claim(sid: sid, pick: pick) {
         case .ok(let q, let t, let n): ask = q; raw = t; queued = n
+            Usage.event(source == .user ? "card.answer.mac" : source == .phone ? "card.answer.phone" : "card.answer.other")   // 11-30 匿名統計：只記次數
             if CaptainClaim.approves(q, option: pick?.option, free: pick?.free, fromMac: source == .user) {
                 guard let rec = NicknameStore.liveSessions().first(where: { $0.sessionId == sid }) else {
                     AskQueue.resolve(sid: sid, id: q.id)
@@ -288,7 +289,7 @@ enum BoardActions {
                 CaptainStore.setCaptain(CaptainRecord(sessionId: sid, name: rec.name, proc: ProcStamp.of(rec.pid)))
             }
         case .gone: return (false, gone)
-        case .busy: return (false, "「\(c.title)」這題上一個答案還在送，或沒確認有沒有送到，這次沒有送出；請到它的終端機看")
+        case .busy: Usage.event("err.card_busy"); return (false, "「\(c.title)」這題上一個答案還在送，或沒確認有沒有送到，這次沒有送出；請到它的終端機看")
         }
         func byMessage(_ note: String) -> (sent: Bool, message: String) {
             // 手機／網頁打的字（補充或只打字）：送得到，但整句不當放行、不記事先放行（補充可能是反話）
@@ -314,6 +315,7 @@ enum BoardActions {
                 guard let q = AskQueue.load(sid).first(where: { $0.id == ask.id }), pick?.text(for: q) == raw else { AskQueue.unclaim(sid: sid, id: ask.id); done(gone); return }
                 done(byMessage(off).message)
             case .unsure(let why):      // 寫過字了：絕不再走訊息，題目留著
+                Usage.event("err.card_unsure")
                 AskQueue.markUnsure(sid: sid, id: ask.id)
                 if testHook == nil { BoardModel.shared.append(["ev": "answer-unsure", "id": sid, "project": c.project, "text": t, "why": why]) }
                 done("「\(c.title)」\(why)，請到它的終端機看一下；這題先留著")

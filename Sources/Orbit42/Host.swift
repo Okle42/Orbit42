@@ -520,6 +520,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             let live = ref.pid <= 0 || BgOpen.live(job)
             let plan = BgOpen.plan(job: job, sessionId: ref.sessionId, live: live, hasTranscript: BgOpen.transcript)
             BgOpen.log("點 \(ref.name)（job \(job)、pid \(ref.pid)）→ \(plan)")
+            switch plan { case .attach: Usage.event("bg.attach"); case .resume: Usage.event("bg.resume"); case .ended: Usage.event("bg.ended") }
             lastBgPlan = plan
             follow(plan, name: ref.name, cwd: ref.cwd ?? NSHomeDirectory())
             return true
@@ -544,6 +545,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let code = raw > 255 ? raw >> 8 : raw          // 終端機回的是 wait 狀態（3 → 768）
         let tail = BgOpen.plain(s.snapshot().suffix(600))
         BgOpen.log("接不上 \(s.name)（job \(job)）：結束碼 \(code)，最後輸出：\(tail.suffix(200))")
+        Usage.event("err.attach")   // 只記次數，不送輸出內容
         let id = s.id
         wrapping.remove(id); sats[id] = nil; order.removeAll { $0 == id }; views[id] = nil
         onRemoved(id); pushSats()

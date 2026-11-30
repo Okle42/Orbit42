@@ -97,3 +97,35 @@ enum UsageCLI {
         return 0
     }
 }
+
+// 11-30 自我優化：讀 /v1/triage，排成待修清單印出來並存一份（只整理、不派工；Keng 放行才派）
+//   orbit triage [--json]   存到 Application Support/Orbit42/triage/yyyy-MM-dd.md
+enum TriageCLI {
+    static func run(_ args: [String]) -> Int32 {
+        let f = Paths.supportDir.appendingPathComponent("telemetry-admin.json")
+        guard let d = try? Data(contentsOf: f), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+              let base = o["url"] as? String, let tok = o["stats_token"] as? String, let url = URL(string: base + "/v1/triage") else {
+            FileHandle.standardError.write(Data("還沒部署使用統計（找不到 \(f.path)）：先跑 telemetry/deploy.py\n".utf8)); return 1
+        }
+        var req = URLRequest(url: url, timeoutInterval: 20)
+        req.setValue("Bearer " + tok, forHTTPHeaderField: "Authorization")
+        final class Box: @unchecked Sendable { var body: Data?; var status = 0 }
+        let box = Box(), sem = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: req) { d, r, _ in box.body = d; box.status = (r as? HTTPURLResponse)?.statusCode ?? 0; sem.signal() }.resume()
+        sem.wait()
+        guard box.status == 200, let data = box.body, let s = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            FileHandle.standardError.write(Data("讀不到待修資料（HTTP \(box.status)）：Worker 還沒更新成 11-30 版的話，重跑 telemetry/deploy.py\n".utf8)); return 1
+        }
+        if args.contains("--json") { print(String(decoding: data, as: UTF8.self)); return 0 }
+        let fm = DateFormatter(); fm.locale = Locale(identifier: "en_US_POSIX"); fm.dateFormat = "yyyy-MM-dd"
+        let today = fm.string(from: Date())
+        let md = Triage.render(s, today: today)
+        let dir = Paths.supportDir.appendingPathComponent("triage")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let out = dir.appendingPathComponent(today + ".md")
+        try? md.write(to: out, atomically: true, encoding: .utf8)
+        print(md)
+        print("（已存一份：\(out.path)）")
+        return 0
+    }
+}

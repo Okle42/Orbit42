@@ -98,8 +98,11 @@ Orbit42 sends one small, anonymous report **at most once a day**, so we can see 
 | macOS version | `15.4` |
 | Apple silicon or Intel | `arm64` |
 | How many Claude / ChatGPT / Antigravity satellites you opened that day | `3 / 1 / 0` |
+| How many times each feature was used that day (feature names and counts only) | `card.answer.mac 5`, `err.attach 1` |
 
-It does **not** send your accounts, email, file paths, satellite names or anything you type, and the server does not store IP addresses. Orbit42 tells you about this the first time it opens; turn it off at any time by unchecking **Orbit42 menu → Send anonymous usage statistics** (the menu item is in Chinese: 傳送匿名使用統計). The receiving code is in [`telemetry/`](telemetry/). Builds you compile yourself send nothing.
+**Crash and error reports** (a separate switch): if Orbit42 crashes, the next launch sends the crash type and where in the code it happened (function names), with your user name, home folder and email replaced first. **Report a problem…** in the menu (回報問題…) lets you send us a note yourself; you see the full content before it is sent.
+
+It does **not** send your accounts, email, file paths, satellite names or anything you type, and the server does not store IP addresses. Orbit42 tells you about this the first time it opens; turn it off at any time by unchecking **Orbit42 menu → Send anonymous usage statistics** (the menu item is in Chinese: 傳送匿名使用統計); crash reports have their own item (傳送當機與錯誤回報). The receiving code is in [`telemetry/`](telemetry/). Builds you compile yourself send nothing.
 
 ## Roadmap
 
