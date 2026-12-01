@@ -302,6 +302,13 @@ if args.first == "guard-push" {
             if let out = OutboundScan.hookOutput(hits, acked: acked) { print(out); exit(0) }
         }
     }
+    // T1201223327：orbit sat（開新衛星）只有秘書能用；讀不到是哪個 session 叫的 ⇒ 直接擋（下面整段要有 session_id 才會檢查）
+    if !isReviewer, CaptainLink.satGate(cmd, sid: o["session_id"] as? String, captain: CaptainStore.captain()?.sessionId) == .deny {
+        let o: [String: Any] = ["hookSpecificOutput": ["hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                       "permissionDecisionReason": "⛔️ orbit sat（開新衛星）只有秘書能用；這次讀不到是哪個 session 在叫，所以擋下。要開新組員請交給秘書。"]]
+        print(String(decoding: (try? JSONSerialization.data(withJSONObject: o)) ?? Data(), as: UTF8.self))
+        exit(0)
+    }
     if !isReviewer, let sid = o["session_id"] as? String, CaptainStore.captain()?.sessionId != sid {   // 秘書自己不擋不預告（秘書只審不做）
         var hs = CaptainLink.hits(cmd, rules: CaptainLink.loadRules())
         let ghWhy = ghExempt(&hs, cmd, cwd: o["cwd"] as? String ?? FileManager.default.currentDirectoryPath)

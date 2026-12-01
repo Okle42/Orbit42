@@ -34,8 +34,23 @@ import Testing
         func blocked(_ c: String) -> Bool { CaptainLink.hits(c, rules: []).contains { $0.rule.name == CaptainLink.internalRule } }
         for c in ["title", "permit", "guard-push", "brief", "emit done", "statusline"] { for p in ["orbit", "\"/a b/bin/orbit\"", "./orbit", "exec orbit", "command orbit"] { #expect(blocked("echo '{}' | \(p) \(c)"), "\(p) \(c)") } }
         #expect(blocked("sh -c 'orbit title'"))
-        for c in ["card --doing x", "captain", "task add --to a --text title", "asks withdraw all", "names", "release BABCD", "roster", "b1 read", "preview-check 'orbit title'", "--help", "guard status", "sat new claude --cwd ~/x --name Milo"] { #expect(!blocked("orbit \(c)"), "\(c)") }
+        for c in ["card --doing x", "captain", "task add --to a --text title", "asks withdraw all", "names", "release BABCD", "roster", "b1 read", "preview-check 'orbit title'", "--help", "guard status"] { #expect(!blocked("orbit \(c)"), "\(c)") }
         #expect(!blocked("grep -n 'orbit title' a") && !blocked("git commit -m 'orbit title'"))
+    }
+    /// T1201223327：orbit sat 只有秘書能開；組員走放行單；讀不到身分要擋
+    @Test func satOnlyCaptain() {
+        let cmd = "\"/a b/bin/orbit\" sat new claude --cwd ~/github-repos/Organic42 --name Milo"
+        func blocked(_ c: String) -> Bool { CaptainLink.hits(c, rules: []).contains { $0.rule.name == CaptainLink.internalRule } }
+        #expect(blocked(cmd), "sat 不在共用白名單：組員照內部指令擋")
+        #expect(CaptainLink.satGate(cmd, sid: "cap-1", captain: "cap-1") == .pass, "① 秘書跑不擋")
+        #expect(CaptainLink.satGate(cmd, sid: "crew-2", captain: "cap-1") == .ticket, "② 組員跑同一條要擋")
+        #expect(CaptainLink.satGate(cmd, sid: nil, captain: "cap-1") == .deny, "③ 讀不到是誰要擋")
+        #expect(CaptainLink.satGate(cmd, sid: "", captain: "cap-1") == .deny)
+        #expect(CaptainLink.satGate(cmd, sid: "crew-2", captain: nil) == .ticket, "看板沒有秘書：誰都不放行")
+        #expect(CaptainLink.satGate(cmd, sid: "", captain: "") == .deny, "空字串不可當成同一個人")
+        #expect(CaptainLink.satGate("echo hi && orbit sat new claude", sid: "crew-2", captain: "cap-1") == .ticket, "藏在後段也認得")
+        #expect(CaptainLink.satGate("orbit card --doing x", sid: nil, captain: "cap-1") == nil, "沒叫 sat 的不管")
+        #expect(CaptainLink.satGate("grep -n 'orbit sat new' a", sid: nil, captain: "cap-1") == nil, "引號裡的字不算")
     }
     @Test func caller() {
         #expect(Caller.judge(claimed: "a", real: "a", live: ["a", "b"]) == .ok)
