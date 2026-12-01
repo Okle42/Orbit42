@@ -27,7 +27,8 @@ public enum MorningBrief {
     static let skipFlags: Set<String> = ["CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "SPAM", "TRASH", "SENT"]
 
     /// live：還在線的 session（12-01 T1201083434：Keng「秘書播報講到我關掉的終端機」——08:30 晨報念了已關的 Gavin、Hana2 留下的待答題）。
-    /// 給了就只念這些 session 的題；題目資料不刪（AskQueue 照舊留 48 小時，終端機接回來題目還在）
+    /// 給了就只念這些 session 的題；題目資料不刪（AskQueue 照舊留 48 小時，終端機接回來題目還在）。
+    /// 背景服務（空間守門員 Dora 等，ServiceSession）不在看板上，一律照念（12-01 T1201090349 Keng「Dora 照樣要念」）
     public static func gather(index: PersonalIndex?, asks: [String: [PendingAsk]], names: [String: String], live: Set<String>? = nil, now: Date = Date(), cal: Calendar = .current) -> Facts {
         let day0 = cal.startOfDay(for: now), day1 = cal.date(byAdding: .day, value: 1, to: day0)!
         var missing: [PersonalDoc.Source] = []
@@ -39,7 +40,7 @@ public enum MorningBrief {
         let recent = ((try? index?.docs(.mail, from: now.addingTimeInterval(-24 * 3600), to: now.addingTimeInterval(60), limit: 200)) ?? nil) ?? []
         let mails = pickMails(recent)
         var waiting: [Waiting] = []
-        for (sid, xs) in asks.sorted(by: { ($0.value.first?.at ?? now) < ($1.value.first?.at ?? now) }) where live?.contains(sid) ?? true {
+        for (sid, xs) in asks.sorted(by: { ($0.value.first?.at ?? now) < ($1.value.first?.at ?? now) }) where live.map { $0.contains(sid) || ServiceSession.isService(sid) } ?? true {
             for q in AskQueue.live(xs, now: now) { waiting.append(Waiting(who: names[sid] ?? "一個 AI", ask: q.ask)) }
         }
         return Facts(now: now, events: events.filter { $0.end.map { $0 > now } ?? ($0.at > now.addingTimeInterval(-3600)) || cal.isDate($0.at, inSameDayAs: now) },
