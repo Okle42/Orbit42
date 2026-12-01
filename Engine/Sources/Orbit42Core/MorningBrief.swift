@@ -14,8 +14,10 @@ public enum MorningBrief {
         public var waiting: [Waiting]
         /// 哪些來源還沒接（念的時候老實講，免得以為今天沒行程）
         public var missing: [PersonalDoc.Source]
-        public init(now: Date, events: [PersonalDoc], mails: [PersonalDoc], waiting: [Waiting], missing: [PersonalDoc.Source] = []) {
-            self.now = now; self.events = events; self.mails = mails; self.waiting = waiting; self.missing = missing
+        /// 12-01 T1201094055：這次信箱同步失敗（拿不到最新狀態）⇒ 不念任何信，明講沒更新到
+        public var mailStale = false
+        public init(now: Date, events: [PersonalDoc], mails: [PersonalDoc], waiting: [Waiting], missing: [PersonalDoc.Source] = [], mailStale: Bool = false) {
+            self.now = now; self.events = events; self.mails = mails; self.waiting = waiting; self.missing = missing; self.mailStale = mailStale
         }
     }
 
@@ -29,7 +31,7 @@ public enum MorningBrief {
     /// live：還在線的 session（12-01 T1201083434：Keng「秘書播報講到我關掉的終端機」——08:30 晨報念了已關的 Gavin、Hana2 留下的待答題）。
     /// 給了就只念這些 session 的題；題目資料不刪（AskQueue 照舊留 48 小時，終端機接回來題目還在）。
     /// 背景服務（空間守門員 Dora 等，ServiceSession）不在看板上，一律照念（12-01 T1201090349 Keng「Dora 照樣要念」）
-    public static func gather(index: PersonalIndex?, asks: [String: [PendingAsk]], names: [String: String], live: Set<String>? = nil, now: Date = Date(), cal: Calendar = .current) -> Facts {
+    public static func gather(index: PersonalIndex?, asks: [String: [PendingAsk]], names: [String: String], live: Set<String>? = nil, mail: MailCheck = .notChecked, now: Date = Date(), cal: Calendar = .current) -> Facts {
         let day0 = cal.startOfDay(for: now), day1 = cal.date(byAdding: .day, value: 1, to: day0)!
         var missing: [PersonalDoc.Source] = []
         let stats = (try? index?.stats()) ?? []
@@ -38,13 +40,13 @@ public enum MorningBrief {
         if !has(.mail) { missing.append(.mail) }
         let events = ((try? index?.docs(.calendar, from: day0, to: day1)) ?? nil) ?? []
         let recent = ((try? index?.docs(.mail, from: now.addingTimeInterval(-24 * 3600), to: now.addingTimeInterval(60), limit: 200)) ?? nil) ?? []
-        let mails = pickMails(recent)
+        let mails = pickMails(MailRefresh.filter(recent, mail))      // 只念這次同步真的抓到、還在收件匣的（Gmail 刪掉的不念）
         var waiting: [Waiting] = []
         for (sid, xs) in asks.sorted(by: { ($0.value.first?.at ?? now) < ($1.value.first?.at ?? now) }) where live.map { $0.contains(sid) || ServiceSession.isService(sid) } ?? true {
             for q in AskQueue.live(xs, now: now) { waiting.append(Waiting(who: names[sid] ?? "一個 AI", ask: q.ask)) }
         }
         return Facts(now: now, events: events.filter { $0.end.map { $0 > now } ?? ($0.at > now.addingTimeInterval(-3600)) || cal.isDate($0.at, inSameDayAs: now) },
-                     mails: mails, waiting: waiting, missing: missing)
+                     mails: mails, waiting: waiting, missing: missing, mailStale: mail == .stale && !missing.contains(.mail))
     }
 
     /// 晨報要念哪些 session 的題：看板上現在有卡的（跟畫面一致）；看板還沒載到就用還活著的 session 紀錄
@@ -104,6 +106,7 @@ public enum MorningBrief {
             s.append("今天有 \(f.events.count) 個行程：" + first.joined(separator: "，") + (f.events.count > 4 ? "，還有 \(f.events.count - 4) 個" : "") + "。")
         }
         if f.missing.contains(.mail) { s.append("信箱還沒接上。") }
+        else if f.mailStale { s.append("信箱這次沒更新到，先不念信。") }
         else if f.mails.isEmpty { s.append("信箱沒有要急著處理的。") }
         else {
             s.append("要處理的信有 \(f.mails.count) 封：" + f.mails.map { "\(person($0.who))的「\(short($0.title, 16))」" }.joined(separator: "，") + "。")
@@ -140,6 +143,7 @@ public enum MorningBrief {
         if f.missing.contains(.calendar) { l.append("行事曆：還沒接上（看不到）") }
         else { l.append("今天行程 \(f.events.count) 個：") ; l += f.events.prefix(8).map { "- \(clock($0.at, cal: cal)) \(short($0.title, 40))" + ($0.who.map { "（\(person($0))）" } ?? "") } }
         if f.missing.contains(.mail) { l.append("信箱：還沒接上") }
+        else if f.mailStale { l.append("信箱：這次沒更新到（不要提任何一封信，照實說沒更新到）") }
         else { l.append("要處理的信 \(f.mails.count) 封：") ; l += f.mails.map { "- \(person($0.who))：\(short($0.title, 40))" + (($0.flags ?? []).contains("IMPORTANT") ? "（標重要）" : "") } }
         l.append("Orbit42 看板上在等他回答的事 \(f.waiting.count) 件：")
         l += f.waiting.prefix(3).map { "- \($0.who) 問：\(short($0.ask, 50))" }

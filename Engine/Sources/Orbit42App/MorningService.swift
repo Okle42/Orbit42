@@ -49,8 +49,8 @@ final class MorningService {
         Task.detached(priority: .utility) {
             await Self.syncCalendar()
             Self.syncLocal()
-            Self.syncMail()
-            let o = Self.compose(live: live)
+            let mail = Self.syncMail()
+            let o = Self.compose(live: live, mail: mail)
             await MainActor.run {
                 var p = o; p["auto"] = auto
                 MorningService.shared.last = p
@@ -62,10 +62,10 @@ final class MorningService {
 
     // MARK: 組稿
 
-    nonisolated static func compose(live: Set<String>? = nil, now: Date = Date()) -> [String: Any] {
+    nonisolated static func compose(live: Set<String>? = nil, mail: MailCheck = .stale, now: Date = Date()) -> [String: Any] {
         let ix = try? PersonalIndex()
         let f = MorningBrief.gather(index: ix, asks: AskQueue.all(), names: NicknameStore.all().mapValues(\.name),
-                                    live: live ?? MorningBrief.liveSessions(board: nil), now: now)
+                                    live: live ?? MorningBrief.liveSessions(board: nil), mail: mail, now: now)
         let draft = MorningBrief.draft(f)
         var text = draft, ai = false
         if let bin = Tools.claude() {
@@ -107,12 +107,12 @@ final class MorningService {
     }
 
     /// Gmail（Claude 已連好的連接器，唯讀工具）：晨報前抓近 2 天；Drive 留給 `orbit search sync drive`（比較久）
-    nonisolated static func syncMail(days: Int = 2) {
-        guard let bin = Tools.claude() else { return }
+    /// 回傳這次同步的結果：抓完整＝fresh（晨報只念這些），失敗＝stale（晨報不念信）
+    @discardableResult
+    nonisolated static func syncMail(days: Int = 2) -> MailCheck {
+        guard let bin = Tools.claude() else { return .stale }
         let r = Tools.run(bin, ConnectorSync.claudeArgs(.mail), cwd: NSTemporaryDirectory(), stdin: ConnectorSync.prompt(.mail, days: days), timeout: 150, qos: .utility)
-        guard r.code == 0 else { return }
-        let docs = ConnectorSync.parse(r.out, kind: .mail)
-        if !docs.isEmpty { _ = try? PersonalIndex().upsert(docs) }
+        return MailRefresh.apply(r.code == 0 ? r.out : nil, index: try? PersonalIndex(), days: days)
     }
 
     // MARK: 搜尋

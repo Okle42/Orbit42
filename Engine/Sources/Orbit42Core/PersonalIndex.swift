@@ -98,6 +98,25 @@ public final class PersonalIndex {
         return n
     }
 
+    /// 某來源、since 之後、ref 不在 keep 裡的拿掉（連搜尋用的 fts 一起）；回傳拿掉幾筆（12-01 T1201094055：Gmail 刪掉的信）
+    @discardableResult
+    public func removeMissing(_ source: PersonalDoc.Source, since: Date, keep: Set<String>) throws -> Int {
+        var ids: [Int64] = []
+        let st = try prepare("SELECT id, ref FROM docs WHERE source=? AND at>=?", [source.rawValue, since.timeIntervalSince1970])
+        defer { sqlite3_finalize(st) }
+        while sqlite3_step(st) == SQLITE_ROW {
+            let ref = sqlite3_column_text(st, 1).map { String(cString: $0) } ?? ""
+            if !keep.contains(ref) { ids.append(sqlite3_column_int64(st, 0)) }
+        }
+        guard !ids.isEmpty else { return 0 }
+        try exec("BEGIN")
+        do {
+            for id in ids { try run("DELETE FROM fts WHERE rowid=?", [id]); try run("DELETE FROM docs WHERE id=?", [id]) }
+            try exec("COMMIT")
+        } catch { try? exec("ROLLBACK"); throw error }
+        return ids.count
+    }
+
     // MARK: 讀
 
     /// 問題 → 符合的資料（相關度＋新的優先）。先要求每個關鍵詞都出現；一筆都沒有再放寬成任一個

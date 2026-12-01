@@ -111,6 +111,7 @@ public enum ConnectorSync {
             2. 每個 thread 輸出一行 JSON（不要其他文字、不要程式碼框），欄位：
             {"source":"mail","ref":"<thread id>","title":"<主旨>","body":"<snippet 原文>","who":"<寄件人名字與信箱>","at":"<最新一封的時間，ISO 8601 含時區>","link":"<viewUrl>","flags":[<labelIds 原樣，例如 "UNREAD","IMPORTANT","CATEGORY_PROMOTIONS">]}
             內容照原文，不要摘要、不要翻譯、不要編造；沒有的欄位填空字串。
+            3. 全部抓完（含 0 封）最後再輸出一行 {"source":"done","count":<thread 數>}；中途工具出錯或沒權限就不要輸出這行。
             """
         case .drive:
             return """

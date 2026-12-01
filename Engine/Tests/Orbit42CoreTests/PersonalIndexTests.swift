@@ -102,6 +102,68 @@ import Testing
 
     var tz: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Asia/Taipei")!; return c }
 
+    /// 12-01 T1201094055：Keng「那封 Apple 的信我都刪掉了，你怎麼還在播」⇒ 晨報只念這次同步真的抓到、還在收件匣的信
+    func gmailOut(_ docs: [(ref: String, title: String, flags: [String])], done: Bool = true) -> String {
+        docs.map { #"{"source":"mail","ref":"\#($0.ref)","title":"\#($0.title)","body":"","who":"x <x@example.com>","at":"2026-12-01T00:10:00Z","link":"","flags":[\#($0.flags.map { "\"\($0)\"" }.joined(separator: ","))]}"# }
+            .joined(separator: "\n") + (done ? "\n" + #"{"source":"done","count":\#(docs.count)}"# : "")
+    }
+    @Test func 晨報_已刪的信不念() throws {
+        let ix = try tmpIndex(), now = date("2026-12-01T01:30:00Z")
+        // 早上 08:30 的舊快照：Apple 那封還在
+        _ = try ix.upsert([PersonalDoc(source: .mail, ref: "apple", title: "⏰ Final hours for a gift card up to $300", body: "", who: "Apple", at: date("2026-12-01T00:05:00Z"), flags: ["UNREAD", "INBOX"]),
+                           PersonalDoc(source: .mail, ref: "old", title: "上個月的信", body: "", who: "x", at: date("2026-11-01T00:00:00Z"), flags: ["UNREAD", "INBOX"])])
+        // Keng 刪掉 Apple 之後重新同步：這次只抓到 boss（還在收件匣）和 arch（封存了，沒有 INBOX）
+        let check = MailRefresh.apply(gmailOut([("boss", "報價單確認", ["UNREAD", "INBOX", "IMPORTANT"]), ("arch", "已封存的通知", ["UNREAD"])]), index: ix, days: 2, now: now)
+        #expect(check == .fresh(["boss", "arch"]))
+        let refs = Set(try ix.docs(.mail, from: date("2026-10-01T00:00:00Z"), to: now).map(\.ref))
+        #expect(!refs.contains("apple"))                          // 已刪的從索引拿掉
+        #expect(refs.contains("old"))                             // 同步範圍（2 天）以外的不動
+        let f = MorningBrief.gather(index: ix, asks: [:], names: [:], mail: check, now: now, cal: tz)
+        #expect(f.mails.map(\.ref) == ["boss"])                   // 封存的不念、已刪的不念
+        #expect(!MorningBrief.draft(f, cal: tz).contains("gift card") && !MorningBrief.factSheet(f, cal: tz).contains("Final hours"))
+    }
+
+    @Test func 晨報_拿不到信箱狀態就不念舊信() throws {
+        let ix = try tmpIndex(), now = date("2026-12-01T01:30:00Z")
+        _ = try ix.upsert([PersonalDoc(source: .mail, ref: "apple", title: "⏰ Final hours for a gift card up to $300", body: "", who: "Apple", at: date("2026-12-01T00:05:00Z"), flags: ["UNREAD", "INBOX"])])
+        for out in [nil, "", "Gmail 授權過期", gmailOut([("boss", "報價單", ["UNREAD", "INBOX"])], done: false)] {    // 失敗、沒輸出、中途斷掉（沒有結尾行）
+            #expect(MailRefresh.apply(out, index: ix, days: 2, now: now) == .stale, "\(out ?? "nil")")
+        }
+        #expect(try ix.docs(.mail, from: date("2026-11-30T00:00:00Z"), to: now).map(\.ref) == ["apple"])   // 失敗時不動索引（不知道哪些被刪）
+        let f = MorningBrief.gather(index: ix, asks: [:], names: [:], mail: .stale, now: now, cal: tz)
+        #expect(f.mails.isEmpty && f.mailStale)
+        let t = MorningBrief.draft(f, cal: tz)
+        #expect(t.contains("信箱這次沒更新到") && !t.contains("Apple"))
+        #expect(MorningBrief.factSheet(f, cal: tz).contains("這次沒更新到"))
+        // 0 封也是抓完整（有結尾行）⇒ 信箱乾淨，不是沒更新
+        #expect(MailRefresh.apply(gmailOut([]), index: ix, days: 2, now: now) == .fresh([]))
+        #expect(MailRefresh.filter([PersonalDoc(source: .mail, ref: "a", title: "", body: "", who: "", at: now, flags: ["UNREAD"])], .fresh(["a"])).count == 1)   // 沒給標籤就不擋封存
+    }
+
+    /// 實測（只讀 Gmail、用索引的複本，不動真的索引）：ORBIT_REAL_MAIL=1 swift test --filter 晨報_本機信箱實測
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ORBIT_REAL_MAIL"] == "1")) func 晨報_本機信箱實測() throws {
+        let real = Paths.supportDir.appendingPathComponent("personal/index.sqlite")
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("mailreal-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        let copy = tmp.appendingPathComponent("index.sqlite")
+        try FileManager.default.copyItem(at: real, to: copy)
+        for ext in ["-wal", "-shm"] where FileManager.default.fileExists(atPath: real.path + ext) { try? FileManager.default.copyItem(atPath: real.path + ext, toPath: copy.path + ext) }
+        let ix = try PersonalIndex(url: copy), now = Date()
+        let before = MorningBrief.gather(index: ix, asks: [:], names: [:], now: now).mails.map(\.title)
+        let bin = NSHomeDirectory() + "/.local/bin/claude"
+        let p = Process(); p.executableURL = URL(fileURLWithPath: bin); p.arguments = ConnectorSync.claudeArgs(.mail)
+        let inp = Pipe(), out = Pipe(); p.standardInput = inp; p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        p.currentDirectoryURL = FileManager.default.temporaryDirectory
+        try p.run(); inp.fileHandleForWriting.write(Data(ConnectorSync.prompt(.mail, days: 2).utf8)); try inp.fileHandleForWriting.close()
+        let data = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        let text = String(decoding: data, as: UTF8.self)
+        let check = MailRefresh.apply(p.terminationStatus == 0 ? text : nil, index: ix, days: 2, now: now)
+        let f = MorningBrief.gather(index: ix, asks: [:], names: [:], mail: check, now: now)
+        let n: String = { if case .fresh(let r) = check { return "fresh \(r.count) 封" }; return "\(check)" }()
+        print("信箱實測 結束碼=\(p.terminationStatus) 輸出前段=\(text.prefix(400))")
+        print("信箱實測 同步=\(n) 修之前會念=\(before) 修之後會念=\(f.mails.map(\.title)) 稿=\(MorningBrief.draft(f))")
+    }
+
     /// 12-01 T1201083434：Keng「秘書播報講到我關掉的終端機」⇒ 已關 session 的待答題不念（題目資料照留）
     @Test func 晨報_已關的終端機不念() {
         let now = date("2026-12-01T00:30:00Z")
