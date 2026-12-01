@@ -90,6 +90,25 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
     }
 
     private var blocked: Bool { AppTest.mode }
+    /// 測試量句間空白（T1201090456）：ORBIT_TEST_TTS_REAL=1 ⇒ 測試版也真的合成、真的播，但音量 0（不吵 Keng）；每個事件印時間
+    static let realTTS = AppTest.mode && ProcessInfo.processInfo.environment["ORBIT_TEST_TTS_REAL"] == "1"
+    static func ttsLog(_ s: String) {
+        guard realTTS else { return }
+        let t = Date().timeIntervalSince1970
+        ttsEvents.append((t, s)); print(String(format: "tts %.3f ", t) + s); fflush(stdout)
+    }
+    nonisolated(unsafe) static var ttsEvents: [(Double, String)] = []
+    /// 句間空白：每句 start − 上一句 end（測試用）
+    static func ttsGaps() -> (gaps: [Double], starts: Int, ends: Int, overlap: Int) {
+        let starts = ttsEvents.filter { $0.1 == "start" }.map(\.0), ends = ttsEvents.filter { $0.1 == "end" }.map(\.0)
+        var gaps: [Double] = [], overlap = 0
+        for i in starts.indices.dropFirst() {
+            let before = ends.filter { $0 <= starts[i] }
+            if before.count < i { overlap += 1 }
+            if let e = before.max() { gaps.append(starts[i] - e) }
+        }
+        return (gaps, starts.count, ends.count, overlap)
+    }
 
     // MARK: 網頁 → 原生端
 
@@ -112,6 +131,9 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
             guard let c = card(str("sessionId")) else { return say("找不到這個 session 了。") }
             jump(c)
         case "speak": speak(str("text") ?? "")
+        case "prefetch":        // 12-01 T1201090456：晨報下一句先合成（只有微軟語音要連網合成；系統語音本來就即時）
+            let id = SphereVoices.selected
+            if id.hasPrefix("edge:"), !blocked || Self.realTTS, let t = str("text")?.trimmingCharacters(in: .whitespacesAndNewlines) { edge.prefetch(String(t.prefix(300)), voice: String(id.dropFirst(5))) }
         case "spoken":          // 11-28 播報 AI 口語改寫（球體語音選單的開關，預設關）：回 window.karaSpoken(id, 改寫後｜null)
             let id = (m["id"] as? NSNumber)?.intValue ?? 0
             let reply: @Sendable (String?) -> Void = { [weak self] out in
@@ -332,8 +354,10 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
     private func speak(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return voice("end") }
-        // 測試不出聲：照字數估時間，假裝唸完
-        if blocked {
+        Self.ttsLog("request " + String(t.prefix(12)))
+        if Self.realTTS { audio.volume = 0 }
+        // 測試不出聲：照字數估時間，假裝唸完（ORBIT_TEST_TTS_REAL＝真的合成、音量 0，量句間空白用）
+        if blocked && !Self.realTTS {
             voice("start")
             DispatchQueue.main.asyncAfter(deadline: .now() + min(8, 0.18 * Double(t.count))) { [weak self] in self?.voice("end") }
             return
@@ -360,7 +384,7 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         audio.speak(u)
     }
 
-    private func voice(_ ev: String) { web.evaluateJavaScript("window.karaVoice && window.karaVoice('\(ev)')") }
+    private func voice(_ ev: String) { Self.ttsLog(ev); web.evaluateJavaScript("window.karaVoice && window.karaVoice('\(ev)')") }
 
     /// v5 聲波：頻譜 32 段＋音量（＋播放進度）推給網頁；mic＝按住講話時的麥克風
     private func levels(_ bands: [Float], _ rms: Float, pos: Double, dur: Double?, mic: Bool) {
@@ -845,27 +869,62 @@ final class SphereEdgeVoice: @unchecked Sendable {
 
     func speak(_ text: String, voice: String, ready: @escaping @Sendable (URL) -> Void, failed: @escaping @Sendable () -> Void) {
         lock.lock(); gen += 1; let g = gen; lock.unlock()
-        guard let bin = Self.binary else { return failed() }
-        try? FileManager.default.createDirectory(at: Self.cache, withIntermediateDirectories: true)
-        let key = String(UInt64(bitPattern: Int64("\(voice)|\(text)".hashValue)), radix: 36)
-        // hashValue 每次啟動會變：快取只在這次執行有效（夠用：同一句常重播的是試聽）
-        let out = Self.cache.appendingPathComponent("\(voice)-\(key).mp3")
+        guard Self.binary != nil else { return failed() }
+        let out = file(text, voice)
         DispatchQueue.global().async {
-            if !FileManager.default.fileExists(atPath: out.path) {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: bin)
-                p.arguments = ["-v", voice, "--text=\(text)", "--write-media=\(out.path)"]
-                p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-                do { try p.run() } catch { return failed() }
-                let deadline = Date().addingTimeInterval(20)
-                while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
-                if p.isRunning { p.terminate(); return failed() }
-                guard p.terminationStatus == 0 else { try? FileManager.default.removeItem(at: out); return failed() }
-            }
+            guard self.synthesize(text, voice: voice, to: out) else { return failed() }
             self.lock.lock(); let live = g == self.gen; self.lock.unlock()
             if live { ready(out) }        // 中途又換了一句／停了就不播
         }
     }
 
+    /// 12-01 T1201090456（Keng「晨報斷斷續續」）：上一句還在播，就先把下一句合成好。
+    /// 修前每句都是「播完才開始連網合成」，合成 0.8–2.2 秒就是句間的空白。一次只排一個、跟 speak 共用同一個檔
+    func prefetch(_ text: String, voice: String) {
+        guard Self.binary != nil, !text.isEmpty else { return }
+        let out = file(text, voice)
+        Self.prefetchQueue.async { _ = self.synthesize(text, voice: voice, to: out) }
+    }
+    private static let prefetchQueue = DispatchQueue(label: "orbit42.edge-prefetch", qos: .userInitiated)
+    private var inflight = Set<String>()
+
+    private func file(_ text: String, _ voice: String) -> URL {
+        try? FileManager.default.createDirectory(at: Self.cache, withIntermediateDirectories: true)
+        // hashValue 每次啟動會變：快取只在這次執行有效（夠用：同一句常重播的是試聽、晨報下一句是預先合成的）
+        let key = String(UInt64(bitPattern: Int64("\(voice)|\(text)".hashValue)), radix: 36)
+        return Self.cache.appendingPathComponent("\(voice)-\(key).mp3")
+    }
+
+    /// 合成到 out（已經有就直接用）。同一個檔正在合成（預先合成中）就等它，不重複跑；先寫 .part 再改名，播放不會讀到一半的檔
+    private func synthesize(_ text: String, voice: String, to out: URL) -> Bool {
+        let deadline = Date().addingTimeInterval(20)
+        while true {
+            lock.lock()
+            if FileManager.default.fileExists(atPath: out.path) { lock.unlock(); return true }
+            if !inflight.contains(out.path) { inflight.insert(out.path); lock.unlock(); break }
+            lock.unlock()
+            if Date() > deadline { return false }
+            Thread.sleep(forTimeInterval: 0.03)
+        }
+        defer { lock.lock(); inflight.remove(out.path); lock.unlock() }
+        guard let bin = Self.binary else { return false }
+        let part = out.appendingPathExtension("part")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: bin)
+        p.arguments = ["-v", voice, "--text=\(text)", "--write-media=\(part.path)"]
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return false }
+        while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.03) }
+        if p.isRunning { p.terminate(); return false }
+        guard p.terminationStatus == 0 else { try? FileManager.default.removeItem(at: part); return false }
+        try? FileManager.default.removeItem(at: out)
+        return (try? FileManager.default.moveItem(at: part, to: out)) != nil
+    }
+
     func stop() { lock.lock(); gen += 1; lock.unlock() }
+}
+
+/// 測試用：晨報句間空白（MorningGapTest；ORBIT_TEST_TTS_REAL=1 才有資料）
+@MainActor public enum TTSProbe {
+    public static func gaps() -> (gaps: [Double], starts: Int, ends: Int, overlap: Int) { SphereWebHost.ttsGaps() }
 }

@@ -1587,7 +1587,7 @@ let typing = false, typeTimer = null;
 // follow＝有開語音：字幕不自己先打字（11-22 Keng：字幕跑在語音前面、還停下來等語音），
 // 等原生端報「唸到哪」（Mac 語音的逐詞 marker、播放進度）才出字；語音開始 1.2 秒都沒同步才退回照速度打字
 let followTimer = null, startType = null;
-function say(text, ms = 70, follow = false) {
+function say(text, ms = 70, follow = false, quick = false) {
   return new Promise(res => {
     clearInterval(typeTimer); clearTimeout(followTimer); typing = true; capFull = text; capShown = 0; capWord = null; capSynced = false;
     const el = $("capText"), bar = $("capBar"); let i = 0;
@@ -1601,7 +1601,7 @@ function say(text, ms = 70, follow = false) {
       }, ms);
     };
     if (follow) capPaint(0); else startType();
-    capDone = () => { clearInterval(typeTimer); clearTimeout(followTimer); startType = null; typing = false; capPaint(text.length); bar.style.width = "100%"; setTimeout(res, 500); };
+    capDone = () => { clearInterval(typeTimer); clearTimeout(followTimer); startType = null; typing = false; capPaint(text.length); bar.style.width = "100%"; setTimeout(res, quick ? 0 : 500); };
   });
 }
 /* v5 ⑤ 字幕逐詞同步：唸過的亮、正在唸的粉、還沒唸的暗；尾巴一個閃爍游標 */
@@ -1692,9 +1692,9 @@ $("voiceMenu").addEventListener("change", e => {     // 放開滑桿：開著播
 });
 addEventListener("storage", e => { if (e.key === "sphere.volume" && e.newValue != null) { voiceVol = +e.newValue || 0; if ($("voiceMenu").classList.contains("on")) renderVoiceMenu(); } });
 // 一句話：打字＋（有開語音就）唸；唸完或打完才往下
-async function speak(text, mute = false) {
+async function speak(text, mute = false, quick = false) {
   const v = voiceOn && host() && !mute;
-  const typed = say(text, v ? 110 : 70, v);
+  const typed = say(text, v ? 110 : 70, v, quick);
   if (v) {
     const spoken = new Promise(r => { voiceDone = r; setTimeout(r, 4000 + text.length * 350); });   // 保險：原生端沒回 end 也會往下
     post({ action: "speak", text });
@@ -1717,9 +1717,9 @@ function aiRewrite(text, ms = 3500) {          // 原生端自己 3 秒就放棄
     setTimeout(() => { if (spokenWait.delete(id)) res(null); }, ms);
   });
 }
-async function spokenLine(text, mute = false) {
+async function spokenLine(text, mute = false, noAI = false) {
   if (!window.Spoken) return text;
-  const useAI = spokenAI && spokenAIAvail && voiceOn && !!host() && !mute;
+  const useAI = !noAI && spokenAI && spokenAIAvail && voiceOn && !!host() && !mute;
   const key = (useAI ? "ai|" : "r|") + text;
   if (spokenCache.has(key)) return spokenCache.get(key);
   let out = Spoken.say(text, 300);               // 300＝原生端一句的上限；卡片播報本身已經組成短句
@@ -1745,9 +1745,11 @@ async function pump() {
     if (q.banner) showBanner(q.banner);
     if (q.pop) showPop(q.pop); else hidePop();
     const mute = q.auto && !DESK && deskOn;
-    const line = await spokenLine(q.text, mute);     // 11-28：字幕和聲音都用改寫後這一句
+    const line = await spokenLine(q.text, mute, !!q.morning);     // 11-28：字幕和聲音都用改寫後這一句（晨報稿已整理過，不再 AI 改寫）
+    // 12-01 T1201090456（Keng「晨報斷斷續續」）：唸這句的同時先合成下一句（修前每句播完才連網合成，句間空 1.5 秒）
+    const nx = queue[0]; if (q.morning && nx?.morning && voiceOn && host() && !mute) spokenLine(nx.text, mute, true).then(t => post({ action: "prefetch", text: t }));
     morningProgress(q, false);
-    setState("speaking"); await speak(line, mute);
+    setState("speaking"); await speak(line, mute, !!(q.morning && nx?.morning));
     morningProgress(q, true);
     if (q.pop) hidePop(2600);
   }
@@ -2878,6 +2880,7 @@ window.karaMoonPoints = () => [...sats.values()].flatMap(s => (s.moons || []).ma
 window.karaSats = () => [...sats.values()].map(s => ({ name: s.c?.name, sid: s.c?.sessionId, a: +s.orbit.a.toFixed(4), hovered: s === hovered }));   // 測試：衛星的軌道角度            // 測試注入碼讀資料用（ORBIT_TEST_SPHERE_JS）
 window.karaAnchor = (x, y) => { satAnchor = { x, y }; };
 window.karaSay = (text) => announce(text);
+window.karaTestVoice = () => { voiceOn = true; return JSON.stringify({ q: queue.length, talking: talkingNow, host: !!host() }); };   // 測試：只開這一頁的播報，不存設定（MorningGapTest）
 window.karaToast = (text) => announce(text);
 /* ---------- 11-28 A 組：語音晨報（原生端組稿、這裡一句一句念，可重念／跳過）＋個人資料搜尋 ---------- */
 let nativeMorning = false, morningId = 0;
@@ -2896,6 +2899,7 @@ window.karaMorning = (p) => {
   $("mbAgain").onclick = () => post({ action: "morningReplay" });
   $("mbSkip").onclick = () => skipMorning();
   const id = morningId;
+  if (lines.length && voiceOn && host()) spokenLine(lines[0], false, true).then(t => post({ action: "prefetch", text: t }));   // 第一句先合成
   lines.forEach((l, i) => announce(l, { morning: id, mIndex: i, mLast: i === lines.length - 1, auto: !!p.auto }));
 };
 function skipMorning() {
