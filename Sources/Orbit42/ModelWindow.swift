@@ -306,7 +306,12 @@ final class ModelView: NSView {
     private let info = NSTextField(labelWithString: ""), message = NSTextField(wrappingLabelWithString: "")
     /// 11-30 Keng（T1130215434）：右邊一組固定在同一行最右邊：收起、✕、◄ 檔案選單 ►（選單固定寬，換檔時箭頭不動）
     private let nav = NSStackView()
-    static let filesWidth: CGFloat = 200
+    static let filesWidth: CGFloat = 200, filesMinWidth: CGFloat = 120
+    private var filesW: NSLayoutConstraint?
+    /// 12-01 Keng（T1201170538）「我的關閉爆炸圖按鈕不見了」：左邊那排放不下時 NSStackView 直接截掉按鈕（等角、爆炸、開啟⋯ 都不見）。
+    /// 改成自己決定留哪些：爆炸（連滑桿）最優先，放不下的收進「⋯」（跟右鍵同一份選單），絕不截掉
+    private let moreBtn = NSButton(title: "⋯", target: nil, action: nil)
+    private var openBtn: NSButton? { bar.arrangedSubviews.compactMap { $0 as? NSButton }.first { $0.tag == 7 } }
     private let bar = NSStackView(), files = NSPopUpButton(), shut = NSButton(title: "✕", target: nil, action: nil)
     /// 11-30 Keng（T1130212443）：開了好幾個檔，下拉選單旁邊多左右箭頭；鍵盤 ← → 也能換（下拉選單保留）
     private let prevBtn = NSButton(title: "‹", target: nil, action: nil), nextBtn = NSButton(title: "›", target: nil, action: nil)
@@ -374,7 +379,7 @@ final class ModelView: NSView {
         (files.cell as? NSPopUpButtonCell)?.arrowPosition = .arrowAtBottom
         files.target = self; files.action = #selector(again); files.isHidden = true
         (files.cell as? NSPopUpButtonCell)?.lineBreakMode = .byTruncatingMiddle      // 太長截中間：版本號和副檔名都看得到
-        files.widthAnchor.constraint(equalToConstant: Self.filesWidth).isActive = true
+        filesW = files.widthAnchor.constraint(equalToConstant: Self.filesWidth); filesW?.isActive = true
         files.setContentCompressionResistancePriority(.required, for: .horizontal)
         shut.bezelStyle = .inline; shut.font = .systemFont(ofSize: 11); shut.target = self; shut.action = #selector(close); shut.isHidden = true
         shut.toolTip = "關掉這一張（換到下一張；最後一張關掉，面板和小衛星才收掉，終端機照跑）"
@@ -396,6 +401,9 @@ final class ModelView: NSView {
         flat.minMagnification = 0.02; flat.maxMagnification = 20; flat.hasVerticalScroller = true; flat.hasHorizontalScroller = true; flat.isHidden = true
         picture.imageScaling = .scaleNone; picture.unregisterDraggedTypes()
         addSubview(flat)
+        moreBtn.bezelStyle = .inline; moreBtn.font = .systemFont(ofSize: 11); moreBtn.target = self; moreBtn.action = #selector(more(_:))
+        moreBtn.toolTip = "其他按鈕（面板太窄放不下的）"; moreBtn.isHidden = true
+        bar.addArrangedSubview(moreBtn)
         bar.spacing = 6; addSubview(bar); addSubview(nav)
         info.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         info.textColor = .secondaryLabelColor; info.lineBreakMode = .byTruncatingTail
@@ -424,15 +432,77 @@ final class ModelView: NSView {
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height
-        let nw = nav.fittingSize.width
+        // 右邊那組貼右、選單固定寬；空間真的不夠（左邊連「爆炸＋⋯」都放不下）才把選單縮到最小 120
+        filesW?.constant = Self.filesWidth
+        var nw = nav.fittingSize.width
+        let need = barMinimum()
+        let deficit = need - (w - 24 - 18 - nw)
+        if deficit > 0 { filesW?.constant = max(Self.filesMinWidth, Self.filesWidth - deficit); nw = nav.fittingSize.width }
         nav.frame = NSRect(x: max(12, w - 12 - nw), y: h - 30, width: nw, height: 24)
-        bar.frame = NSRect(x: 12, y: h - 30, width: min(bar.fittingSize.width, max(0, nav.frame.minX - 18)), height: 24)
+        fitBar(max(0, nav.frame.minX - 18 - 12))
+        bar.frame = NSRect(x: 12, y: h - 30, width: min(bar.fittingSize.width, max(0, nav.frame.minX - 18 - 12)), height: 24)
         info.frame = NSRect(x: 12, y: 6, width: max(0, w - 40), height: 16)
         scn.frame = NSRect(x: 0, y: 26, width: w, height: max(0, h - 60))
         flat.frame = scn.frame; fitPicture(force: false)
         message.frame = NSRect(x: 30, y: h / 2 - 40, width: max(0, w - 60), height: 80)
     }
     @objc private func tap(_ b: NSButton) { act(b.tag) }
+
+    // MARK: 工具列放不下時（T1201170538）
+    /// 邏輯上要顯示的（不管放不放得下）：圖片只有「開啟⋯」；3D 是七顆＋爆炸開著時的滑桿＋開啟⋯
+    private var barWanted: [NSView] {
+        let img = scn.isHidden
+        var out: [NSView] = []
+        for b in viewButtons where !img { out.append(b); if b.tag == 6, explode > 0 { out.append(explodeSlider) } }
+        if let o = openBtn { out.append(o) }
+        return out
+    }
+    /// 放不下時先留誰：爆炸（連滑桿）→ 透視 → 線框 → 等角 → 前 → 右 → 上 → 開啟⋯
+    private static let keepOrder = [6, 5, 4, 0, 1, 2, 3, 7]
+    private func w(_ v: NSView) -> CGFloat { v === explodeSlider ? 56 : v.fittingSize.width }
+    /// 左邊最少要多寬：爆炸那顆（＋滑桿）＋「⋯」
+    private func barMinimum() -> CGFloat {
+        guard !scn.isHidden, let ex = viewButtons.first(where: { $0.tag == 6 }) else { return (openBtn.map(w) ?? 0) }
+        return w(ex) + (explode > 0 ? 56 + 6 : 0) + 6 + w(moreBtn)
+    }
+    private func fitBar(_ avail: CGFloat) {
+        let wanted = barWanted
+        let all = bar.arrangedSubviews
+        let total = wanted.map(w).reduce(0, +) + CGFloat(max(0, wanted.count - 1)) * bar.spacing
+        var keep = Set(wanted.map(ObjectIdentifier.init))
+        if total > avail {
+            keep = []
+            var used = w(moreBtn)
+            for tag in Self.keepOrder {
+                guard let b = wanted.compactMap({ $0 as? NSButton }).first(where: { $0.tag == tag }) else { continue }
+                let group: [NSView] = tag == 6 && wanted.contains(where: { $0 === explodeSlider }) ? [b, explodeSlider] : [b]
+                let add = group.map(w).reduce(0, +) + CGFloat(group.count) * bar.spacing
+                if used + add <= avail { used += add; group.forEach { keep.insert(ObjectIdentifier($0)) } }
+                else if tag == 6 { used += add; group.forEach { keep.insert(ObjectIdentifier($0)) } }    // 爆炸一定留（再窄也不能關不掉）
+            }
+        }
+        for v in all where v !== moreBtn {
+            let on = keep.contains(ObjectIdentifier(v))
+            if v.isHidden == on { v.isHidden = !on }
+        }
+        moreBtn.isHidden = keep.count == wanted.count
+    }
+    @objc private func more(_ b: NSButton) {
+        guard let m = contextMenu() else { return }
+        m.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.maxY + 4), in: b)
+    }
+    /// 測試用：工具列現在看得到哪些（按鈕標題、「⋯」、滑桿）、各自位置，跟右邊那組的位置
+    var toolbarLayout: (shown: [String], more: Bool, slider: Bool, barMaxX: CGFloat, navMinX: CGFloat, filesWidth: CGFloat, frames: [String: NSRect]) {
+        layoutSubtreeIfNeeded()
+        var shown: [String] = [], frames: [String: NSRect] = [:]
+        for v in bar.arrangedSubviews where !v.isHidden {
+            let name = (v as? NSButton)?.title ?? "滑桿"
+            if v !== moreBtn && v !== explodeSlider { shown.append(name) }
+            frames[name] = v.convert(v.bounds, to: self)
+        }
+        return (shown, !moreBtn.isHidden, !explodeSlider.isHidden, bar.frame.maxX, nav.frame.minX, files.frame.width, frames)
+    }
+    func clickExplode() { viewButtons.first { $0.tag == 6 }?.performClick(nil) }
     /// 工具列和右鍵選單共用
     func act(_ tag: Int) {
         switch tag {
