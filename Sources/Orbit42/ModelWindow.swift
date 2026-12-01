@@ -415,8 +415,13 @@ final class ModelView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     override var acceptsFirstResponder: Bool { true }
-    @objc private func prevFile() { step(-1) }
-    @objc private func nextFile() { step(1) }
+    var prevButtonForTest: NSButton? { prevBtn.isHidden ? nil : prevBtn }      // 測試用（ArrowSwitchTest）
+    var nextButtonForTest: NSButton? { nextBtn.isHidden ? nil : nextBtn }
+    var currentURLForTest: URL? { url }
+    // T1201224543：點了 ‹ › 或下拉選單，鍵盤也交給這塊面板 ⇒ 接著按 ← → 是換檔；以前焦點留在終端機，← 送進 claude attach 會跳回 agent view（看起來像換成別顆衛星）
+    @objc private func prevFile() { takeKeys(); step(-1) }
+    @objc private func nextFile() { takeKeys(); step(1) }
+    private func takeKeys() { if window?.firstResponder !== self { window?.makeFirstResponder(self) } }
     /// 換上一個／下一個檔（頭尾相接）；只有一個檔就不動
     func step(_ d: Int) {
         guard history.count > 1, let u = url, let i = history.firstIndex(of: u) else { return }
@@ -646,7 +651,7 @@ final class ModelView: NSView {
         remove([u])
     }
     @objc private func tuckAway() { onTuck() }
-    @objc private func again() { let i = files.indexOfSelectedItem; if history.indices.contains(i) { open(history[i]) } }
+    @objc private func again() { takeKeys(); let i = files.indexOfSelectedItem; if history.indices.contains(i) { open(history[i]) } }
     /// 等比縮到放得下、置中（CenteringClipView）。force＝false 是面板改大小：使用者縮放／拖過就不動他的畫面
     func fitPicture(force: Bool = true) {
         guard !flat.isHidden, let s = picture.image?.size, s.width > 0, s.height > 0, flat.bounds.width > 10, flat.bounds.height > 10 else { return }

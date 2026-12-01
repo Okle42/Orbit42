@@ -651,7 +651,7 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
         guard let p = mouse else { return nil }
         if askFloat?.covers(p) == true { return nil }       // 在答案卡上：不算碰到底下的終端機
         let shown = satWins.filter { !$0.value.isHidden && $0.value.wantShown }
-        return SatStack.hit(p, order: stackOrder, frames: shown.mapValues(\.frame))
+        return SatStack.hit(p, order: stackOrder, frames: shown.mapValues(\.visibleFrame))      // T1201224543：浮起那顆多長出來的外框也算它的
     }
     var liftPaused: Bool {
         NSEvent.pressedMouseButtons != 0 || CACurrentMediaTime() - lastScroll < 0.3 || menuOpen > 0 || window.attachedSheet != nil || NSApp.modalWindow != nil
@@ -752,7 +752,7 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
         guard e.window === window, let root = window.contentView else { return }
         let p = root.convert(e.locationInWindow, from: nil)
         if askFloat?.covers(p) == true { return }        // 點在答案卡上：不把底下的衛星提上來
-        guard let w = root.subviews.last(where: { ($0 as? TermWindowView)?.yieldingToAsk == false && !$0.isHidden && $0.frame.contains(p) }) else { return }
+        guard let w = root.subviews.last(where: { ($0 as? TermWindowView).map { !$0.yieldingToAsk && $0.visibleFrame.contains(p) } == true && !$0.isHidden }) else { return }
         raise(w)
     }
 

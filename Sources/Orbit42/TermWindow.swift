@@ -19,7 +19,19 @@ final class TermWindowView: NSView {
     var zoomed: Bool { zoomedFrom != nil }
     /// 浮層不在、球體自己畫答案卡時：被蓋到的衛星讓位（淡掉、點擊穿過去）
     var yieldingToAsk = false
-    override func hitTest(_ p: NSPoint) -> NSView? { yieldingToAsk ? nil : super.hitTest(p) }
+    /// T1201224543（Keng「點左右切換會變成別的衛星終端機放大了，又或者是全部收起」）：浮起時外框（含標題列上緣、三顆燈）畫在 frame 外面一圈，
+    /// AppKit 只把 frame 裡的點擊送進來 ⇒ 那圈的點擊穿到底下：別顆的標題列（雙擊＝放大）、球體空白（點空白＝全部收起）。
+    /// 現在看得到的外框都算自己的：先照常找，找不到而且在外框裡 ⇒ 交給畫在那裡的子視圖（標題列、燈），都沒有就自己接
+    override func hitTest(_ p: NSPoint) -> NSView? {
+        if yieldingToAsk { return nil }
+        if let v = super.hitTest(p) { return v }
+        guard !isHidden, alphaValue > 0.01, raised, visibleFrame.contains(p) else { return nil }
+        let local = convert(p, from: superview)
+        for s in subviews.reversed() where !s.isHidden { if let v = s.hitTest(local) { return v } }
+        return self
+    }
+    /// 畫面上看得到的範圍：浮起時比 frame 每邊多 liftOutset（滑過／點哪顆都照這個判斷）
+    var visibleFrame: NSRect { let o = liftOutset; return frame.insetBy(dx: -o.width, dy: -o.height) }
     var wantShown = false                 // 目前該不該顯示（收起動畫跑到一半又被打開時用）
     private let bar = NSView()
     private let clip = NSView()
