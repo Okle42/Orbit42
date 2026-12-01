@@ -416,7 +416,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         case "attach":
             guard let job = m["job"] as? String else { return }
             if recentlyClosed(job) { print("attach \(job) skipped: just closed"); fflush(stdout); return }   // 11-24：剛按叉叉關掉的，列表還沒更新，點到不要又叫醒
-            if let existing = sats.values.first(where: { $0.attachedJob == job }) { onOpen(existing.id); return }
+            if let existing = sats.values.first(where: { $0.attachedJob == job }) { rebindIfDrifted(existing, job: job); onOpen(existing.id); return }
             let s = Satellite(id: "bg-" + job, name: m["name"] as? String ?? job, brain: .claude, cwd: m["cwd"] as? String ?? NSHomeDirectory(),
                               command: BgOpen.attachCommand(job), attachedJob: job)
             add(s); onOpen(s.id)
@@ -529,6 +529,25 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
     /// 測試用：最後一次點背景 session 的決定
     private(set) var lastBgPlan: BgOpen.Plan?
+    /// T1201215952（Keng「點這兩個會叫到同一個衛星視窗？」Alex、Tina2 同在 Organic42）：衛星是開的時候照 job 認的（bg-<job>），
+    /// 但 `claude attach` 裡按 ← 會回到 agent view（程序換成 `claude agents`），在那裡點進別的 session，這顆就在看別人了——
+    /// 之後點 Alex 的卡片照舊叫出這顆，畫面卻是 Tina2。現在點卡片時先看這顆終端機的程序實際在看哪個 job：
+    /// 不是這個 job（跳到 agent view／換人）或已經結束 ⇒ 關掉這個檢視（背景 session 照跑）、在同一個視窗重新 attach 回自己。
+    private func rebindIfDrifted(_ s: Satellite, job: String) {
+        let why: String
+        if s.exited != nil { why = "已結束" }
+        else if let p = s.pty, let argv = BgOpen.argv(p.pid), BgOpen.drifted(argv: argv, job: job) { why = "跳到別的畫面（\(argv.dropFirst().joined(separator: " "))）" }
+        else { return }
+        BgOpen.log("\(s.name)（job \(job)）的衛星\(why) ⇒ 重新接回")
+        lastRebind = s.id
+        let size = s.pty?.size ?? s.macSize ?? (cols: 100, rows: 30)
+        if let old = s.pty { old.onExit = { _ in }; old.hangup() }      // 舊的檢視結束時不要再回報（不然會把新接上的這顆當成結束）
+        s.pty = nil
+        if let v = views[s.id] { Self.call(v, "window.orbitData", [s.id, Data("\r\n\u{1b}[90m[Orbit42] 重新接回 \(s.name)\u{1b}[0m\r\n".utf8).base64EncodedString()]) }
+        start(s, cols: size.cols, rows: size.rows)
+    }
+    /// 測試用：最後一次重新接回的衛星
+    private(set) var lastRebind: String?
     private func follow(_ plan: BgOpen.Plan, name: String, cwd: String) {
         switch plan {
         case .attach(let job):
@@ -896,6 +915,31 @@ enum BgOpen {
         NicknameStore.liveSessions().contains { $0.jobId.map { $0.hasPrefix(job) || job.hasPrefix($0) } ?? false }
     }
     nonisolated(unsafe) static var transcript: (String) -> Bool = { hasTranscript($0) }
+    /// 這個程序現在的 argv（`claude attach` 按 ← 會 exec 成 `claude agents`，argv 跟著變）。讀不到回 nil。測試換掉
+    nonisolated(unsafe) static var argv: (Int32) -> [String]? = { procArgs($0) }
+    /// 這顆 attach 衛星是不是已經不在看這個 job：在 agent view（claude agents）、或 attach 的是別人。看不出來（argv 不是 claude）一律當沒變
+    static func drifted(argv: [String], job: String) -> Bool {
+        guard let first = argv.first, (first as NSString).lastPathComponent == "claude" else { return false }
+        if let i = argv.firstIndex(of: "attach") { return i + 1 < argv.count && argv[i + 1] != job }
+        return argv.contains("agents")
+    }
+    nonisolated static func procArgs(_ pid: Int32) -> [String]? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid], size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
+        var buf = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return nil }
+        let argc = Int(buf.withUnsafeBytes { $0.load(as: Int32.self) })
+        var i = MemoryLayout<Int32>.size
+        while i < size, buf[i] != 0 { i += 1 }          // 執行檔路徑
+        while i < size, buf[i] == 0 { i += 1 }          // 補齊的 0
+        var out: [String] = []
+        while out.count < argc, i < size {
+            let start = i
+            while i < size, buf[i] != 0 { i += 1 }
+            out.append(String(decoding: buf[start..<i], as: UTF8.self)); i += 1
+        }
+        return out.isEmpty ? nil : out
+    }
     /// 測試換掉：不真的開背景 session
     nonisolated(unsafe) static var resumer: ((_ name: String, _ cwd: String, _ sid: String) -> Void)?
     /// 背景 job 的 id 就是 session id 的前 8 碼（claude --bg 的慣例）；接回用完整 id：在對話紀錄裡找
