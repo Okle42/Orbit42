@@ -493,6 +493,12 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
                 if a.multi == true { t["multi"] = true }                        // 11-28 勾選題：按選項只打勾，按「確認放行」才送
                 if a.unsureAt != nil { t["askState"] = "unsure" }                // 11-25 浮層：送出中／沒確認到要看得出來、不可再按
                 else if let x = a.sendingAt { t["askState"] = now.timeIntervalSince(x) < 60 ? "sending" : "unsure" }
+                // 12-01 T1201074747：題目、摘要、選項提到的檔，同資料夾已經有同系列更新版 ⇒ 標「已有新版 v3p（22:04）」
+                let text = ([c.report?.summary ?? "", a.ask] + (a.options ?? [])).joined(separator: "\n")
+                let hits = NewerFile.hits(in: text, cwd: c.cwd)
+                if !hits.isEmpty {
+                    t["newer"] = hits.map { ["mention": $0.mention, "label": $0.label(now: now), "full": $0.newer.path] }
+                }
             } else if let p = c.permit {
                 t["ask"] = p.isAsk ? (p.questions?.first?.question ?? "有選擇題要你回答")
                     : p.isPlan ? "計畫要你核准" : "要不要讓它執行 \(p.tool)：\(p.summary)"

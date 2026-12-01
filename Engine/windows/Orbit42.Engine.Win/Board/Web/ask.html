@@ -59,6 +59,9 @@
   .top .ago { color: var(--ink-dim); } .top .nav { margin-left: auto; display: flex; gap: 4px; align-items: center; color: var(--ink-dim); }
   .sum { margin-top: 6px; font-size: 12px; color: var(--ink-dim); overflow-wrap: anywhere; }
   .q { margin-top: 6px; font-size: 14px; cursor: pointer; overflow-wrap: anywhere; white-space: pre-wrap; }
+  /* 12-01 T1201074747：卡片提到的檔已經有新版（同資料夾、同系列、版本號更新）：緊跟在那個檔名後面；滑鼠停上去看完整檔名 */
+  .newer { display: inline-block; margin: 0 2px 0 4px; padding: 0 6px; border-radius: 8px; font-size: 11px; line-height: 17px; font-weight: 600;
+    white-space: nowrap; color: var(--pk); background: color-mix(in srgb, var(--pk) 15%, transparent); cursor: help; vertical-align: 1px; }
   .d { margin-top: 4px; font: 11px/1.45 ui-monospace, Menlo, monospace; color: var(--ink-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
   .opts { margin-top: 10px; display: grid; grid-template-columns: 1fr; gap: 6px; }
   button { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 14px; padding: 3px 10px; cursor: pointer; }
@@ -266,24 +269,42 @@ function patch(list) {
   $("prevQ").disabled = !multi || i <= 0; $("nextQ").disabled = !multi || i < 0 || i >= list.length - 1;
   if (!c) return;
   set(".top .nm", titleOf(c)); set(".ago", agoText(c.ago));
-  const sig = sigOf(c);
-  if (el.dataset.sig === sig) return;
+  const sig = sigOf(c), nw = JSON.stringify(c.newer || []);
+  // 「已有新版」標籤只換字、不算題目變了（送出前比的 sig 不含它，不然按數字會被當成內容變了而送不出去）
+  if (el.dataset.sig === sig) { if (el.dataset.nw !== nw) { el.dataset.nw = nw; paint(c); } return; }
+  el.dataset.nw = nw;
   if (el.dataset.sig) { lock(); disarm(); ticks.delete(cur); }                    // 同一題但內容、選項變了：剛剛瞄準的那顆可能已經不是原本那個（勾選也作廢）
   el.dataset.sig = sig; el.dataset.seen = sig;
   const sum = c.summary && c.reportKind !== "start" ? "剛做完：" + clip(c.summary, 160) : "";
-  set(".sum", sum).style.display = sum ? "" : "none";
-  set(".q", c.ask || "在等你。");
+  const sumEl = el.querySelector(".sum"); sumEl.style.display = sum ? "" : "none";
+  paint(c);
   const xs = items(c), many = c.permit?.kind === "ask" && !c.askId && !xs.length;
   const d = !c.askId && c.permit?.kind === "tool" ? c.permit.summary || "" : many ? "這是多題選擇題，到它的終端機回答比較清楚。" : "";
   set(".d", d).style.display = d ? "" : "none";
   padSel = -1;
   const m = isMulti(c);
-  el.querySelector(".opts").innerHTML = xs.map((o, k) => `<button class="opt${o.rec ? " rec" : ""}" tabindex="-1" data-k="${k}"${m ? ' role="checkbox" aria-checked="false"' : ""}>${m ? '<span class="box">☐</span>' : ""}${o.rec ? "<i>建議</i>" : ""}${k < 9 ? `<b>${k + 1}</b>` : ""}${esc(o.label)}</button>`).join("");
+  el.querySelector(".opts").innerHTML = xs.map((o, k) => `<button class="opt${o.rec ? " rec" : ""}" tabindex="-1" data-k="${k}"${m ? ' role="checkbox" aria-checked="false"' : ""}>${m ? '<span class="box">☐</span>' : ""}${o.rec ? "<i>建議</i>" : ""}${k < 9 ? `<b>${k + 1}</b>` : ""}<span class="lbl" data-t="${esc(o.label)}">${marked(o.label, c.newer)}</span></button>`).join("");
   el.querySelector(".free").style.display = c.askId && !m ? "" : "none";
   el.querySelector(".pick").style.display = m ? "" : "none";
   drawTicks();
 }
 /* 勾選狀態：選項打勾、送出前看得到勾了哪幾張（單號＝選項開頭那段） */
+/* 摘要、題目的字（含「已有新版」標籤）；選項的標籤只補在選項文字後面，不重畫按鈕（不動勾選與焦點） */
+function paint(c) {
+  const el = $("card"), sum = c.summary && c.reportKind !== "start" ? "剛做完：" + clip(c.summary, 160) : "";
+  el.querySelector(".sum").innerHTML = marked(sum, c.newer);
+  el.querySelector(".q").innerHTML = marked(c.ask || "在等你。", c.newer);
+  el.querySelectorAll(".opt .lbl").forEach(s => { s.innerHTML = marked(s.dataset.t, c.newer); });
+}
+/* 12-01 T1201074747：檔名後面接「已有新版 v3p（22:04）」標籤；其他字照樣轉義 */
+function marked(text, newer) {
+  let h = esc(text || "");
+  for (const n of newer || []) {
+    const m = esc(n.mention); if (!m || !h.includes(m)) continue;
+    h = h.split(m).join(m + `<span class="newer" title="${esc(n.full)}">${esc(n.label)}</span>`);
+  }
+  return h;
+}
 function drawTicks() {
   const el = $("card"), c = live.get(cur); if (!isMulti(c)) return;
   const t = tickOf(cur), xs = c.options || [];
