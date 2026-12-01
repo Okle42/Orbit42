@@ -151,7 +151,7 @@ struct TaskNotesTests {
         let m = Captain.manual(orbit: "orbit")
         #expect(m.contains("一律算數") && m.contains("不要發訊問組員") && m.contains("只在有人卡住時出手"))
         #expect(m.contains("只收「完成」與「卡住」") && m.contains("不再有【工作回報】"))
-        #expect(m.contains("衛星終端機") && m.contains("claude --bg -n <英文名>") && m.contains("不要叫小明自己開"))
+        #expect(m.contains("衛星終端機") && m.contains("sat new claude --cwd <專案資料夾> --name <英文名>") && m.contains("names 查到") && !m.contains("claude --bg -n") && m.contains("不要叫小明自己開"))
         #expect(m.contains("orbit card 會擋下"))
     }
 

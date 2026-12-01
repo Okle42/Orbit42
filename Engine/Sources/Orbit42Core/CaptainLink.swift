@@ -152,7 +152,7 @@ public enum CaptainLink {
     static let opaqueRule = "包裝指令（看不出要跑什麼）"
     public static let internalRule = "orbit 內部指令"
     /// AI 可以用的子指令；其他都是給 hook 或人用的
-    static let aiCommands: Set<String> = ["card", "task", "tasks", "roster", "captain", "asks", "b1", "names", "role", "release", "preview-check", "caps", "web", "guard", "help", "3d"]   // 3d：T1130215434 給使用者看 3D／圖片（含 --replace、--close），只動自己衛星的面板
+    static let aiCommands: Set<String> = ["card", "task", "tasks", "roster", "captain", "asks", "b1", "names", "role", "release", "preview-check", "caps", "web", "guard", "help", "3d", "sat"]   // 3d：T1130215434 給使用者看 3D／圖片（含 --replace、--close），只動自己衛星的面板；sat：T1201220516 秘書開新組員（orbit sat new，只會開新衛星）
     static func internalOrbit(_ s: String) -> String? {
         guard guardA, isOrbit(s) else { return nil }
         let t = Unwrap.tokens(s)

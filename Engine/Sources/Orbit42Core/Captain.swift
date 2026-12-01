@@ -203,7 +203,8 @@ public enum Captain {
         1. 先看名冊："\(orbit)" roster（每個 session 的名字、專案、在做什麼、閒置或忙、ctx、同專案重工警告）。
         2. 選人：同一個專案只交給一個 session（有人在做那個專案就交給它，不要再開；一個組員一次只做一個專案）；ctx 到 \(ContextGuard.k(boardLimit))（board.ctxTokens）或名冊上已到 token 門檻（orbit roster 會標 ctx Nk）的不要再派，先請它交接。
            要派的人（例如 Milo）已經被關掉、名冊找不到：不要叫\(owner)自己開。你自己開一個衛星終端機（背景 session）並命名成那個英文名：
-           cd <專案資料夾> && claude --bg -n <英文名> "<第一句交代，例如：你是 Milo，等秘書派工>"，等它出現在 "\(orbit)" roster 再 task add --to <英文名>。沒有合適的人也照這樣開新的。
+           "\(orbit)" sat new claude --cwd <專案資料夾> --name <英文名>（會在 Orbit42 開出看得到的衛星終端機；不要用 claude --bg，那樣只開背景、\(owner)看不到視窗）。
+           看板可能會把它改名：開好後用 "\(orbit)" names 查到它現在的名字，再 task add --to <那個名字>。沒有合適的人也照這樣開新的。
         3. 派工："\(orbit)" task add --to <英文名，例如 Chris> --role <修改|複核|設計|測試|研究|維運> --title "<14 字內短標題>" --text "<任務：目標、判準、交什麼>" —— 會建單並直接送進對方收件匣。
            接力（A 做完自動交給 B）：再加 --then-to <B 的名字> --then "<B 要做的事>"（可帶 --then-role、--then-title），A 回報完成時看板會把 A 的回報附上、自動派給 B。
            直送失敗時它會印出全文，改用 SendMessage（to＝英文名，例如 Chris；名字固定，不會跟著對方在做的事變）送。

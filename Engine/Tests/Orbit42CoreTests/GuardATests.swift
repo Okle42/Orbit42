@@ -34,7 +34,7 @@ import Testing
         func blocked(_ c: String) -> Bool { CaptainLink.hits(c, rules: []).contains { $0.rule.name == CaptainLink.internalRule } }
         for c in ["title", "permit", "guard-push", "brief", "emit done", "statusline"] { for p in ["orbit", "\"/a b/bin/orbit\"", "./orbit", "exec orbit", "command orbit"] { #expect(blocked("echo '{}' | \(p) \(c)"), "\(p) \(c)") } }
         #expect(blocked("sh -c 'orbit title'"))
-        for c in ["card --doing x", "captain", "task add --to a --text title", "asks withdraw all", "names", "release BABCD", "roster", "b1 read", "preview-check 'orbit title'", "--help", "guard status"] { #expect(!blocked("orbit \(c)"), "\(c)") }
+        for c in ["card --doing x", "captain", "task add --to a --text title", "asks withdraw all", "names", "release BABCD", "roster", "b1 read", "preview-check 'orbit title'", "--help", "guard status", "sat new claude --cwd ~/x --name Milo"] { #expect(!blocked("orbit \(c)"), "\(c)") }
         #expect(!blocked("grep -n 'orbit title' a") && !blocked("git commit -m 'orbit title'"))
     }
     @Test func caller() {
