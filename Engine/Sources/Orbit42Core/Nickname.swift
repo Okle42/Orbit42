@@ -174,7 +174,8 @@ public enum NicknameStore {
         // 只要現在沒有別的活著的 session 用它
         if let old = Nicknames.inherited(headOfTranscript(sid)), !Nicknames.isRetired(old),
            !all.contains(where: { $0.key != sid && live.contains($0.key) && $0.value.name == old }) {
-            let n = Nickname(name: old, at: Date())
+            var n = Nickname(name: old, at: Date())
+            n.role = kept?.role ?? Nicknames.carriedRole(name: old, all: all, live: live, me: sid)   // 11-29：職稱也接回來，標題才會維持「Bella-喊單」
             save(sid, n)
             return n
         }
@@ -228,6 +229,26 @@ extension Nicknames {
         return (done ? "✳ " : "◐ ") + String(String.UnicodeScalarView(text))
     }
 
+    /// 11-29 使用者「Claude 的 agents 又變了，我怎麼知道他們是幹嘛的」：Claude App 側欄只看得到 session 標題
+    /// ⇒ 有職稱（orbit role）就用「英文名-職稱」，例如「Bella-喊單」；沒有職稱照舊只放英文名。
+    /// 用「-」接：inherited()／stripName()／ShortName.match 都認「英文名-…」，/clear 後名字接得回來、Orbit42 內部用「Bella」照樣找得到。
+    /// 注意：Claude Code 內建 SendMessage 要寫完整標題（「Bella-喊單」）或 from 的 uds: 路徑；只寫「Bella」會被退回要 ref（11-29 實測）。
+    public static func sessionTitle(_ n: Nickname) -> String {
+        guard let r = n.role.map(cleanRole), !r.isEmpty else { return n.name }
+        return n.name + "-" + roleTitle(r)
+    }
+    /// 職稱進標題前：去換行與控制字元、頭尾空白，最多 12 字（側欄放得下）
+    static func cleanRole(_ r: String) -> String {
+        let one = r.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let t = String(String.UnicodeScalarView(one.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F })).trimmingCharacters(in: .whitespaces)
+        return String(t.prefix(12))
+    }
+    /// /clear 換了 sessionId 時，從舊 session 的名字檔把職稱帶過來：同名、現在沒活著、最近出現的那一筆
+    public static func carriedRole(name: String, all: [String: Nickname], live: Set<String>, me: String) -> String? {
+        all.filter { $0.key != me && !live.contains($0.key) && $0.value.name == name && !($0.value.role ?? "").isEmpty }
+            .max { ($0.value.at ?? .distantPast) < ($1.value.at ?? .distantPast) }?.value.role
+    }
+
     /// hook 的輸出 JSON：{"terminalSequence":"ESC]0;標題BEL"}；UserPromptSubmit 另外帶 sessionTitle（等同 /rename），
     /// 讓 Claude Code 自己維持的標題至少是英文名——工作中它每轉一格 spinner 都會重寫標題，光靠 terminalSequence 會被蓋掉。
     /// 10-22 起 sessionTitle 只放英文名（它也是 SendMessage 的地址，不能跟著 doing 變）；任務照樣靠 terminalSequence 與做完時補寫的 OSC 0
@@ -238,7 +259,7 @@ extension Nicknames {
         if event == "UserPromptSubmit" {
             // session 名＝收訊地址，只放英文名（10-22 T1022020414：帶 doing 的話每次自報地址就變，秘書插話一直被退回）
             var h: [String: Any] = ["hookEventName": "UserPromptSubmit"]
-            if let n { h["sessionTitle"] = n.name }
+            if let n { h["sessionTitle"] = sessionTitle(n) }
             if let context { h["additionalContext"] = context }
             if h.count > 1 { o["hookSpecificOutput"] = h }
         }
