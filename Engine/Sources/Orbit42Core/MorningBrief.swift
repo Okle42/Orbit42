@@ -26,7 +26,9 @@ public enum MorningBrief {
 
     static let skipFlags: Set<String> = ["CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "SPAM", "TRASH", "SENT"]
 
-    public static func gather(index: PersonalIndex?, asks: [String: [PendingAsk]], names: [String: String], now: Date = Date(), cal: Calendar = .current) -> Facts {
+    /// live：還在線的 session（12-01 T1201083434：Keng「秘書播報講到我關掉的終端機」——08:30 晨報念了已關的 Gavin、Hana2 留下的待答題）。
+    /// 給了就只念這些 session 的題；題目資料不刪（AskQueue 照舊留 48 小時，終端機接回來題目還在）
+    public static func gather(index: PersonalIndex?, asks: [String: [PendingAsk]], names: [String: String], live: Set<String>? = nil, now: Date = Date(), cal: Calendar = .current) -> Facts {
         let day0 = cal.startOfDay(for: now), day1 = cal.date(byAdding: .day, value: 1, to: day0)!
         var missing: [PersonalDoc.Source] = []
         let stats = (try? index?.stats()) ?? []
@@ -37,11 +39,17 @@ public enum MorningBrief {
         let recent = ((try? index?.docs(.mail, from: now.addingTimeInterval(-24 * 3600), to: now.addingTimeInterval(60), limit: 200)) ?? nil) ?? []
         let mails = pickMails(recent)
         var waiting: [Waiting] = []
-        for (sid, xs) in asks.sorted(by: { ($0.value.first?.at ?? now) < ($1.value.first?.at ?? now) }) {
+        for (sid, xs) in asks.sorted(by: { ($0.value.first?.at ?? now) < ($1.value.first?.at ?? now) }) where live?.contains(sid) ?? true {
             for q in AskQueue.live(xs, now: now) { waiting.append(Waiting(who: names[sid] ?? "一個 AI", ask: q.ask)) }
         }
         return Facts(now: now, events: events.filter { $0.end.map { $0 > now } ?? ($0.at > now.addingTimeInterval(-3600)) || cal.isDate($0.at, inSameDayAs: now) },
                      mails: mails, waiting: waiting, missing: missing)
+    }
+
+    /// 晨報要念哪些 session 的題：看板上現在有卡的（跟畫面一致）；看板還沒載到就用還活著的 session 紀錄
+    public static func liveSessions(board: [String]?, records: [String] = NicknameStore.liveSessions().compactMap(\.sessionId)) -> Set<String> {
+        if let b = board, !b.isEmpty { return Set(b) }
+        return Set(records)
     }
 
     /// 要處理的信：未讀或重要、不是促銷／社群；重要的先、再新的先，最多 3 封

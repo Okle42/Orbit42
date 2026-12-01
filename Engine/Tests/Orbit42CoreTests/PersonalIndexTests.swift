@@ -102,6 +102,32 @@ import Testing
 
     var tz: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Asia/Taipei")!; return c }
 
+    /// 12-01 T1201083434：Keng「秘書播報講到我關掉的終端機」⇒ 已關 session 的待答題不念（題目資料照留）
+    @Test func 晨報_已關的終端機不念() {
+        let now = date("2026-12-01T00:30:00Z")
+        let q = { (id: String, s: String) in PendingAsk(id: id, ask: s, options: nil, at: now.addingTimeInterval(-600), doing: nil) }
+        let asks = ["live": [q("Q1", "要 push 嗎？")], "gone": [q("Q2", "Bambu 已經是薄化版⋯")], "gone2": [q("Q3", "Texas42 網頁已經打開了")]]
+        let names = ["live": "Sam2", "gone": "Gavin", "gone2": "Hana2"]
+        let f = MorningBrief.gather(index: nil, asks: asks, names: names, live: ["live"], now: now, cal: tz)
+        #expect(f.waiting == [.init(who: "Sam2", ask: "要 push 嗎？")])
+        let t = MorningBrief.draft(f, cal: tz)
+        #expect(!t.contains("Gavin") && !t.contains("Hana2") && t.contains("Sam2"))
+        #expect(MorningBrief.gather(index: nil, asks: asks, names: names, live: [], now: now, cal: tz).waiting.isEmpty)     // 一個都不在線：不念
+        #expect(MorningBrief.gather(index: nil, asks: asks, names: names, now: now, cal: tz).waiting.count == 3)            // 沒給名單＝舊行為（測試、工具用）
+        // 名單來源：看板有卡就照看板；看板還沒載到才用活著的 session 紀錄
+        #expect(MorningBrief.liveSessions(board: ["a", "b"], records: ["c"]) == ["a", "b"])
+        #expect(MorningBrief.liveSessions(board: [], records: ["c"]) == ["c"])
+        #expect(MorningBrief.liveSessions(board: nil, records: []) == [])
+    }
+
+    /// 實測用（只讀這台的待答題與 session 紀錄，不念、不改）：ORBIT_REAL_MORNING=1 swift test --filter 晨報_本機實測
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ORBIT_REAL_MORNING"] == "1")) func 晨報_本機實測() {
+        let names = NicknameStore.all().mapValues(\.name), asks = AskQueue.all(), live = MorningBrief.liveSessions(board: nil)
+        let before = MorningBrief.gather(index: nil, asks: asks, names: names, now: Date()).waiting.map(\.who)
+        let after = MorningBrief.gather(index: nil, asks: asks, names: names, live: live, now: Date()).waiting.map(\.who)
+        print("晨報實測 在線=\(live.compactMap { names[$0] }.sorted()) 修之前會念=\(before) 修之後會念=\(after)")
+    }
+
     @Test func 晨報草稿_行程信件看板() throws {
         let ix = try tmpIndex()
         try ix.upsert(sample)

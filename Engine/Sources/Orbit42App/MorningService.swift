@@ -45,11 +45,12 @@ final class MorningService {
     func run(auto: Bool) {
         guard !busy else { return }
         busy = true
+        let live = MorningBrief.liveSessions(board: BoardModel.shared.cards.map(\.sessionId))     // 看板上在線的（已關的終端機不念）
         Task.detached(priority: .utility) {
             await Self.syncCalendar()
             Self.syncLocal()
             Self.syncMail()
-            let o = Self.compose()
+            let o = Self.compose(live: live)
             await MainActor.run {
                 var p = o; p["auto"] = auto
                 MorningService.shared.last = p
@@ -61,9 +62,10 @@ final class MorningService {
 
     // MARK: 組稿
 
-    nonisolated static func compose(now: Date = Date()) -> [String: Any] {
+    nonisolated static func compose(live: Set<String>? = nil, now: Date = Date()) -> [String: Any] {
         let ix = try? PersonalIndex()
-        let f = MorningBrief.gather(index: ix, asks: AskQueue.all(), names: NicknameStore.all().mapValues(\.name), now: now)
+        let f = MorningBrief.gather(index: ix, asks: AskQueue.all(), names: NicknameStore.all().mapValues(\.name),
+                                    live: live ?? MorningBrief.liveSessions(board: nil), now: now)
         let draft = MorningBrief.draft(f)
         var text = draft, ai = false
         if let bin = Tools.claude() {

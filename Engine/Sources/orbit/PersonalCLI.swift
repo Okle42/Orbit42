@@ -145,7 +145,7 @@ enum BriefRunner {
     static func compose(ai: Bool, now: Date = Date()) -> Result {
         let ix = try? PersonalIndex()
         let names = NicknameStore.all().mapValues(\.name)
-        let f = MorningBrief.gather(index: ix, asks: AskQueue.all(), names: names, now: now)
+        let f = MorningBrief.gather(index: ix, asks: AskQueue.all(), names: names, live: MorningBrief.liveSessions(board: nil), now: now)   // 已關的終端機不念
         let draft = MorningBrief.draft(f), sheet = MorningBrief.factSheet(f)
         if ai, let bin = claudeBin, case let r = sh(bin, MorningBrief.claudeArgs, stdin: sheet, timeout: 45), r.code == 0, case let out = r.out, let t = MorningBrief.tidy(out) {
             return Result(text: t, draft: draft, byAI: true, factSheet: sheet)
