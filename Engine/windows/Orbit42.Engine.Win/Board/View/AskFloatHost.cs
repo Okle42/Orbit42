@@ -156,7 +156,8 @@ sealed class AskFloatHost : IDisposable
         else if (spot is { } sp) r = new Rectangle(root.Width - sp.X - w, root.Height - sp.Y - h, w, h);
         else r = new Rectangle((root.Width - w) / 2, (root.Height - h) / 2, w, h);
         r = Clamp(r, root);
-        if (view.Bounds != r) { view.Bounds = r; Script("window.askMoved && window.askMoved()"); }
+        var moved = view.Bounds != r;
+        if (moved) { view.Bounds = r; Script("window.askMoved && window.askMoved()"); }
         // 縮成羅盤：只有圖形本身算在控制項上（透明處點得到底下）；展開＝整張卡片
         if (mode != "card" && shapes.Count > 0)
         {
@@ -165,7 +166,8 @@ sealed class AskFloatHost : IDisposable
             view.Region = new Region(path);
         }
         else view.Region = null;
-        if (!view.Visible) { view.Visible = true; view.BringToFront(); }
+        if (!view.Visible) { view.Visible = true; view.BringToFront(); moved = true; }
+        if (moved && DateTime.UtcNow - keysAt < TimeSpan.FromSeconds(1.5)) FocusWeb();      // 剛拿了鍵盤又改大小（羅盤→卡片）：再轉一次
         SendMax();
     }
 
@@ -201,7 +203,21 @@ sealed class AskFloatHost : IDisposable
         var cur = form.ActiveControl;
         while (cur is ContainerControl cc && cc.ActiveControl != null) cur = cc.ActiveControl;
         if (cur != null && cur != view) back = cur;
-        view.Focus();          // 不可設 form.ActiveControl：那會把焦點移到 WebView2 外殼，網頁本身反而失焦（Surface 實測 [focus] 緊接 [blur]）
+        keysAt = DateTime.UtcNow;
+        FocusWeb();
+    }
+    DateTime keysAt = DateTime.MinValue;
+    /// WinForms 的 Focus() 只到 WebView2 外殼（網頁反而 blur，Surface 用 DevTools 實測）⇒ 再叫控制器 MoveFocus 把焦點轉進網頁。
+    /// 不可設 form.ActiveControl（同樣會把焦點留在外殼）
+    void FocusWeb()
+    {
+        view.Focus();
+        try
+        {
+            var f = typeof(WebView2).GetField("_coreWebView2Controller", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            (f?.GetValue(view) as CoreWebView2Controller)?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+        }
+        catch (Exception x) { Log.Note($"ASK MoveFocus failed: {x.Message}"); }
     }
     /// 答完最後一題、收起、整張收掉：焦點還給原本的視窗
     void FocusBack()
