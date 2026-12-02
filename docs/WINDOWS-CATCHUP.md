@@ -67,6 +67,13 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 
 ## 交接（接手的人從這裡開始）
 
+> **12-02 晚 T1202175425（Zack，分支 `win/batch5-rest`，已 rebase 到 main b19cea7）**：「另開一件」那串做到只剩 **E 晨報**。
+> - ✓ D 別家額度、✓ 98e2bf2 front.log＋`orbit front`、✓ 9fe5562（Windows 不用改）、✓ A 匿名統計、✓ B 當機回報＋回報問題…、✓ ⑤ 3d34ca4、✓ ⑥ 第 3 批剩下 6 項。實測見「第 5 批（T1202175425）」一節。
+> - ✗ **E 晨報精簡版**：行事曆／語音要 Keng 在 Zack 的卡片選（行事曆先不做＋SAPI／Google 日曆＋SAPI／Outlook＋edge-tts／晨報先不做），還沒答 ⇒ 沒做。
+> - 追 main 新 commit：d84138d Grok 衛星（Windows 球體「＋ 新衛星」多一個灰色 Grok，「還沒登入」，點了開帳號頁、Grok 那列寫「即將推出」——跟 ChatGPT／Antigravity 沒裝時一樣，合理）；
+>   b19cea7 名卡 `sat:` 一律列出——Windows 目前不產生 `sat:` 名卡（別家衛星沒有戰情名卡），這條在 Windows 沒有作用，不用改。
+> - 沒實測：Antigravity 衛星的 `orbit agy-quota`（Surface 沒裝 agy）、系統匣「回報問題…」實際送出（沒有收件網址，只測到排進 bugQueue）。
+
 > **12-02 Keng 改決定：已做好的部分先併進 main 裝上，剩下的另開一件。** 這個分支到此為止交秘書併；
 > 「另開一件」的範圍＝下面「下一步照順序」那串（D 別家額度、front.log、9fe5562 驗證、A 統計、B 當機回報、E 晨報、⑤ 3d34ca4、⑥ 第 3 批剩下），從 main 開新分支接著做。
 
@@ -104,6 +111,22 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
   測完用 `normal.ps1`（quit.request 正常結束、不帶偵錯開回來）並刪排程 Orbit42Hana。
 
 ## 實測紀錄
+
+### 第 5 批（T1202175425，12-02 晚，Zack，Surface）
+
+- **D 別家額度**：單元測試（BrainQuotaTests）；Surface 沒裝 codex／agy，`ORBIT_TEST_QUOTA=1` 時球體額度卡列出兩家 ✓。
+- **front.log**：前景切換寫 `Logs\front.log`（inside／app 都有記，orbit 3d 的原因有掛上）；`orbit front --last 5` 讀得回來 ✓。
+- **9fe5562**：DevTools 看面板只有一張時 ‹ › 兩顆都 disabled（opacity .35）、選單 1 項 ⇒ 本來就不穿透，Windows 不用改。
+- **A 統計／B 當機**：第一次告知跳出（150% 縮放字樣完整，對話框改自動排版後）、`telemetry.json` noticeV=2、衛星計數對；假當機檔被整理進 bugQueue（沒網址不送）✓。
+- **⑤ 3d34ca4**：Windows 沒有 exec——`claude attach <job>` 按 ← 會在底下多開子程序 `claude.exe agents`，在 agent view 點進別人程序樹不變。
+  實測：Alex 衛星按 ← 選 Ivan（畫面變 Ivan）→ 再點 Alex 的卡 ⇒ attach.log「Alex（job 65e28f82）的衛星跳到別的畫面（claude agents） ⇒ 重新接回」，
+  程序樹剩 `attach 65e28f82`、畫面回到 Alex ✓。沒漂走時點卡照舊「已經接著，叫出來」✓。
+- **⑥ 第 3 批剩下**（parts.obj 4 個方塊＋shell_v1／v2.stl）：
+  爆炸圖（4 塊往外推、再按收回位置 0）✓；點一下選零件（中心塊亮綠、資訊行「中心塊   20 × 20 × 20」、點空白還原）✓；
+  窄時（工具列 470px）只留「爆炸圖」、其他收進「⋯」，「⋯」打開＝右鍵選單 ✓；
+  自動重載（watch.stl 換成壞檔 ⇒ 留上一版加「（檔案更新了但讀不了，先顯示上一版）」；換回好檔 ⇒ 重載、註記消失；orbit.log「pane reload」）✓；
+  重開 App 開回面板（restore.json 存 `3d`／`3dCur`／`3dShown`，重開後 2.5 秒「pane restore … 2 個」、停在原本那張）✓；
+  一顆衛星都沒有時 `orbit 3d` ⇒ 獨立視窗「Orbit42 · 3D」✓（標題列是 Windows 預設淺色，沒改成深色）。
 
 ### 第 4 批（12-02，完成）：背景 session（Keng 選「接著做第 4 批」）
 
