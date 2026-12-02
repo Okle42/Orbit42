@@ -63,8 +63,6 @@ sealed class AskFloatHost : IDisposable
             core.ProcessFailed += (_, _) => Down("WebView2 程序當掉");
             core.NavigationCompleted += (_, e) => { if (!e.IsSuccess && !ready) Down($"ask.html 載不起來：{e.WebErrorStatus}"); };
             form.Resize += (_, _) => Layout();
-            // 點進卡片（WebView2 是另一個 HWND）WinForms 不會記成目前控制項 ⇒ 視窗切走再回來，焦點會還給之前那顆終端機、按鍵送錯地方
-            view.GotFocus += (_, _) => { if (form.ActiveControl != view) form.ActiveControl = view; };
             keepTop.Tick += (_, _) => { if (view.Visible && view.Parent is { } p && p.Controls.GetChildIndex(view) != 0) view.BringToFront(); };
             keepTop.Start();
             core.Navigate($"https://{Host}/ask.html");
@@ -203,8 +201,7 @@ sealed class AskFloatHost : IDisposable
         var cur = form.ActiveControl;
         while (cur is ContainerControl cc && cc.ActiveControl != null) cur = cc.ActiveControl;
         if (cur != null && cur != view) back = cur;
-        form.ActiveControl = view;
-        view.Focus();
+        view.Focus();          // 不可設 form.ActiveControl：那會把焦點移到 WebView2 外殼，網頁本身反而失焦（Surface 實測 [focus] 緊接 [blur]）
     }
     /// 答完最後一題、收起、整張收掉：焦點還給原本的視窗
     void FocusBack()
