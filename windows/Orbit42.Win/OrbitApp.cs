@@ -582,9 +582,13 @@ sealed partial class OrbitApp
     static string RestorePath => Path.Combine(OrbitPaths.Support, Env.ContainsKey("ORBIT_TEST_RESTORE") ? "restore.test.json" : "restore.json");
     static bool RestoreBlocked => Test && !Env.ContainsKey("ORBIT_TEST_RESTORE");
 
+    /// 12-02 T1202141419 Surface 實測：停在登入畫面（還沒按進入、衛星還沒接回）就被關掉，會把上次的衛星清單存成 0 顆、下次全部接不回
+    /// ⇒ 還沒接回過就不動上次的清單
+    bool restoredOnce;
     void SaveForRestore()
     {
         if (RestoreBlocked) return;
+        if (!restoredOnce && File.Exists(RestorePath)) { Log("shutdown 時還沒接回衛星（停在登入畫面）：上次的清單留著"); return; }
         var recs = SessionFile.All();
         var out_ = new JsonArray();
         foreach (var id in order)
@@ -600,6 +604,7 @@ sealed partial class OrbitApp
     void Restore()
     {
         if (RestoreBlocked) return;
+        restoredOnce = true;
         JsonArray? list;
         try { list = JsonNode.Parse(File.ReadAllText(RestorePath)) as JsonArray; } catch { return; }
         try { File.Delete(RestorePath); } catch { }
