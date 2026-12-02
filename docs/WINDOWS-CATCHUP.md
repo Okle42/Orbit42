@@ -67,7 +67,9 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 
 ## 交接（接手的人從這裡開始）
 
-- 分支 `win/catch-up-a405b15`（從 main a405b15）。第 1 批已完成、已實測（見下）。下一步：第 2 批浮動答案卡。
+- 分支 `win/catch-up-a405b15`（從 main a405b15），在 worktree `~/github-repos/Orbit42/.claude/worktrees/fix-card-satellite-session`（沒 push；新 context 用 EnterWorktree path 進來接著做）。
+- 第 1 批、信任資料夾插單已完成、已實測（見下）。**下一步：第 2 批剩下的「從羅盤點開後方向鍵」與「答完還焦點」**（見「第 2 批」那節的排除清單與下一步）；之後第 3～5 批。
+- Keng 12-02 決定：5 批全部做完再一次併；收尾時 rebase 到當時最新 main、補追新 commit、Surface 全套實測一次再交總件。
 - Mac 上跑 C# 測試：`cd Engine/windows/tests/Orbit42.Engine.Tests && DOTNET_ROLL_FORWARD=Major dotnet test`（Mac 只有 .NET 9／10，測試專案是 net8.0）。
   Win App（WinForms／WebView2）Mac 上編不了，要到 Surface 編。
 - 同步到 Surface：`git archive --format=zip -o <暫存>/catchup.zip HEAD windows Engine/windows Web` → `scp` 到 Surface 的 `%TEMP%` → 解到 `C:\Users\An Kang\orbit-catchup`（已存在；改單檔可直接 scp 覆蓋）。
