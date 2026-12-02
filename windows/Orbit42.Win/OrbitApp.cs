@@ -240,6 +240,7 @@ sealed partial class OrbitApp
     {
         foreach (var s in sats.Values)
             if (s.Pty is { } p && (p.Pid == r.Pid || ProcTree.IsAncestor(p.Pid, r.Pid))) { ShowSat(s.Id); return true; }
+        if (r.Kind == "bg" && !string.IsNullOrEmpty(r.JobId)) { OpenBg(r); return true; }      // 第 4 批：背景 session ⇒ 開衛星 claude attach
         return false;
     }
 
@@ -330,7 +331,7 @@ sealed partial class OrbitApp
 
     void Start(Satellite s, int cols, int rows)
     {
-        s.Exited = null;
+        s.Exited = null; s.StartedAt = DateTime.UtcNow;
         var env = new Dictionary<string, string> { ["COLORFGBG"] = theme != "light" ? "15;0" : "0;15", ["TERM_PROGRAM"] = "Orbit42", ["COLORTERM"] = "truecolor", ["ORBIT_SAT"] = s.Id };      // ORBIT_SAT：orbit 3d 從這顆衛星叫就開在這顆的面板（Mac 同名）
         var p = ConPty.Start(s.Command, s.Cwd, cols, rows, env);
         if (p == null)
@@ -351,6 +352,7 @@ sealed partial class OrbitApp
                 form.BeginInvoke(() =>
                 {
                     if (!sats.TryGetValue(id, out var x)) return;
+                    if (x.AttachedJob is { } job && DateTime.UtcNow - x.StartedAt < TimeSpan.FromSeconds(8)) { x.Exited = code; x.Pty = null; AttachFailed(x, job, code); return; }
                     x.Exited = code; x.Pty = null;
                     Flush();
                     if (views.TryGetValue(id, out var v)) Call(v, "window.orbitExit", id, code);
@@ -404,7 +406,7 @@ sealed partial class OrbitApp
             var page = new TaskDialogPage
             {
                 Caption = "Orbit42", Heading = $"關閉「{s.Name}」？", Icon = TaskDialogIcon.Warning,
-                Text = "會結束這顆衛星裡正在跑的程式，並清掉這個視窗的全部內容，無法還原。",
+                Text = s.AttachedJob != null ? "只收掉這個檢視（claude attach），背景 session 照跑；之後點看板上的卡片可以再接上。" : "會結束這顆衛星裡正在跑的程式，並清掉這個視窗的全部內容，無法還原。",
                 Buttons = { close, TaskDialogButton.Cancel }, DefaultButton = TaskDialogButton.Cancel,
             };
             if (TaskDialog.ShowDialog(form, page) == close) End(id);
@@ -593,7 +595,7 @@ sealed partial class OrbitApp
         var out_ = new JsonArray();
         foreach (var id in order)
         {
-            if (!sats.TryGetValue(id, out var s) || id.StartsWith("cmd-") || s.Exited != null || s.Pty is not { } p) continue;
+            if (!sats.TryGetValue(id, out var s) || id.StartsWith("cmd-") || s.AttachedJob != null || s.Exited != null || s.Pty is not { } p) continue;      // attach 的不記：重開接回會變成第二個同一段對話
             var e = new JsonObject { ["brain"] = s.Brain.Id(), ["name"] = s.Name, ["cwd"] = s.Cwd };
             if (s.Brain == Brain.Claude && recs.FirstOrDefault(r => r.Pid == p.Pid || ProcTree.IsAncestor(p.Pid, r.Pid)) is { } r) { e["sid"] = r.SessionId; e["cwd"] = r.Cwd; }
             out_.Add(e);

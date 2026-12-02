@@ -1,0 +1,86 @@
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+
+namespace Orbit42;
+
+/// 背景 session（claude --bg）：點看板上的卡片 ⇒ 在 Orbit42 開一顆衛星跑 claude attach <job>（Mac Host.open／BgOpen，0b91c47；T1202141419 第 4 批）。
+/// 點之前先看還活不活：活著就接上；結束了有對話紀錄就接回（--resume，跟重開衛星同一條路）；都沒有就說一句、不開視窗。
+/// attach 8 秒內就結束＝接不上 ⇒ 不留空衛星。每一下寫 %LOCALAPPDATA%\Orbit42\attach.log
+sealed partial class OrbitApp
+{
+    public enum BgPlan { Attach, Resume, Ended }
+
+    /// Mac BgOpen.plan
+    public static BgPlan PlanBg(bool live, string? sessionId, Func<string, bool> hasTranscript) =>
+        live ? BgPlan.Attach : !string.IsNullOrEmpty(sessionId) && hasTranscript(sessionId) ? BgPlan.Resume : BgPlan.Ended;
+
+    void OpenBg(OrbitEmbed.SessionRef r)
+    {
+        var job = r.JobId!;
+        if (sats.Values.FirstOrDefault(s => s.AttachedJob == job && s.Exited == null) is { } have) { BgLog($"點 {r.Name}（job {job}）→ 已經接著，叫出來"); ShowSat(have.Id); return; }
+        var plan = PlanBg(BgLive(r.Pid), r.SessionId, HasTranscript);
+        BgLog($"點 {r.Name}（job {job}、pid {r.Pid}）→ {plan}");
+        Follow(plan, job, r.SessionId, r.Name, r.Cwd ?? ClaudeTrust.WorkDir);
+    }
+
+    void Follow(BgPlan plan, string job, string sid, string name, string cwd)
+    {
+        switch (plan)
+        {
+            case BgPlan.Attach:
+                // 剛結束的那顆（同 job）先收掉，再開新的
+                foreach (var old in sats.Values.Where(s => s.AttachedJob == job).Select(s => s.Id).ToList()) End(old);
+                Add(new Satellite("bg-" + job, name, Brain.Claude, Directory.Exists(cwd) ? cwd : ClaudeTrust.WorkDir, $"claude attach {job}") { AttachedJob = job });
+                break;
+            case BgPlan.Resume:
+                Toast($"{name} 已經結束，接回那段對話");
+                Add(new Satellite(NewId(), name, Brain.Claude, Directory.Exists(cwd) ? cwd : ClaudeTrust.WorkDir, Brain.Claude.Command() + " --resume " + sid));
+                break;
+            default:
+                Toast($"{name} 這個 session 已經結束了");
+                break;
+        }
+    }
+
+    /// attach 很快就結束（接不上）：收掉這顆衛星（背景 session 不動），照情況接回或說一句
+    void AttachFailed(Satellite s, string job, int code)
+    {
+        var tail = Plain(s.Snapshot());
+        BgLog($"接不上 {s.Name}（job {job}）：結束碼 {code}，最後輸出：{(tail.Length > 200 ? tail[^200..] : tail)}");
+        End(s.Id);
+        var sid = SessionFile.All().FirstOrDefault(x => x.SessionId.StartsWith(job, StringComparison.OrdinalIgnoreCase))?.SessionId ?? SessionOfJob(job);
+        var live = SessionFile.All().Any(x => x.SessionId.StartsWith(job, StringComparison.OrdinalIgnoreCase) && BgLive(x.Pid));
+        var plan = PlanBg(live, sid, HasTranscript);
+        if (plan == BgPlan.Attach) { Toast($"接不上 {s.Name}（結束碼 {code}）{(tail.Length == 0 ? "" : "：" + (tail.Length > 60 ? tail[^60..] : tail))}"); return; }
+        Follow(plan, job, sid ?? "", s.Name, s.Cwd);
+    }
+
+    static bool BgLive(int pid)
+    {
+        if (pid <= 0) return true;                  // 還沒寫進 sessions 的（剛轉成背景）照舊直接接
+        try { using var p = Process.GetProcessById(pid); return !p.HasExited; } catch { return false; }
+    }
+
+    /// 背景 job 的 id＝session id 的前 8 碼：在對話紀錄裡找完整 id
+    static string? SessionOfJob(string job)
+    {
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
+        try
+        {
+            foreach (var sub in Directory.GetDirectories(dir))
+                foreach (var f in Directory.GetFiles(sub, job + "*.jsonl")) return Path.GetFileNameWithoutExtension(f);
+        }
+        catch { }
+        return null;
+    }
+
+    static string Plain(byte[] d)
+    {
+        var t = System.Text.Encoding.UTF8.GetString(d.Length > 4000 ? d[^4000..] : d);
+        t = Regex.Replace(t, @"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[()][A-Z0-9]|\x1b[=>]", "");
+        return Regex.Replace(t, @"\s+", " ").Trim();
+    }
+
+    void Toast(string text) { try { (form as BoardForm)?.Toast(text); } catch { } }
+    static void BgLog(string s) { try { File.AppendAllText(Path.Combine(OrbitPaths.Support, "attach.log"), $"{DateTime.Now:MM-dd HH:mm:ss.fff} {s}\r\n"); } catch { } }
+}

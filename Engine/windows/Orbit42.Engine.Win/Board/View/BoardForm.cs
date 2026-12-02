@@ -635,7 +635,7 @@ sealed class BoardForm : Form
             {
                 if (Card() is not { } c) { Say("找不到這個 session 了"); return; }
                 // 11-23 Orbit42：點衛星先交給 Orbit42（在它自己的終端機小視窗打開）；它處理不了才走原本的跳到視窗
-                if (OrbitEmbed.OpenSession?.Invoke(new OrbitEmbed.SessionRef(c.SessionId, c.Pid, c.Kind, c.Cwd, c.Name ?? c.Project)) == true) return;
+                if (OrbitEmbed.OpenSession?.Invoke(new OrbitEmbed.SessionRef(c.SessionId, c.Pid, c.Kind, c.Cwd, c.Name ?? c.Project, c.JobId)) == true) return;
                 if (BoardWindowTestMode) { Say($"測試：不跳到 {c.Name ?? c.Project}"); return; }
                 if (DemoCard(c)) { Say("示範資料：不跳到視窗"); return; }
                 Run(() => BoardActions.Focus(c), msg => Say(msg));

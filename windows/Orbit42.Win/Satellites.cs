@@ -58,6 +58,9 @@ sealed class Satellite
     public string Cwd { get; }
     public string Command { get; }
     public ConPty? Pty { get; set; }
+    /// claude attach 上去的背景 session（T1202141419 第 4 批）：job id；其他衛星是 null
+    public string? AttachedJob { get; init; }
+    public DateTime StartedAt { get; set; } = DateTime.UtcNow;
     public int? Exited { get; set; }
     public DateTime LastOutput { get; private set; } = DateTime.MinValue;
     readonly object gate = new();

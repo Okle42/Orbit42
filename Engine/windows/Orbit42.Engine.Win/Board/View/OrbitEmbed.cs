@@ -12,7 +12,7 @@ public static class OrbitEmbed
     /// Orbit42 在跑（球體帶 ?orbit=1、Orbit42只留球體）
     public static bool Active { get; set; }
 
-    public sealed record SessionRef(string SessionId, int Pid, string? Kind, string? Cwd, string Name);
+    public sealed record SessionRef(string SessionId, int Pid, string? Kind, string? Cwd, string Name, string? JobId = null);
 
     /// 點到球上的衛星：Orbit42 能自己開（它的終端機）就回 true；false＝照舊跳到那個終端機視窗
     public static Func<SessionRef, bool>? OpenSession { get; set; }

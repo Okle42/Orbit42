@@ -36,6 +36,7 @@ public sealed record SessionRecord
     public string? Name { get; init; }
     public string? Status { get; init; }
     public string? Kind { get; init; }
+    public string? JobId { get; init; }            // 背景 session（kind bg）：claude attach <jobId>
     public string? Entrypoint { get; init; }       // "sdk-cli"＝`claude -p` 這類無頭呼叫，不上看板
     public double? UpdatedAt { get; init; }        // ms
     public double? StatusUpdatedAt { get; init; }  // ms
@@ -449,6 +450,7 @@ public sealed record BoardCard
     public List<TeamMessage> Messages { get; set; } = new();
     public string? Cwd { get; set; }
     public string? Kind { get; set; }
+    public string? JobId { get; set; }
     public SelfReport? Report { get; set; }        // 這一輪的自報（舊的不放）
     public Review? Review { get; set; }            // 這一輪的審核
     public ContextUse? Ctx { get; set; }           // context 用量
@@ -667,7 +669,7 @@ public static class Board
                 Detail = t.LastAssistantText != null ? Prefix(Plain(t.LastAssistantText), 240) : null,
                 LastActivity = t.LastActivity, Pid = s.Pid, SessionId = s.SessionId,
                 Teammates = names, Messages = msgs.TakeLast(5).ToList(),
-                Cwd = t.LastWorkCwd ?? t.LastCwd ?? s.Cwd, Kind = s.Kind, Report = report, Review = review,
+                Cwd = t.LastWorkCwd ?? t.LastCwd ?? s.Cwd, Kind = s.Kind, JobId = s.JobId, Report = report, Review = review,
                 Ctx = contexts?.GetValueOrDefault(s.SessionId), Name = s.Name,
                 Visiting = col == BoardColumn.Active ? visiting : null,     // 只有正在做事才有影分身，閒著不留幽靈
                 Unused = t.LastActivity == null && t.LastPrompt == null,
