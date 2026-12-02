@@ -67,8 +67,13 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 
 ## 交接（接手的人從這裡開始）
 
-- 分支 `win/catch-up-a405b15`（從 main a405b15），在 worktree `~/github-repos/Orbit42/.claude/worktrees/fix-card-satellite-session`（沒 push；新 context 用 EnterWorktree path 進來接著做）。
-- 第 1 批、信任資料夾插單、**第 2 批（答案卡浮層）都已完成、已在 Surface 實測**（見下）。**第 3 批大部分完成**（見「第 3 批」節的還沒做清單）；**第 4 批也完成**（見「第 4 批」節）；**下一步：第 5 批**（晨報、匿名統計、回報問題、downloads、別家額度＋上面「收尾時一起追」那 4 顆），最後 rebase 最新 main、Surface 全套實測。
+- 分支 `win/catch-up-a405b15`，**12-02 晚已 rebase 到 main 0959f8c**（沒衝突），在 worktree `~/github-repos/Orbit42/.claude/worktrees/fix-card-satellite-session`（沒 push；新 context 用 EnterWorktree path 進來接著做）。
+- 第 1～4 批完成並在 Surface 實測（見下各節）。第 5 批進行中（規格 `docs/WINDOWS-BATCH5-SPEC.md`）：
+  - ✓ 635529f＋waiting（c08dd3a）、✓ orbit downloads（2afa56b）、✓ 網頁面板（待追⑥的一項）。
+  - **下一步照順序**：e9884e8 進入畫面只出現一次（main 的 login.html 已有 `window.loginNotice`，Windows 在 OrbitApp.Attach 接）→ D 別家額度（ChatGPT 讀 `.codex\sessions`；Surface 沒裝 codex／agy，只能單元測試）→ 98e2bf2 front.log＋orbit front
+    → 9fe5562 實機點一次確認 → A 匿名統計（**等 Keng 在卡片選 OS／arch 欄位怎麼送**）→ B 當機回報＋回報問題… → E 晨報精簡版（Gmail＋待答題＋SAPI；行事曆／語音要 Keng 選）
+    → ⑤ 3d34ca4 → ⑥ 第 3 批剩下（爆炸圖、「⋯」收合、點選零件、自動重載、重開開回面板、獨立 3D 視窗）→ Surface 全套實測 → 交總件。
+  - Mac 端共用網頁有動（ask.html 的 2 秒 blur 寬限、Web/pane.html 新檔、three.js loaders 新檔），交總件前要跑一次 `swift test`。
 - Keng 12-02 決定：5 批全部做完再一次併；收尾時 rebase 到當時最新 main、補追新 commit、Surface 全套實測一次再交總件。
 - Keng 12-02（秘書轉）：「照順序一路做到第 5 批，我不用盯」⇒ 批與批之間不再問下一步；只有要裝新軟體、要花錢、要動他的檔案才在卡片問。最後 rebase 到最新 main（12-02 晚是 0959f8c）、Surface 全套實測後交總件。
 - 第 5 批規格：`docs/WINDOWS-BATCH5-SPEC.md`（含要 Keng 決定的：統計的 OS／arch 欄位、晨報行事曆與語音）。
