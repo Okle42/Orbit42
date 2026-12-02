@@ -186,7 +186,7 @@ static partial class CaptainLink
     public const string InternalRule = "orbit 內部指令";
     /// 內建規則（不看 preview.tsv；同 Mac）
     static List<Rule> Builtin => new() { new Rule(OpaqueRule, true, "^" + Unwrap.Opaque), new Rule(InternalRule, true, "^‹orbit 內部指令›") };
-    static readonly HashSet<string> AiCommands = new() { "card", "task", "tasks", "roster", "captain", "asks", "b1", "names", "role", "release", "preview-check", "caps", "web", "guard", "help" };
+    static readonly HashSet<string> AiCommands = new() { "card", "task", "tasks", "roster", "captain", "asks", "b1", "names", "role", "release", "preview-check", "caps", "web", "guard", "help", "3d" };   // 3d：給使用者看 3D／圖片（--replace、--close），只動自己衛星的面板（Mac T1130215434）
     /// T1201223327 移植（Keng 12-01「只讓秘書能開新衛星，組員不行」）：orbit sat 不放進 AiCommands，照內部指令擋；
     /// 看板秘書（CaptainStore.Captain）跑 ⇒ Pass（guard-push 本來就不擋秘書）；其他組員 ⇒ Ticket（照舊擋、走放行單）；
     /// 讀不到是誰（hook 沒帶 session_id）⇒ Deny，不可因為沒有身分就整段不檢查而放行。指令裡沒有 orbit sat ⇒ null

@@ -19,6 +19,7 @@
   <ItemGroup>
     <Compile Include="..\Shared\Wire.cs" Link="Wire.cs" />
     <Compile Include="..\Shared\SatRequest.cs" Link="SatRequest.cs" />
+    <Compile Include="..\Shared\View3D.cs" Link="View3D.cs" />
   </ItemGroup>
 
 </Project>

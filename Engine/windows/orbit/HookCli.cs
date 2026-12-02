@@ -98,6 +98,8 @@ static class HookCli
                     return 0;
                 case "sat":
                     return Report(SatCli(args.Skip(1).ToList(), Directory.GetCurrentDirectory(), r => r.Write(), id => SatRequest.WaitReply(id)));
+                case "3d":
+                    return Report(View3DRequest.Cli(args.Skip(1).ToList(), Directory.GetCurrentDirectory(), HookPaths.Env("CLAUDE_JOB_DIR"), HookPaths.Env("ORBIT_SAT"), r => r.Write()));
             }
         }
         catch (Exception e)
