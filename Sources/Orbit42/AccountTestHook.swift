@@ -1,11 +1,15 @@
 import AppKit
 
 // 真的登一次 Google 的測試（11-26）：
-//   ORBIT_OFFSCREEN=1 ORBIT_TEST_GOOGLE_LOGIN=1 [ORBIT_ACCOUNT_KEYCHAIN=<測試用項目>] .build/debug/Orbit42
+//   ORBIT_OFFSCREEN=1 ORBIT_TEST_ONSCREEN=1 ORBIT_TEST_GOOGLE_LOGIN=1 [ORBIT_ACCOUNT_KEYCHAIN=<測試用項目>] .build/debug/Orbit42
 // ⇒ 主視窗照樣在螢幕外，只會跳出 Google 的登入視窗讓人選帳號；登完印出 Firebase 帳號、換一次新憑證、登出（清掉鑰匙圈）後結束。
 extension OrbitWindow {
     func runAccountTest(_ env: [String: String], test: Bool) {
         guard test, env["ORBIT_TEST_GOOGLE_LOGIN"] != nil else { return }
+        // T1202163806：這個測試要真人在看得到的小視窗選 Google 帳號 ⇒ 要明確帶 ORBIT_TEST_ONSCREEN=1 才開（預設測試一律不開到螢幕上）
+        guard HiddenTestWindow.wantsOnscreen(env) else {
+            print("google: 這個測試要在螢幕上選帳號，請加 ORBIT_TEST_ONSCREEN=1（預設不開到螢幕上）"); fflush(stdout); exit(2)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated {
             let acct = OrbitAccount.shared
             guard acct.config != nil else { print("google: 沒有設定（Info.plist 或 ORBIT_FIREBASE_API_KEY／ORBIT_GOOGLE_CLIENT_ID）"); fflush(stdout); exit(1) }
