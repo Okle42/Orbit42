@@ -264,7 +264,24 @@ sealed class AskFloatHost : IDisposable
         if (b is not { IsDisposed: false, Visible: true, CanFocus: true }) { form.ActiveControl = null; return; }
         b.Focus();
         // 衛星終端機也是 WebView2：Focus() 只到外殼，要叫它的控制器把焦點轉進網頁（xterm 才收得到字）
-        if (b is WebView2 wv && ControllerOf(wv) is { } c) try { c.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); } catch (Exception x) { Log.Note($"ASK focusBack MoveFocus failed: {x.Message}"); }
+        if (b is WebView2 wv && ControllerOf(wv) is { } c)
+            try
+            {
+                c.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+                if (Environment.GetEnvironmentVariable("ORBIT_DEBUG") == "1")
+                {
+                    var t = new System.Windows.Forms.Timer { Interval = 400 };
+                    t.Tick += async (_, _) =>
+                    {
+                        t.Stop(); t.Dispose();
+                        string dom = "?";
+                        try { dom = await wv.CoreWebView2.ExecuteScriptAsync("window.orbitTest ? window.orbitTest.dom() : 'no orbitTest'"); } catch (Exception x) { dom = x.Message; }
+                        Log.Note($"ASK focusBack +400ms owner={FocusOwner()} dom={dom}");
+                    };
+                    t.Start();
+                }
+            }
+            catch (Exception x) { Log.Note($"ASK focusBack MoveFocus failed: {x.Message}"); }
     }
 
     /// 答案卡以外最後拿到鍵盤的控制項（衛星終端機等）：keepTop 每 300ms 記一次
@@ -273,7 +290,7 @@ sealed class AskFloatHost : IDisposable
     {
         var h = FocusHwnd();
         if (h == IntPtr.Zero || view.IsDisposed || IsChild(view.Handle, h) || h == view.Handle) return;
-        if (Control.FromChildHandle(h) is { } c && c != view && c.FindForm() == form) lastOther = c;
+        if (Control.FromChildHandle(h) is { } c && c != view && c.FindForm() == form && c != lastOther) { lastOther = c; Log.Note($"ASK lastOther = {Describe(c)} hwnd={Native.ClassOf(h)}"); }
     }
     bool AskHasFocus() { var h = FocusHwnd(); return h != IntPtr.Zero && view.IsHandleCreated && (h == view.Handle || IsChild(view.Handle, h)); }
     static IntPtr FocusHwnd()
@@ -281,7 +298,13 @@ sealed class AskFloatHost : IDisposable
         var g = new GUITHREADINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<GUITHREADINFO>() };
         return GetGUIThreadInfo(0, ref g) ? g.hwndFocus : IntPtr.Zero;
     }
-    static string Describe(Control? c) => c == null ? "（沒有）" : $"{c.GetType().Name}「{c.Parent?.Text ?? c.Name}」";
+    static string Describe(Control? c)
+    {
+        if (c == null) return "（沒有）";
+        string? title = null;
+        try { title = (c as WebView2)?.CoreWebView2?.DocumentTitle; } catch { }
+        return $"{c.GetType().Name}「{title ?? c.Name}」 in {c.Parent?.GetType().Name}";
+    }
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr child);
 
     // MARK: 小工具
