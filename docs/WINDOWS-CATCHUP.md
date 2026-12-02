@@ -91,7 +91,20 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 
 - 40a9fc5、62efac9：AskFloatHost（載同一份 ask.html、浮在衛星上面）、自報的題帶穩定 askId（Windows 沒有待答佇列）、登入畫面開著時先藏、`ORBIT_BOARD_DEMO=1` 示範資料開關。
 - Surface 用示範資料實測過的：卡片置中顯示「需要你」題、浮在兩顆衛星上面 ✓；點 ‹ › 換題 ✓；縮成羅盤在右下角、用 Region 裁成圓形（沒有方形底）✓；從羅盤點開展開 ✓；登入畫面開著時不顯示 ✓。
-- **還沒過**：鍵盤 ← → 換題。點過卡片後按方向鍵，卡片沒反應（同一套送鍵方式送進衛星終端機是有效的）。下一步：開 `ORBIT_DEBUG=1`／DevTools 看 ask.html 有沒有收到 keydown、WebView2 是不是真的拿到焦點（可能要用 CoreWebView2Controller.MoveFocus）。答完還焦點（d7c8e77）也還沒實測。
+- 鍵盤（12-02 14:00 前後，DevTools 實測）：
+  - ✓ **點卡片裡（‹ › 或卡片本身）之後按 ← →：會換題**（cur d8→d2，ask.html 收到 ArrowLeft）。
+  - ✗ **從羅盤點開後直接按 ← →：沒反應**。網頁事件順序 `[focus][focus][blur]`（加了 MoveFocus 後 `…[focus][blur]`），最後失焦，方向鍵沒進網頁。
+    已排除：不是 TakeKeys（2c77c3b 起完全不動焦點，照樣 blur）、不是設 form.ActiveControl（f38aeef 拿掉）、不是測試工具搶前景（改常駐小幫手後照樣）。
+    懷疑：羅盤→卡片時改 Bounds、拿掉 Region 讓網頁 blur，而且之後還有別的東西再拿走一次（2723d1b 的 MoveFocus 拿回來又丟）。
+    下一步：①在 Layout／keepTop 每次改 Bounds、Region、BringToFront 時寫 log（ORBIT_DEBUG=1 → %LOCALAPPDATA%\Orbit42\agent.log）跟 DevTools 的 blur 時間對；
+    ②試展開時先不拿掉 Region（card 模式也設成整張矩形的 Region）、先改大小再顯示；③查 keepTop 的 BringToFront 是不是在展開後觸發。
+  - 答完還焦點（d7c8e77）：還沒實測（示範卡作答不送出，BoardForm 在示範模式下也不回 askResult；要用真的題目測）。
+- 測試工具（都已從 Surface 清掉，要用時照這個重建）：
+  - 常駐小幫手（排程只開一次、隱藏）：讀 `%TEMP%\orbit-agent-cmd.txt` 一行一個 `click x,y`／`keys 25,27`（十六進位 VK）／`shot 名字`／`quit`，做完寫 ack。**不要每一步都開新排程**：每開一次 pwsh 就搶一次前景，按鍵會送丟或讓網頁 blur。
+  - 送鍵時**不可單按放 Alt**（視窗會進選單模式，方向鍵被吃掉）。
+  - DevTools：用 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9229` 開 Orbit42（只綁 127.0.0.1），在 Surface 用 ClientWebSocket 連 `http://127.0.0.1:9229/json` 裡 ask.html 那個 target，送 Runtime.evaluate。
+  - 點錯地方的坑：卡片上題目上方的名字是「跳到它的終端機」（會開衛星、收起卡片），不要點那裡測焦點。
+  - 示範資料：`ORBIT_BOARD_DEMO=1` 開 Orbit42（d2、d8 兩題）；測完用一般模式重開。
 
 ### 第 1 批（12-02，Surface-YF，分支 win/catch-up-a405b15）
 
