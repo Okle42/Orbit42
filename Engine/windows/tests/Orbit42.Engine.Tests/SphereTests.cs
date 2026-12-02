@@ -15,6 +15,21 @@ public sealed class SphereTests
         LastActivity = Now.AddMinutes(-agoMin), Ctx = ctx is { } c ? new ContextUse { Percent = c } : null, Permit = permit, Detail = "  最後一句  ",
     };
 
+    /// T1202124757：答案卡浮層只收有 askId 的題 ⇒ 自報的題要帶穩定的 askId（同一題不變、換題才變）
+    [Fact]
+    public void SelfReportAskHasStableId()
+    {
+        var at = Now.AddMinutes(-2);
+        BoardCard Ask(string q, DateTime t) => Card("sid-c", BoardColumn.Review, null, new SelfReport { Status = ReportStatus.Review, Ask = q, Options = new() { "A", "B" }, At = t }, agoMin: 1);
+        string? Id(BoardCard c) => SpherePayload.Build(new List<BoardCard> { c }, null, nowUtc: Now)["team"]!.AsArray()[0]!["askId"]?.GetValue<string>();
+        var a = Id(Ask("要用哪個？", at));
+        Assert.NotNull(a); Assert.StartsWith("w", a);
+        Assert.Equal(a, Id(Ask("要用哪個？", at)));               // 同一題重推：同一個 id（不會再彈）
+        Assert.NotEqual(a, Id(Ask("要用哪個？", at.AddMinutes(1))));   // 同樣的字、新一輪自報：新題
+        Assert.NotEqual(a, Id(Ask("改問別的？", at)));
+        Assert.Null(Id(Card("sid-d", BoardColumn.Active, "Dora", new SelfReport { Status = ReportStatus.Working, Progress = 10 }, agoMin: 1)));      // 沒有題就沒有 askId
+    }
+
     [Fact]
     public void PayloadFieldsMatchMac()
     {

@@ -31,6 +31,9 @@ sealed class AskFloatHost : IDisposable
 
     public Control View => view;
     public bool Ready => ready && !disposed;
+    bool suppressed;
+    /// 登入畫面開著：先藏起來（Mac f.suppressed）
+    public bool Suppressed { get => suppressed; set { if (suppressed == value) return; suppressed = value; Layout(); } }
     /// 作答／跳轉：交給 BoardForm 的同一條路（answer ⇒ BoardActions.Answer）
     public event Action<JsonElement>? ActionReceived;
     /// 浮層活著了／不行了：球體要照畫答案卡（不可漏答）
@@ -60,6 +63,8 @@ sealed class AskFloatHost : IDisposable
             core.ProcessFailed += (_, _) => Down("WebView2 程序當掉");
             core.NavigationCompleted += (_, e) => { if (!e.IsSuccess && !ready) Down($"ask.html 載不起來：{e.WebErrorStatus}"); };
             form.Resize += (_, _) => Layout();
+            // 點進卡片（WebView2 是另一個 HWND）WinForms 不會記成目前控制項 ⇒ 視窗切走再回來，焦點會還給之前那顆終端機、按鍵送錯地方
+            view.GotFocus += (_, _) => { if (form.ActiveControl != view) form.ActiveControl = view; };
             keepTop.Tick += (_, _) => { if (view.Visible && view.Parent is { } p && p.Controls.GetChildIndex(view) != 0) view.BringToFront(); };
             keepTop.Start();
             core.Navigate($"https://{Host}/ask.html");
@@ -138,7 +143,7 @@ sealed class AskFloatHost : IDisposable
     void Layout()
     {
         if (disposed) return;
-        var show = Ready && mode != "hidden" && size.Width > 0 && size.Height > 0;
+        var show = Ready && !suppressed && mode != "hidden" && size.Width > 0 && size.Height > 0;
         if (!show)
         {
             if (view.Visible && view.ContainsFocus) FocusBack();
@@ -198,6 +203,7 @@ sealed class AskFloatHost : IDisposable
         var cur = form.ActiveControl;
         while (cur is ContainerControl cc && cc.ActiveControl != null) cur = cc.ActiveControl;
         if (cur != null && cur != view) back = cur;
+        form.ActiveControl = view;
         view.Focus();
     }
     /// 答完最後一題、收起、整張收掉：焦點還給原本的視窗

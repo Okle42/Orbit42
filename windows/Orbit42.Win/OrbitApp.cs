@@ -47,7 +47,8 @@ sealed class OrbitApp
         OrbitEmbed.Command = Command;
         OrbitEmbed.OpenSession = OpenSession;
         var size = new Size(int.TryParse(Env.GetValueOrDefault("ORBIT_TEST_W"), out var w) ? w : 1440, int.TryParse(Env.GetValueOrDefault("ORBIT_TEST_H"), out var h) ? h : 900);
-        var f = new BoardForm(new BoardForm.Options(Orbit: true, Size: size));
+        // ORBIT_BOARD_DEMO=1：看板用示範資料（實測答案卡浮層用；示範卡作答一律不送出）
+        var f = new BoardForm(new BoardForm.Options(Orbit: true, Size: size, Demo: Env.GetValueOrDefault("ORBIT_BOARD_DEMO") == "1"));
         f.Text = "Orbit42";
         f.Size = size;
         f.FormClosed += (_, _) => { Shutdown(); Application.Exit(); };
@@ -72,7 +73,8 @@ sealed class OrbitApp
             poll.Tick += (_, _) => { if (login.Visible) CheckAccounts(); };
             poll.Start();
             flushTimer.Tick += (_, _) => Flush(); flushTimer.Start();
-            tick.Tick += (_, _) => { PushSats(); MarkSecretary(); QuitRequested(); ServeSatRequests(); }; tick.Start();
+            tick.Tick += (_, _) => { PushSats(); MarkSecretary(); QuitRequested(); ServeSatRequests(); SyncAskFloat(); }; tick.Start();
+            login.VisibleChanged += (_, _) => SyncAskFloat();      // 登入畫面開著：答案卡浮層先藏（Mac f.suppressed）
             askTimer.Tick += async (_, _) => await WatchAskCard(); askTimer.Start();
             form.Resize += (_, _) => { foreach (var x in wins.Values.Where(x => x.Visible)) x.Bounds = SatWindow.Fit(x.Bounds, form.ClientRectangle); };
             Log($"attach ok web={OrbitPaths.WebDir} test={Test}");
@@ -230,6 +232,8 @@ sealed class OrbitApp
         Add(new Satellite(NewId(), label, b, cwd ?? OrbitPaths.Home, cmd));
         return label;
     }
+
+    void SyncAskFloat() { if (OrbitEmbed.Ask is { } a) a.Suppressed = login?.Visible == true; }
 
     /// orbit sat new 的請求（sat-requests\<id>.json，每秒看一次）：照「＋ 新衛星」開，開好寫 <id>.done 回報。
     /// 螢幕外測試只在指定了 ORBIT_SATREQ_DIR 時才收（不搶真的 Orbit42 的請求）

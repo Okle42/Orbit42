@@ -59,6 +59,14 @@ public static class SpherePayload
         return o;
     }
 
+    /// Windows 沒有 Mac 的待答佇列（AskQueue）：自報的題用「session＋自報時間＋題目」算一個穩定的 id，給答案卡認「是不是同一題」
+    /// （同一題重推不會再彈、換了新題才彈）。作答照舊打進終端機，不靠這個 id
+    public static string AskId(string sid, DateTime at, string ask)
+    {
+        var h = System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{sid}|{at.ToUniversalTime().Ticks}|{ask}"));
+        return "w" + Convert.ToHexString(h, 0, 6).ToLowerInvariant();
+    }
+
     static JsonObject Member(BoardCard c)
     {
         var t = new JsonObject { ["name"] = c.Name ?? c.Project, ["status"] = Status(c), ["sessionId"] = c.SessionId };
@@ -68,6 +76,7 @@ public static class SpherePayload
         if (!string.IsNullOrEmpty(c.Report?.Ask))
         {
             t["ask"] = c.Report!.Ask;
+            t["askId"] = AskId(c.SessionId, c.Report.At, c.Report.Ask!);      // T1202124757：答案卡浮層（ask.html）只收有 askId 的題
             if (c.Report.Options is { Count: > 0 } opts) t["options"] = new JsonArray(opts.Select(x => (JsonNode?)x).ToArray());
         }
         else if (c.Permit is { } pm)
