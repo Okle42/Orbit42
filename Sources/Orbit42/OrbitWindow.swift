@@ -153,10 +153,15 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
         runTestHooks(env, test: test)      // OrbitTestHooks.swift；沒有 ORBIT_TEST_* 環境變數就什麼都不做
         if test {
             window.ignoresMouseEvents = true; window.isExcludedFromWindowsMenu = true; window.collectionBehavior = [.transient, .ignoresCycle]
-            // ORBIT_TEST_FAR=1：一律放螢幕外（不借用空的那個螢幕）
-            if env["ORBIT_TEST_FAR"] == nil, let s = HiddenTestWindow.freeScreen() { window.setFrameOrigin(NSPoint(x: s.visibleFrame.minX, y: s.visibleFrame.minY)) }
-            else { window.alphaValue = 0; window.setFrameOrigin(NSPoint(x: -30000, y: -30000)) }
+            // 12-02 Keng（T1202163806）「測試視窗預設一律開在螢幕外」：不再借用空的那個螢幕（左邊電視）。
+            // 要在螢幕上看才帶 ORBIT_TEST_ONSCREEN=1（照舊只借正式 Orbit42 沒在用的螢幕，沒有就還是放螢幕外）。ORBIT_TEST_FAR 留著不用也沒關係（現在本來就是預設）
+            let place = HiddenTestWindow.placement(env, size: window.frame.size, screens: NSScreen.screens.map(\.frame),
+                                                   free: HiddenTestWindow.wantsOnscreen(env) ? HiddenTestWindow.freeScreen()?.visibleFrame : nil)
+            window.alphaValue = place.visible ? 1 : 0
+            window.setFrameOrigin(place.origin)
             window.orderBack(nil)
+            let onAny = NSScreen.screens.contains { $0.frame.intersects(window.frame) }
+            print("test-window frame=\(window.frame) onscreen=\(onAny) alpha=\(window.alphaValue)"); fflush(stdout)
         } else {
             if let f = WindowPlace.load(.standard, screens: NSScreen.screens.map(\.frame), visible: NSScreen.screens.map(\.visibleFrame)) { window.setFrame(f, display: false) } else { window.center() }
             placeReady = true

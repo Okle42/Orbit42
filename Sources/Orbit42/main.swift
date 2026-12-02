@@ -7,6 +7,7 @@ import Orbit42Core
 // Web UI (Web/index.html: three.js sphere + xterm.js) talks to this host through `webkit.messageHandlers.orbit`.
 //
 // Test hooks (window off-screen, never on the user's display):
+//   （12-02 起測試視窗預設一律在螢幕外、透明；要在螢幕上看才加 ORBIT_TEST_ONSCREEN=1）
 //   ORBIT_OFFSCREEN=1  ORBIT_TEST_JS=<js run 1.5 s after load>  ORBIT_TEST_SHOT=<png> ORBIT_TEST_SHOT_DELAY=<s>  ORBIT_TEST_QUIT=1
 //   ORBIT_TEST_MAX_SEC=<s>  test instances exit by themselves after this (default 600; 0 = no limit)
 
@@ -126,8 +127,15 @@ enum AgentSwap {
 }
 
 /// 測試視窗（11-24 Keng「不要跟我搶螢幕」）：有標題列的視窗排上來時，系統會把它拉回最近的螢幕（第二螢幕在左邊就拉到那裡）⇒ 不准拉、點不到、不當主視窗。
-/// 開在「正式 Orbit42 沒在用」的那個螢幕、排最後面；只有一個螢幕就透明放到螢幕外
+/// 12-02（T1202163806）起預設一律透明放到螢幕外；ORBIT_TEST_ONSCREEN=1 才開在「正式 Orbit42 沒在用」的那個螢幕、排最後面
 final class HiddenTestWindow: NSWindow {
+    static func wantsOnscreen(_ env: [String: String]) -> Bool { ["1", "true", "yes"].contains(env["ORBIT_TEST_ONSCREEN"]?.lowercased() ?? "") }
+    /// 擺哪裡：有 free（只在 ORBIT_TEST_ONSCREEN 時給）就放那個螢幕左下角、看得到；否則放到所有螢幕外面（左下方再遠 30000 點）、透明
+    static func placement(_ env: [String: String], size: NSSize, screens: [NSRect], free: NSRect?) -> (origin: NSPoint, visible: Bool) {
+        if wantsOnscreen(env), let f = free { return (NSPoint(x: f.minX, y: f.minY), true) }
+        let minX = screens.map(\.minX).min() ?? 0, minY = screens.map(\.minY).min() ?? 0
+        return (NSPoint(x: minX - size.width - 30000, y: minY - size.height - 30000), false)
+    }
     static func freeScreen() -> NSScreen? {
         let top = NSScreen.screens.first?.frame.maxY ?? 0, me = ProcessInfo.processInfo.processIdentifier
         let busy = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { w -> CGRect? in
