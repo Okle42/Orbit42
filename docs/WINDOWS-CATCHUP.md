@@ -100,6 +100,14 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
     懷疑：羅盤→卡片時改 Bounds、拿掉 Region 讓網頁 blur，而且之後還有別的東西再拿走一次（2723d1b 的 MoveFocus 拿回來又丟）。
     下一步：①在 Layout／keepTop 每次改 Bounds、Region、BringToFront 時寫 log（ORBIT_DEBUG=1 → %LOCALAPPDATA%\Orbit42\agent.log）跟 DevTools 的 blur 時間對；
     ②試展開時先不拿掉 Region（card 模式也設成整張矩形的 Region）、先改大小再顯示；③查 keepTop 的 BringToFront 是不是在展開後觸發。
+  - 12-02 14:20 起（Hana 接手，T1202141419）：1d10f2d 網頁端剛點開 2 秒內的 blur 不算解除、焦點回來照收（ask.html 共用，Mac 不會這樣 blur 不受影響）；原生端展開後 150／500ms 再 MoveFocus；
+    ORBIT_DEBUG=1 時 agent.log 記 `ASK bounds／region／askKey／controller Got/LostFocus／page focus/blur／page key`（8946396 加失焦當下 Win32 焦點視窗、網頁收到的按鍵）。
+    實測（1d10f2d）：點羅盤 → 展開時照舊 LostFocus/blur 再 GotFocus（armed=true），150／500ms 那兩次 MoveFocus 各自也是「blur→focus」；**最後一次 focus 後約 0.5 秒（14:23:07.077）又 LostFocus**，之後 → 沒換題。
+    小幫手在那段時間沒送任何東西 ⇒ 是 Orbit42 自己（或別的視窗）拿走。下一輪看 8946396 記的「LostFocus → 焦點視窗類別」。
+    注意：14:23:08～20 有不是小幫手送的操作（SPHERE focus 連發、14:23:14 收起、14:23:16 真的點了羅盤）⇒ 可能是 Keng 在用 Surface，已在卡片上問；確認前不重裝。
+  - 第 4 批先查（12-02）：Surface 的 Claude Code 2.1.334 **有** `--bg`／`attach`／`agents`／`logs`／`stop`，`claude agents --json` 列得出背景 session（pid、id、cwd、kind、status、state）⇒ 第 4 批做得成。
+  - 第 3 批先查（12-02）：Mac `Sources/Orbit42/ModelWindow.swift`：stl/obj/ply/usd 直接讀；STEP/IGES/BREP/FCStd/3MF 走 `freecadcmd` + `cad_to_mesh.py` 轉 o42m；GLB/FBX/blend 走 Blender。
+    Surface 上 FreeCAD、Blender 都沒裝（有 Python 3.11、winget）。選項：①照 Mac 用 FreeCAD（要裝、偵測不到就提示）②網頁裡 occt-import-js（WASM，免裝）③Windows 先不支援 STEP ⇒ 開工時在卡片問 Keng。GLB 用 three.js GLTFLoader 不用轉。
   - 答完還焦點（d7c8e77）：還沒實測（示範卡作答不送出，BoardForm 在示範模式下也不回 askResult；要用真的題目測）。
 - 測試工具（都已從 Surface 清掉，要用時照這個重建）：
   - 常駐小幫手（排程只開一次、隱藏）：讀 `%TEMP%\orbit-agent-cmd.txt` 一行一個 `click x,y`／`keys 25,27`（十六進位 VK）／`shot 名字`／`quit`，做完寫 ack。**不要每一步都開新排程**：每開一次 pwsh 就搶一次前景，按鍵會送丟或讓網頁 blur。
