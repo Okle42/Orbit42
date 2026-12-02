@@ -9,6 +9,9 @@ namespace Orbit42;
 sealed class ConPty : IDisposable
 {
     public int Pid { get; }
+    /// 現在的大小（重新接回背景 session 時照原大小開；T1202175425 ⑤）
+    public int Cols { get; private set; }
+    public int Rows { get; private set; }
     public Action<byte[]>? OnData;
     public Action<int>? OnExit;
 
@@ -57,7 +60,7 @@ sealed class ConPty : IDisposable
                 throw new Win32Exception();
             }
             Marshal.FreeHGlobal(block);
-            var p = new ConPty(hpc, inWrite, outRead, pi);
+            var p = new ConPty(hpc, inWrite, outRead, pi) { Cols = cols, Rows = rows };
             p.Pump();
             return p;
         }
@@ -109,6 +112,7 @@ sealed class ConPty : IDisposable
     public void Resize(int cols, int rows)
     {
         if (hpc == IntPtr.Zero) return;
+        Cols = cols; Rows = rows;
         ResizePseudoConsole(hpc, new COORD((short)Math.Max(2, cols), (short)Math.Max(2, rows)));
     }
 

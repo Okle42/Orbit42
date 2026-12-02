@@ -22,6 +22,7 @@
     <Compile Include="..\..\Shared\View3D.cs" Link="View3D.cs" />
     <Compile Include="..\..\Shared\BrainQuota.cs" Link="BrainQuota.cs" />
     <Compile Include="..\..\Shared\Telemetry.cs" Link="Telemetry.cs" />
+    <Compile Include="..\..\Shared\BgDrift.cs" Link="BgDrift.cs" />
     <Compile Include="..\..\Shared\LoginOnce.cs" Link="LoginOnce.cs" />
     <Compile Include="..\..\Shared\ClaudeTrust.cs" Link="ClaudeTrust.cs" />
     <!-- W5 hook 端（orbit card／title／guard-push）：純邏輯都在 orbit\Core，HookCli 只讀寫 stdin／stdout -->

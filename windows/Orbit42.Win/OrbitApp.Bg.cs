@@ -17,7 +17,14 @@ sealed partial class OrbitApp
     void OpenBg(OrbitEmbed.SessionRef r)
     {
         var job = r.JobId!;
-        if (sats.Values.FirstOrDefault(s => s.AttachedJob == job && s.Exited == null) is { } have) { BgLog($"點 {r.Name}（job {job}）→ 已經接著，叫出來"); ShowSat(have.Id); return; }
+        if (sats.Values.FirstOrDefault(s => s.AttachedJob == job && s.Exited == null) is { } have)
+        {
+            // 3d34ca4：這顆可能已經在看別人（按 ← 進 agent view、點進別的 session）⇒ 同一個視窗重新接回自己
+            if (Drift(have, job) is { } why) Rebind(have, job, why);
+            else BgLog($"點 {r.Name}（job {job}）→ 已經接著，叫出來");
+            ShowSat(have.Id);
+            return;
+        }
         var plan = PlanBg(BgLive(r.Pid), r.SessionId, HasTranscript);
         BgLog($"點 {r.Name}（job {job}、pid {r.Pid}）→ {plan}");
         Follow(plan, job, r.SessionId, r.Name, r.Cwd ?? ClaudeTrust.WorkDir);
@@ -55,6 +62,34 @@ sealed partial class OrbitApp
         var plan = PlanBg(live, sid, HasTranscript);
         if (plan == BgPlan.Attach) { Toast($"接不上 {s.Name}（結束碼 {code}）{(tail.Length == 0 ? "" : "：" + (tail.Length > 60 ? tail[^60..] : tail))}"); return; }
         Follow(plan, job, sid ?? "", s.Name, s.Cwd);
+    }
+
+    /// 這顆 attach 衛星是不是已經不在看這個 job（BgDrift.Why）；終端機底下的 claude 程序由淺到深讀命令列
+    static string? Drift(Satellite s, string job)
+    {
+        if (s.Exited != null || s.Pty is not { } p) return "已結束";
+        var tree = ProcSnap.Take();
+        var claudes = new List<string?>();
+        var level = new List<int> { p.Pid };
+        for (int depth = 0; depth < 8 && level.Count > 0; depth++)
+        {
+            var next = tree.Where(kv => level.Contains(kv.Value.ppid)).Select(kv => kv.Key).ToList();
+            foreach (var c in next) if (tree[c].exe.Equals("claude.exe", StringComparison.OrdinalIgnoreCase)) claudes.Add(ProcCmd.Read(c));
+            level = next;
+        }
+        return BgDrift.Why(claudes, job);
+    }
+
+    /// 關掉這個檢視（背景 session 照跑）、在同一個視窗照原大小重新 attach（Mac rebindIfDrifted）
+    void Rebind(Satellite s, string job, string why)
+    {
+        BgLog($"{s.Name}（job {job}）的衛星{why} ⇒ 重新接回");
+        Usage.Event("bg.rebind");
+        int cols = s.Pty?.Cols ?? 100, rows = s.Pty?.Rows ?? 30;
+        if (s.Pty is { } old) { old.OnExit = null; old.OnData = null; old.Hangup(); }        // 舊的檢視結束時不要再回報（不然會把新接上的這顆當成結束）
+        s.Pty = null;
+        if (views.TryGetValue(s.Id, out var v)) Call(v, "window.orbitData", s.Id, Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"\r\n\u001b[90m[Orbit42] 重新接回 {s.Name}\u001b[0m\r\n")));
+        Start(s, Math.Max(20, cols), Math.Max(5, rows));
     }
 
     static bool BgLive(int pid)

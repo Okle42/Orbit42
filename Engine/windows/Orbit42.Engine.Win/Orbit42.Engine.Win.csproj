@@ -30,6 +30,7 @@
     <Compile Include="..\Shared\View3D.cs" Link="View3D.cs" />
     <Compile Include="..\Shared\BrainQuota.cs" Link="BrainQuota.cs" />
     <Compile Include="..\Shared\Telemetry.cs" Link="Telemetry.cs" />
+    <Compile Include="..\Shared\BgDrift.cs" Link="BgDrift.cs" />
     <Compile Include="..\Shared\LoginOnce.cs" Link="LoginOnce.cs" />
     <Compile Include="..\Shared\ClaudeTrust.cs" Link="ClaudeTrust.cs" />
     <!-- 11-02 P8：Orbit42的動作要用 hook 端已轉寫的 Peer（收件匣直送）、CaptainInbox（放行／事先放行）、Nickname、PushGuard：

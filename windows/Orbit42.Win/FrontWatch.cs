@@ -127,3 +127,41 @@ static class ProcSnap
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr h, ref PROCESSENTRY32 e);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
 }
+
+/// 別的程序的命令列（NtQueryInformationProcess ProcessCommandLineInformation＝60，Windows 8.1 起；不用 WMI，快）。讀不到回 null
+static class ProcCmd
+{
+    public static string? Read(int pid)
+    {
+        var h = OpenProcess(0x1000 /*PROCESS_QUERY_LIMITED_INFORMATION*/, false, pid);
+        if (h == IntPtr.Zero) return null;
+        try
+        {
+            int len = 4096;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                var buf = Marshal.AllocHGlobal(len);
+                try
+                {
+                    int st = NtQueryInformationProcess(h, 60, buf, len, out var need);
+                    if (st == 0)
+                    {
+                        var us = Marshal.PtrToStructure<UNICODE_STRING>(buf);
+                        return us.Buffer == IntPtr.Zero ? null : Marshal.PtrToStringUni(us.Buffer, us.Length / 2);
+                    }
+                    if (need <= len) return null;
+                    len = need;
+                }
+                finally { Marshal.FreeHGlobal(buf); }
+            }
+            return null;
+        }
+        catch { return null; }
+        finally { CloseHandle(h); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct UNICODE_STRING { public ushort Length, MaximumLength; public IntPtr Buffer; }
+    [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int cls, IntPtr buf, int len, out int ret);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+}
