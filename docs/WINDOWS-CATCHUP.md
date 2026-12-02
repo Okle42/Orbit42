@@ -121,10 +121,13 @@ Surface 實測（16:00 前後，測試衛星 Pane3D）：
 | 8 | `--close all` | 面板和「面板」鈕一起收掉 ✓ |
 | 9 | 衛星裡的 Claude 自己跑 `orbit 3d`（答案卡打進去） | 請求帶 `sat=4b2887a8`（ORBIT_SAT 有進去），開在它自己這顆 ✓ |
 | 10 | 停在登入畫面時關掉（afba6fd） | log「上次的清單留著」、restore.json 仍有 Pane3D ✓ |
+| 11 | Keng 選「現在就裝 FreeCAD」：面板按「安裝 FreeCAD」 | 開小終端機跑 winget，FreeCAD 1.1.4（495 MB）裝到 `%LOCALAPPDATA%\Programs\FreeCAD 1.1`（使用者安裝、沒跳 UAC）✓ |
+| 12 | 裝好後面板還寫「沒裝」 | ✗ bug：第一次重找時還沒裝好，「沒找到」被記住 ⇒ 3aa1d6a 每次重找前先忘掉（重裝後 App 一開就找得到；重找這條路本身沒再實測） |
+| 13 | 重裝 3aa1d6a 後 `orbit 3d plate_v1.step` | 16:36:27 `cad convert plate_v1.step → ok`（快取 64e96cc19ee718db.o42m 20957 位元組），面板「80 × 50 × 50 mm   2 個零件   512 面」，底板＋圓柱 ✓ |
 
 Mac 無頭 Chrome 另外看過：o42m（FreeCAD 轉出的 78 零件機架）、淺色主題看圖都正確。
 
-還沒做／沒測：FreeCAD 真的轉檔（要 Keng 同意在 Surface 裝 FreeCAD 約 500MB）；拖檔（模擬不了從檔案總管拖）；分隔線拖曳；網頁面板（kind=web 目前略過、log 一行）；
+還沒做／沒測：拖檔（模擬不了從檔案總管拖）；分隔線拖曳；網頁面板（kind=web 目前略過、log 一行）；
 爆炸圖、窄時「⋯」收合（600 點寬時「開啟⋯」會被擠掉）、點選零件、檔案改了自動重載、重開 App 開回面板、沒有衛星時開獨立 3D 視窗。
 留在 Surface：測試衛星 Pane3D（~\Orbit42）；測試素材 `%TEMP%\orbit-agent\3d`；Orbit42 一般模式、停在登入畫面。
 
