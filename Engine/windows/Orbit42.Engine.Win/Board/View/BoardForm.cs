@@ -55,6 +55,7 @@ sealed class BoardForm : Form
     OfficeWeather? weather;
     readonly GraphSource graph = new();
     List<BoardCard> lastCards = new();
+    MorningService? morning;
     string officeJson = "";
     DateTime officeAt;                              // 上次組大樓的時間（資料沒變也每 15 秒重組一次：閒晃的時段、2 小時降樓要看時間）
     Panel? detail;                                  // 點角色後浮在大樓上的那張卡（沿用 IslandCardView）
@@ -526,6 +527,11 @@ sealed class BoardForm : Form
             sphere.View.Bounds = scroller.Bounds;
             Controls.Add(sphere.View);
             sphere.Start();
+            if (morning == null)
+            {
+                morning = new MorningService(this, () => lastCards, o => sphere?.Call("window.karaMorning", o), o => sphere?.Call("window.karaSearch", o), test: !Official);
+                morning.StartSchedule();
+            }
             if (OrbitEmbed.Active && OrbitEmbed.Ask == null)       // T1202124757 第 2 批：答案卡浮在最上層（Mac AskFloat）
             {
                 var ask = new AskFloatHost(this);
@@ -713,6 +719,20 @@ sealed class BoardForm : Form
             case "openBoard":
                 // 小球點一下＝打開Orbit42切到球體；Windows 沒有桌面小球，已經在Orbit42裡
                 if (!sphereOn) SetView(ViewSwitch.Sphere, remember: true);
+                return;
+            // T1202175425 E 晨報（Mac MorningService）：karaPrefs 帶 morning:true 之後，球體的「晨報」鈕、說「念晨報」、搜尋都走這裡
+            case "morning":
+                Say("晨報：正在抓今天的行程和信，要一兩分鐘");
+                morning?.Run(auto: false);
+                return;
+            case "morningReplay":
+                morning?.Replay();
+                return;
+            case "search":
+                if (Str(m, "q") is { Length: > 0 } q) morning?.Search(q);
+                return;
+            case "openLink":
+                MorningService.OpenLink(Str(m, "url"));
                 return;
         }
         Log.Note($"SPHERE action unknown {action}");
@@ -1166,6 +1186,7 @@ sealed class BoardForm : Form
         office?.Dispose();
         office = null;
         sphere?.Dispose();
+        morning?.Dispose();
         sphere = null;
         shotTimer?.Dispose();
         shotTimer = null;

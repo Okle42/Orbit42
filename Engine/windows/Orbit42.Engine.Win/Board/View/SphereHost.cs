@@ -37,7 +37,7 @@ sealed class SphereHost : IDisposable
     public SphereHost(bool testMode)
     {
         this.testMode = testMode;
-        voice = new SphereVoice(ev => Voice(ev));
+        voice = new SphereVoice(ev => Voice(ev), (loc, len) => Call("window.karaVoice", "word", loc, len), t => Toast(t), () => PushPrefs());
     }
 
     public async void Start()
@@ -113,10 +113,17 @@ sealed class SphereHost : IDisposable
                 case "stopSpeaking":
                     voice.Stop();
                     return;
+                case "volume":
+                    if (m.TryGetProperty("value", out var vol) && vol.ValueKind == JsonValueKind.Number) voice.Volume = Math.Clamp(vol.GetDouble(), 0, 1);
+                    return;
+                case "prefetch":          // 晨報：上一句還在念就先合成下一句（只有微軟語音需要）
+                    if (!testMode && Str(m, "text") is { Length: > 0 } pt) voice.Prefetch(Board.Prefix(pt.Trim(), 300));
+                    return;
                 case "setVoice":
                 {
                     // 選單選了就存起來、馬上試聽一句（只接受系統已安裝的合成語音）
                     if (Str(m, "id") is not { } id || !voice.All().Any(v => v.Id == id)) return;
+                    if (id == EdgeTts.InstallId) { voice.InstallEdge(); PushPrefs(); return; }       // 用到才裝
                     voice.Selected = id;
                     PushPrefs();
                     // 11-23：試聽交給網頁播報佇列（karaToast＝announce），字幕跟聲音才是同一句（Mac 同步改）
@@ -193,7 +200,7 @@ sealed class SphereHost : IDisposable
     void PushPrefs()
     {
         var vs = voice.All();
-        var o = new JsonObject { ["mini"] = false, ["voice"] = voice.Selected };
+        var o = new JsonObject { ["mini"] = false, ["voice"] = voice.Selected, ["morning"] = true };      // morning：晨報／搜尋走原生端（T1202175425 E）
         // 沒有中文語音就不送清單（網頁收到空陣列會顯示一個空的選單）
         if (vs.Count > 0)
             o["voices"] = new JsonArray(vs.Select(v => (JsonNode?)new JsonObject { ["id"] = v.Id, ["name"] = v.Name, ["group"] = v.Group }).ToArray());
@@ -279,6 +286,13 @@ sealed class SphereVoice : IDisposable
     static readonly (string Lcid, string Group)[] Langs = { ("404", "Windows 內建：中文（台灣）"), ("C04", "Windows 內建：中文（香港）"), ("804", "Windows 內建：中文（中國）") };
 
     readonly Action<string> onEvent;
+    readonly Action<int, int> onWord;
+    readonly Action<string> toast;
+    readonly Action refresh;
+    readonly SynchronizationContext? ui;
+    readonly Mp3Player mp3 = new();
+    bool edgePlaying; string edgeText = ""; int gen; bool toldEdgeFail;
+    double volume = 0.8;
     dynamic? sp;                      // SAPI.SpVoice（UI 執行緒建立，STA）
     bool broken;
     List<Info>? cache;
@@ -287,10 +301,46 @@ sealed class SphereVoice : IDisposable
     int lastWord = -1;
     DateTime startedAt;
 
-    public SphereVoice(Action<string> onEvent)
+    public SphereVoice(Action<string> onEvent, Action<int, int> onWord, Action<string> toast, Action refresh)
     {
-        this.onEvent = onEvent;
+        this.onEvent = onEvent; this.onWord = onWord; this.toast = toast; this.refresh = refresh;
+        ui = SynchronizationContext.Current;
         poll.Tick += (_, _) => Tick();
+        EdgeTts.Check(() => Ui(() => { MigrateToEdge(); refresh(); }));
+    }
+
+    void Ui(Action a) { if (ui != null) ui.Post(_ => a(), null); else a(); }
+
+    /// Keng 12-02「語音改掉（用微軟的）」：edge-tts 第一次能用時，播報聲音換成曉臻一次；之後照使用者自己選的
+    void MigrateToEdge()
+    {
+        if (!EdgeTts.Available || BoardPrefs.Str("sphere.voiceEdgeOnce") == "1") return;
+        BoardPrefs.Set("sphere.voiceEdgeOnce", "1");
+        if (BoardPrefs.Str(PrefKey) is { } cur && cur.StartsWith("edge:")) return;
+        BoardPrefs.Set(PrefKey, "edge:" + EdgeTts.Voices[0].Id);
+        Log.Note("SPHERE voice: 換成微軟神經語音（曉臻）");
+    }
+
+    public double Volume
+    {
+        get => volume;
+        set { volume = value; mp3.Volume((int)(value * 1000)); try { if (sp != null) sp.Volume = (int)(value * 100); } catch { } }
+    }
+
+    public void InstallEdge()
+    {
+        if (!EdgeTts.HasPython) { toast("要先裝 Python 才能用微軟神經語音。"); return; }
+        toast("正在安裝微軟神經語音（edge-tts），大約一分鐘，好了會再跟你說。");
+        EdgeTts.Install(ok => Ui(() =>
+        {
+            if (ok) { BoardPrefs.Set(PrefKey, "edge:" + EdgeTts.Voices[0].Id); BoardPrefs.Set("sphere.voiceEdgeOnce", "1"); refresh(); toast("微軟神經語音裝好了，之後用曉臻播報。"); }
+            else toast("微軟神經語音沒裝成功（要網路，或 pip 出錯），先用系統語音。");
+        }));
+    }
+
+    public void Prefetch(string text)
+    {
+        if (Selected is { } id && id.StartsWith("edge:") && id != EdgeTts.InstallId) EdgeTts.Prefetch(text, id[5..]);
     }
 
     dynamic? Sp()
@@ -309,7 +359,7 @@ sealed class SphereVoice : IDisposable
     /// 已安裝的中文語音（同名只留一個）。拿不到回空的
     public List<Info> All()
     {
-        if (cache != null) return cache;
+        if (cache != null) return WithEdge(cache);
         var out_ = new List<Info>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (Sp() is { } v)
@@ -331,16 +381,26 @@ sealed class SphereVoice : IDisposable
                 catch (Exception x) { Log.Note($"SPHERE voice: list {lcid} failed {x.Message}"); }
             }
         }
-        return cache = out_;
+        cache = out_;
+        return WithEdge(out_);
+    }
+
+    /// SAPI 那幾個＋微軟神經語音（裝好了列聲音；有 Python 沒裝就列一項「安裝」）
+    static List<Info> WithEdge(List<Info> sapi)
+    {
+        var all = new List<Info>(sapi);
+        if (EdgeTts.Available) all.AddRange(EdgeTts.Voices.Select(v => new Info("edge:" + v.Id, v.Name, EdgeTts.Group)));
+        else if (EdgeTts.HasPython && !EdgeTts.Checking) all.Add(new Info(EdgeTts.InstallId, "安裝微軟神經語音⋯", EdgeTts.Group));
+        return all;
     }
 
     public string Selected
     {
         get
         {
-            var all = All();
+            var all = All().Where(v => v.Id != EdgeTts.InstallId).ToList();
             if (BoardPrefs.Str(PrefKey) is { } s && all.Any(v => v.Id == s)) return s;
-            return all.FirstOrDefault()?.Id ?? "";
+            return all.FirstOrDefault(v => v.Id.StartsWith("edge:"))?.Id ?? all.FirstOrDefault()?.Id ?? "";
         }
         set => BoardPrefs.Set(PrefKey, value);
     }
@@ -349,8 +409,14 @@ sealed class SphereVoice : IDisposable
     public string? Speak(string text)
     {
         Stop();
-        if (Sp() is not { } v) return "這台 Windows 叫不起系統語音（SAPI），智能體先不出聲。";
         var id = Selected;
+        if (id.StartsWith("edge:")) return SpeakEdge(text, id[5..]);
+        return SpeakSapi(text, id);
+    }
+
+    string? SpeakSapi(string text, string id)
+    {
+        if (Sp() is not { } v) return "這台 Windows 叫不起系統語音（SAPI），智能體先不出聲。";
         if (id.Length == 0) return "這台 Windows 沒有安裝中文語音（設定 > 時間與語言 > 語音，加入中文（台灣）），智能體先不出聲。";
         try
         {
@@ -363,6 +429,7 @@ sealed class SphereVoice : IDisposable
                 if (tid == id) { v.Voice = tok; break; }
             }
             v.Rate = 0;
+            try { v.Volume = (int)(volume * 100); } catch { }
             v.Speak(text, SVSFlagsAsync | SVSFPurgeBeforeSpeak | SVSFIsNotXML);
         }
         catch (Exception x)
@@ -376,8 +443,38 @@ sealed class SphereVoice : IDisposable
         return null;
     }
 
+    /// 微軟神經語音：背景合成 mp3（要網路），好了在 UI 執行緒播；合成失敗退回系統語音（說一次）
+    string? SpeakEdge(string text, string voice)
+    {
+        int g = ++gen;
+        speaking = true; edgePlaying = false; edgeText = text; lastWord = -1; startedAt = DateTime.UtcNow;
+        Task.Run(() =>
+        {
+            var f = EdgeTts.Synthesize(text, voice);
+            Ui(() =>
+            {
+                if (g != gen || !speaking) return;          // 中途換句／停了就不播
+                if (f != null && mp3.Play(f, (int)(volume * 1000))) { edgePlaying = true; sawRun = false; onEvent("start"); poll.Start(); return; }
+                speaking = false;
+                if (!toldEdgeFail) { toldEdgeFail = true; toast("微軟神經語音連不上（要網路），這次先用系統語音。"); }
+                var sapi = All().FirstOrDefault(v => !v.Id.StartsWith("edge:"))?.Id;
+                if (sapi == null || SpeakSapi(text, sapi) != null) onEvent("end");
+            });
+        });
+        return null;
+    }
+
     void Tick()
     {
+        if (edgePlaying)
+        {
+            var playing = mp3.Playing;
+            if (playing) sawRun = true;
+            var pr = mp3.Progress;
+            if (pr >= 0 && edgeText.Length > 0) { var loc = (int)(pr * edgeText.Length); if (loc != lastWord) { lastWord = loc; onWord(loc, 1); } }
+            if ((sawRun && !playing) || (!sawRun && DateTime.UtcNow - startedAt > TimeSpan.FromSeconds(30))) { edgePlaying = false; mp3.Close(); Finish(); }
+            return;
+        }
         if (!speaking || sp == null) { poll.Stop(); return; }
         try
         {
@@ -402,6 +499,8 @@ sealed class SphereVoice : IDisposable
 
     public void Stop()
     {
+        gen++;
+        if (edgePlaying) { edgePlaying = false; mp3.Close(); }
         if (!speaking) return;
         try { sp?.Speak("", SVSFlagsAsync | SVSFPurgeBeforeSpeak); } catch { }
         Finish();
@@ -409,6 +508,7 @@ sealed class SphereVoice : IDisposable
 
     public void Dispose()
     {
+        gen++; mp3.Close();
         try { sp?.Speak("", SVSFlagsAsync | SVSFPurgeBeforeSpeak); } catch { }
         speaking = false;
         poll.Dispose();
