@@ -68,7 +68,7 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 ## 交接（接手的人從這裡開始）
 
 - 分支 `win/catch-up-a405b15`（從 main a405b15），在 worktree `~/github-repos/Orbit42/.claude/worktrees/fix-card-satellite-session`（沒 push；新 context 用 EnterWorktree path 進來接著做）。
-- 第 1 批、信任資料夾插單、**第 2 批（答案卡浮層）都已完成、已在 Surface 實測**（見下）。**下一步：第 3 批**（先在卡片問 Keng STEP 轉檔要哪一條，見「第 3 批先查」），之後第 4、5 批。
+- 第 1 批、信任資料夾插單、**第 2 批（答案卡浮層）都已完成、已在 Surface 實測**（見下）。**第 3 批大部分完成**（見「第 3 批」節的還沒做清單）；**下一步：第 4 批**（背景 session），再第 5 批。
 - Keng 12-02 決定：5 批全部做完再一次併；收尾時 rebase 到當時最新 main、補追新 commit、Surface 全套實測一次再交總件。
 - Mac 上跑 C# 測試：`cd Engine/windows/tests/Orbit42.Engine.Tests && DOTNET_ROLL_FORWARD=Major dotnet test`（Mac 只有 .NET 9／10，測試專案是 net8.0）。
   Win App（WinForms／WebView2）Mac 上編不了，要到 Surface 編。
@@ -84,6 +84,44 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
   測完用 `normal.ps1`（quit.request 正常結束、不帶偵錯開回來）並刪排程 Orbit42Hana。
 
 ## 實測紀錄
+
+### 第 3 批（12-02，大部分完成）：衛星 3D／看圖面板
+
+規格：`docs/WINDOWS-3D-SPEC.md`（從 Mac 原始碼整理）。Keng 12-02：STEP 照 Mac 用 FreeCAD 轉，**用到才提示安裝**；之後又選「照 Mac 規格一次做完再到 Surface 實測」。
+
+做了（6eb84c4、5c52168、2731f29、afba6fd）：
+- `orbit 3d`（C#）：`[--replace] <檔|網址>…`、`--close <檔|all>`，模式沿用到下一個旗標；寫 `%LOCALAPPDATA%\Orbit42\view-requests\*.json`（App 每秒拿走，60 秒過期）；有 CLAUDE_JOB_DIR 就不看 ORBIT_SAT；輸出字樣同 Mac。
+  ViewFiles 系列判斷（regex 照抄）、選單標籤；AI 指令白名單、開場說明加 3d。View3DTests 14 項全過（Mac dotnet test 412 項過 411，失敗的 IncrementalCwds 在 main 本來就失敗）。
+- 衛星啟動帶 `ORBIT_SAT=<衛星 id>`。選衛星：sat 認得 → 它；都空 → 最上面那顆；job（背景 session）Windows 還沒有，對不到就退到最上面那顆。
+- 面板 `Web/pane.html`（WebView2、three.js r170）：STL／OBJ／PLY／GLB／GLTF 直接讀、CAD 轉 o42m 後讀；正交鏡頭、等角／前／右／上（向量照 Mac）、左拖旋轉、中鍵平移、滾輪縮放、線框、透視、右鍵選單；
+  資訊行「X × Y × Z 單位   N 個零件   M 面」；看圖（等比置中 ×0.998、拖曳、以游標縮放、雙擊回置中）；history ‹ › ← → 頭尾循環、只有一張灰掉、選單「檔名　時間」；錯誤與封閉格式字樣同 Mac。
+- SatWindow：窄（< 900 點）上面板下終端機、寬左右排，佔 55%，6 點分隔線可拖（0.25–0.75）；標題列右邊「面板」鈕收起／叫回（Mac 是球上的小衛星）。
+- 檔案供應：`https://file.orbit42.invalid/<資料夾代號>/<檔名>?t=<修改時間>`（只供應 history 裡的檔所在資料夾和轉檔快取，路徑不准跳出資料夾）。
+- FreeCAD：找 `ORBIT_FREECAD`／`Program Files\FreeCAD*\bin\freecadcmd.exe`／使用者安裝／PATH；`convert\cad_to_mesh.py` 打包進 App；O42_IN／O42_OUT、180 秒逾時、FNV 快取 `%LOCALAPPDATA%\Orbit42\models`、錯誤字樣同 Mac。
+  沒裝 ⇒「這種檔案要靠 FreeCAD 轉檔，這台電腦沒裝」＋「安裝 FreeCAD」鈕（開小終端機跑 `winget install --id FreeCAD.FreeCAD -e`，之後每 5 秒重找，裝好自動轉）。
+- 拖檔到衛星視窗框：第一個面板收得下的檔在面板開，其他照舊貼路徑；寫 `%LOCALAPPDATA%\Orbit42\drop.log`。
+- 順手修（afba6fd）：停在登入畫面就被關掉，會把上次的衛星清單存成 0 顆、下次全部接不回（今天 Claude 1、SatTest、AskTest 就是這樣沒接回）⇒ 還沒接回過就不覆寫。
+
+Surface 實測（16:00 前後，測試衛星 Pane3D）：
+
+| # | 實測 | 結果 |
+|---|---|---|
+| 1 | ssh 跑 `orbit.exe 3d shell_v1.stl login.png plate_v1.step` | 「已送出開啟（3 個）」，開在最上面那顆的上半面板 ✓ |
+| 2 | STEP（Surface 沒 FreeCAD） | 沒裝提示＋安裝鈕 ✓（沒按，沒替 Keng 裝） |
+| 3 | 點 ‹ | 換到 login.png，置中，「1400 × 933   PNG」✓ |
+| 4 | 接著按鍵盤 ← | 換到 STL，「126.0 × 73.5 × 42 （檔案單位）   1 個零件   108 面」✓；← 沒進終端機 ✓ |
+| 5 | `--replace shell_v2.stl` | 「同一系列的舊版先關掉」，選單剩 login／plate_v1／shell_v2 ✓ |
+| 6 | 標題列「面板」鈕 | 收起 ✓、再按叫回 ✓ |
+| 7 | 放大衛星（寬 ≥ 900 點） | 改左終端機右面板、中間分隔線 ✓ |
+| 8 | `--close all` | 面板和「面板」鈕一起收掉 ✓ |
+| 9 | 衛星裡的 Claude 自己跑 `orbit 3d`（答案卡打進去） | 請求帶 `sat=4b2887a8`（ORBIT_SAT 有進去），開在它自己這顆 ✓ |
+| 10 | 停在登入畫面時關掉（afba6fd） | log「上次的清單留著」、restore.json 仍有 Pane3D ✓ |
+
+Mac 無頭 Chrome 另外看過：o42m（FreeCAD 轉出的 78 零件機架）、淺色主題看圖都正確。
+
+還沒做／沒測：FreeCAD 真的轉檔（要 Keng 同意在 Surface 裝 FreeCAD 約 500MB）；拖檔（模擬不了從檔案總管拖）；分隔線拖曳；網頁面板（kind=web 目前略過、log 一行）；
+爆炸圖、窄時「⋯」收合（600 點寬時「開啟⋯」會被擠掉）、點選零件、檔案改了自動重載、重開 App 開回面板、沒有衛星時開獨立 3D 視窗。
+留在 Surface：測試衛星 Pane3D（~\Orbit42）；測試素材 `%TEMP%\orbit-agent\3d`；Orbit42 一般模式、停在登入畫面。
 
 ### 插單：衛星卡在「信任這個資料夾？」（12-02，Keng 選 A）
 
