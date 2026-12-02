@@ -257,7 +257,8 @@ sealed partial class OrbitApp
         Log("pane install FreeCAD（winget）");
         RunCommand("安裝 FreeCAD", Brain.Claude, "winget install --id FreeCAD.FreeCAD -e --accept-source-agreements --accept-package-agreements");
         CadConvert.Forget();                       // 裝好之後重新找 freecadcmd
-        void Recheck(int n) { if (CadConvert.Find() != null || n > 120) { foreach (var id in panes.Keys.ToList()) Push(id); return; } After(5000, () => Recheck(n + 1)); }
+        // 12-02 Surface 實測：第一次重找時還沒裝好，「沒找到」被記住，之後一直回舊答案 ⇒ 每次重找前先忘掉
+        void Recheck(int n) { CadConvert.Forget(); if (CadConvert.Find() != null || n > 120) { Log($"pane FreeCAD 重找：{CadConvert.Find() ?? "還是沒有"}"); foreach (var id in panes.Keys.ToList()) Push(id); return; } After(5000, () => Recheck(n + 1)); }
         After(5000, () => Recheck(0));
     }
 
