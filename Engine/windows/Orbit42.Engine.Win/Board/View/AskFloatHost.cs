@@ -167,7 +167,6 @@ sealed class AskFloatHost : IDisposable
         }
         else view.Region = null;
         if (!view.Visible) { view.Visible = true; view.BringToFront(); moved = true; }
-        if (moved && DateTime.UtcNow - keysAt < TimeSpan.FromSeconds(1.5)) FocusWeb();      // 剛拿了鍵盤又改大小（羅盤→卡片）：再轉一次
         SendMax();
     }
 
@@ -203,21 +202,9 @@ sealed class AskFloatHost : IDisposable
         var cur = form.ActiveControl;
         while (cur is ContainerControl cc && cc.ActiveControl != null) cur = cc.ActiveControl;
         if (cur != null && cur != view) back = cur;
-        keysAt = DateTime.UtcNow;
-        FocusWeb();
-    }
-    DateTime keysAt = DateTime.MinValue;
-    /// WinForms 的 Focus() 只到 WebView2 外殼（網頁反而 blur，Surface 用 DevTools 實測）⇒ 再叫控制器 MoveFocus 把焦點轉進網頁。
-    /// 不可設 form.ActiveControl（同樣會把焦點留在外殼）
-    void FocusWeb()
-    {
-        view.Focus();
-        try
-        {
-            var f = typeof(WebView2).GetField("_coreWebView2Controller", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            (f?.GetValue(view) as CoreWebView2Controller)?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
-        }
-        catch (Exception x) { Log.Note($"ASK MoveFocus failed: {x.Message}"); }
+        // Surface 用 DevTools 實測（12-02）：Windows 點羅盤／卡片那一下網頁就已經拿到焦點、方向鍵照收；這裡再 Focus()／MoveFocus
+        // 反而把焦點搶到 WebView2 外殼、網頁 blur（[focus][focus][blur]，之後方向鍵全沒進來）⇒ 只記下原本的焦點給答完還回去，不動焦點。
+        // 沒點過就自己跳出（askGo）時 Windows 也不搶（Mac 會在沒在用時搶）：搶不到網頁裡，只會把正在打字的終端機焦點弄丟
     }
     /// 答完最後一題、收起、整張收掉：焦點還給原本的視窗
     void FocusBack()
