@@ -79,6 +79,20 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 
 ## 實測紀錄
 
+### 插單：衛星卡在「信任這個資料夾？」（12-02，Keng 選 A）
+
+- 不是輸入 bug：Surface 上在 Claude 1 衛星按 ↓，選取從 No 移到 Yes（再按 ↑ 移回去，沒按 Enter）。
+- 原因：Windows 新衛星預設開在家目錄，Claude Code 對家目錄每次都問（「Yes lasts for this session only」），不能事先信任。
+- 修法（b0e3d7e）：沒指定資料夾的新衛星改開在 `%USERPROFILE%\Orbit42`，開之前在 `.claude.json` 替這一個資料夾寫 `hasTrustDialogAccepted: true`（`ClaudeTrust.cs`：只動那一鍵、要寫才備份、寫完讀回）。`orbit sat new --cwd` 指定的資料夾照舊會問。
+- Surface 實測：`orbit.exe sat new claude --name TrustTest`（不帶 --cwd）→ 直接進 Claude Code（沒有信任提示），看板認得；備份 `.claude.json.orbit42-bak-20261202-133531`（200050 位元組，同原檔），讀回 trust=True。
+  畫面上接著是 Claude Code 新版的一次性公告（Autocompact 400k），不是信任提示，沒替 Keng 選。
+
+### 第 2 批（進行中）：答案卡浮層
+
+- 40a9fc5、62efac9：AskFloatHost（載同一份 ask.html、浮在衛星上面）、自報的題帶穩定 askId（Windows 沒有待答佇列）、登入畫面開著時先藏、`ORBIT_BOARD_DEMO=1` 示範資料開關。
+- Surface 用示範資料實測過的：卡片置中顯示「需要你」題、浮在兩顆衛星上面 ✓；點 ‹ › 換題 ✓；縮成羅盤在右下角、用 Region 裁成圓形（沒有方形底）✓；從羅盤點開展開 ✓；登入畫面開著時不顯示 ✓。
+- **還沒過**：鍵盤 ← → 換題。點過卡片後按方向鍵，卡片沒反應（同一套送鍵方式送進衛星終端機是有效的）。下一步：開 `ORBIT_DEBUG=1`／DevTools 看 ask.html 有沒有收到 keydown、WebView2 是不是真的拿到焦點（可能要用 CoreWebView2Controller.MoveFocus）。答完還焦點（d7c8e77）也還沒實測。
+
 ### 第 1 批（12-02，Surface-YF，分支 win/catch-up-a405b15）
 
 順手修掉的舊問題：**Windows 版從 11-26 改名（7fdeb0c）起就編不過**——Win App 自己的 `Program` 跟引擎的 `Orbit42.Program` 同名（CS0436），
