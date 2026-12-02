@@ -729,7 +729,7 @@ sealed class BoardForm : Form
                 morning?.Replay();
                 return;
             case "search":
-                if (Str(m, "q") is { Length: > 0 } q) morning?.Search(q);
+                if (Str(m, "q") is { Length: > 0 } sq) morning?.Search(sq);
                 return;
             case "openLink":
                 MorningService.OpenLink(Str(m, "url"));
