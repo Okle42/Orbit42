@@ -97,7 +97,9 @@ sealed class AskFloatHost : IDisposable
                     Alive?.Invoke(true);
                     break;
                 case "askSize":
+                    var was = mode;
                     mode = Str(m, "mode") ?? "hidden";
+                    if (was == "strip" && mode == "card") openedAt = DateTime.UtcNow;      // 羅盤 → 卡片
                     size = new SizeF((float)Num(m, "w"), (float)Num(m, "h"));
                     shapes = new();
                     if (m.TryGetProperty("shapes", out var sh) && sh.ValueKind == JsonValueKind.Array)
@@ -167,6 +169,9 @@ sealed class AskFloatHost : IDisposable
         }
         else view.Region = null;
         if (!view.Visible) { view.Visible = true; view.BringToFront(); moved = true; }
+        // Surface DevTools 實測：羅盤展開成卡片（改大小、拿掉 Region）那一下網頁會 blur，點羅盤拿到的焦點就丟了、方向鍵沒進來
+        // ⇒ 剛從羅盤展開時只叫控制器 MoveFocus 把焦點轉回網頁（不可 view.Focus()／設 ActiveControl：那兩個會把焦點留在外殼）
+        if (moved && mode == "card" && DateTime.UtcNow - openedAt < TimeSpan.FromSeconds(2)) BeginRefocus();
         SendMax();
     }
 
@@ -205,6 +210,20 @@ sealed class AskFloatHost : IDisposable
         // Surface 用 DevTools 實測（12-02）：Windows 點羅盤／卡片那一下網頁就已經拿到焦點、方向鍵照收；這裡再 Focus()／MoveFocus
         // 反而把焦點搶到 WebView2 外殼、網頁 blur（[focus][focus][blur]，之後方向鍵全沒進來）⇒ 只記下原本的焦點給答完還回去，不動焦點。
         // 沒點過就自己跳出（askGo）時 Windows 也不搶（Mac 會在沒在用時搶）：搶不到網頁裡，只會把正在打字的終端機焦點弄丟
+    }
+    DateTime openedAt = DateTime.MinValue;
+    void BeginRefocus()
+    {
+        void Go()
+        {
+            try
+            {
+                var f = typeof(WebView2).GetField("_coreWebView2Controller", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                (f?.GetValue(view) as CoreWebView2Controller)?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+            }
+            catch (Exception x) { Log.Note($"ASK MoveFocus failed: {x.Message}"); }
+        }
+        try { view.BeginInvoke(Go); } catch { }
     }
     /// 答完最後一題、收起、整張收掉：焦點還給原本的視窗
     void FocusBack()
