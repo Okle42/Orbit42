@@ -68,7 +68,7 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 ## 交接（接手的人從這裡開始）
 
 - 分支 `win/catch-up-a405b15`（從 main a405b15），在 worktree `~/github-repos/Orbit42/.claude/worktrees/fix-card-satellite-session`（沒 push；新 context 用 EnterWorktree path 進來接著做）。
-- 第 1 批、信任資料夾插單、**第 2 批（答案卡浮層）都已完成、已在 Surface 實測**（見下）。**第 3 批大部分完成**（見「第 3 批」節的還沒做清單）；**下一步：第 4 批**（背景 session），再第 5 批。
+- 第 1 批、信任資料夾插單、**第 2 批（答案卡浮層）都已完成、已在 Surface 實測**（見下）。**第 3 批大部分完成**（見「第 3 批」節的還沒做清單）；**第 4 批也完成**（見「第 4 批」節）；**下一步：第 5 批**（晨報、匿名統計、回報問題、downloads、別家額度＋上面「收尾時一起追」那 4 顆），最後 rebase 最新 main、Surface 全套實測。
 - Keng 12-02 決定：5 批全部做完再一次併；收尾時 rebase 到當時最新 main、補追新 commit、Surface 全套實測一次再交總件。
 - **第 5 批收尾時一起追的 Mac main 新 commit**（秘書 12-02 交代，不插單）：
   ① e9884e8 進入畫面只在第一次出現（Web/login.html 加 `window.loginNotice`、`orbit.enteredOnce` 記號；細節看 commit）
@@ -89,6 +89,34 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
   測完用 `normal.ps1`（quit.request 正常結束、不帶偵錯開回來）並刪排程 Orbit42Hana。
 
 ## 實測紀錄
+
+### 第 4 批（12-02，完成）：背景 session（Keng 選「接著做第 4 批」）
+
+先查：Surface 的 Claude Code 2.1.334 有 `--bg`／`attach`／`agents`／`logs`／`stop`；`claude --bg` 印 job id（session id 前 8 碼），
+`~/.claude/sessions/<pid>.json` 有 `"kind":"bg"`、`"jobId"`；看板本來就會列出 bg session，點了只說「這是背景 session，沒有視窗；用 claude attach 打開」。
+
+做了（f68cfeb、2cf1762）：
+- 引擎：SessionRecord／BoardCard 帶 `JobId`，點卡片的 SessionRef 帶過去。
+- Win App（`OrbitApp.Bg.cs`，照 Mac 0b91c47 的 BgOpen）：點 bg 卡片 ⇒ 已經接著就叫出那顆；活著 ⇒ 開衛星 `bg-<job>` 跑 `claude attach <job>`；
+  結束了有對話紀錄 ⇒ `--resume` 接回（跟重開衛星同一條路）；都沒有 ⇒ 球體說「這個 session 已經結束了」。attach 8 秒內就結束 ⇒ 收掉、不留空衛星。每一下寫 `%LOCALAPPDATA%\Orbit42\attach.log`。
+- attach 的衛星：關閉對話框改說「只收掉這個檢視（claude attach），背景 session 照跑」；重開 App 不記（不然會變成第二個同一段對話）。
+- 存活判斷：查詢被拒（系統管理員權限開的）算活著（2cf1762）。
+
+Surface 實測（16:50～17:01）：
+
+| # | 實測 | 結果 |
+|---|---|---|
+| 1 | 從 ssh 開的背景 session（ed74ddef），點卡片 | ✗ 判成已結束、開了 `--resume` 前景（同一段對話兩份）⇒ 原因：**ssh 是 High Mandatory Level（系統管理員）**，Orbit42 一般權限查不到那個程序；已關掉那顆、`claude stop ed74ddef`，修 2cf1762 |
+| 2 | 改用桌面一般權限的排程開背景 session（9b119c09，名字 Ivan），點戰情列 Ivan | attach.log「→ Attach」，開衛星 `claude attach 9b119c09`，畫面是那段對話、底下「← for agents」✓ |
+| 3 | 再點一次 | 「已經接著，叫出來」，沒有多開 ✓ |
+| 4 | 綠燈關掉 | 對話框「只收掉這個檢視…背景 session 照跑」；關掉後 `claude agents` 仍有 9b119c09、pid 19468 還在 ✓ |
+| 5 | 再點卡片 | 重新 attach（新 pid 18604）✓ |
+| 6 | 重開 App 的清單 | restore.json 只有 Pane3D，attach 的沒記 ✓ |
+
+沒測／沒做：attach 一下就斷掉（不好造）；已結束有紀錄 ⇒ 接回（結束的 session 不會在看板上，點不到）；
+Mac 3d34ca4「attach 裡按 ← 進 agent view 看了別人，再點自己的卡要接回自己」——Windows 要讀 attach 程序的命令列／畫面才知道它在看誰，還沒做。
+測完：Ivan 衛星已關、`claude stop 9b119c09`；Orbit42 一般模式、停在登入畫面。
+**測試注意：要測背景 session 一定用桌面一般權限開（排程 Interactive），不要從 ssh 開。**
 
 ### 第 3 批（12-02，大部分完成）：衛星 3D／看圖面板
 
