@@ -75,13 +75,6 @@ sealed partial class OrbitApp
         Log($"telemetry on url={(TelemetryUrl != null ? "set" : "none")} off={TelemetryOff}");
     }
 
-    void After(int ms, Action a)
-    {
-        var t = new System.Windows.Forms.Timer { Interval = ms };
-        t.Tick += (_, _) => { t.Stop(); t.Dispose(); try { a(); } catch (Exception x) { Log($"telemetry {x.Message}"); } };
-        t.Start();
-    }
-
     void OnUi(Action a)
     {
         if (form is { IsHandleCreated: true } f && f.InvokeRequired) f.BeginInvoke(a); else a();
