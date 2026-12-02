@@ -376,7 +376,10 @@ function sendLater(c, msg, label, byMouse) {
 }
 function collapse(back) { open = false; post({ action: "askOpen", open }); disarm(); document.activeElement?.blur?.(); if (ghost) { clearTimeout(ghost.t); ghost = null; cur = null; } render(); if (back) post({ action: "askFocusBack" }); }      // 收起（稍後、Esc）焦點還給原本的終端機；跳走（jump）由 focus 接手
 /* 11-30 T1130034649 Keng：從羅盤點開就能直接用鍵盤（不用再點卡片一下）。他親手點羅盤、或沒在用時自動展開（askGo，原生端判斷 10 秒沒打字捲動）才收；戰情列叫出、搖桿不收 */
-function takeKeys() { if (!open || !document.body.classList.contains("open") || ghost) return; armed = true; document.body.classList.add("armed"); post({ action: "askKey" }); }
+function takeKeys() { if (!open || !document.body.classList.contains("open") || ghost) return; armed = true; document.body.classList.add("armed"); keysAt = now(); post({ action: "askKey" }); }
+/* 12-02 T1202124757 Windows：羅盤展開成卡片時原生端改大小、拿掉裁切，網頁會先 blur 再被轉回焦點 ⇒ 剛點開 2 秒內的 blur 不算解除，焦點回來就照樣收鍵盤（Mac 不會這樣 blur，不受影響） */
+let keysAt = -1e9, keysLost = false;
+const KEEP = 2000;
 function expand() { open = true; want = null; post({ action: "askOpen", open }); lock(); $("card").dataset.key = ""; render(); }
 function jump() { const c = live.get(cur); if (!c) return; post({ action: "focus", sessionId: c.sessionId }); collapse(false); }
 
@@ -435,7 +438,11 @@ document.addEventListener("keydown", e => {
   if (/^[1-9]$/.test(e.key)) k = +e.key - 1; else if (e.key === "Enter") { const c = live.get(cur), xs = c ? items(c) : []; k = padSel >= 0 && padSel < xs.length ? padSel : xs.findIndex(o => o.rec); }      // Enter＝送目前選的（沒用 ↑ ↓ 動過＝建議）
   if (k >= 0) { e.preventDefault(); choose(k, false); }
 });
-window.addEventListener("blur", disarm);
+window.addEventListener("blur", () => { if (armed && now() - keysAt < KEEP) keysLost = true; disarm(); dbg("blur"); });
+window.addEventListener("focus", () => { if (keysLost && now() - keysAt < KEEP && open && document.body.classList.contains("open") && !ghost) { armed = true; document.body.classList.add("armed"); } keysLost = false; dbg("focus armed=" + armed); });
+/* 原生端開了偵錯（Windows ORBIT_DEBUG=1）才回報焦點事件，跟原生 log 對時間 */
+let dbgOn = false; window.askDebug = on => { dbgOn = !!on; };
+function dbg(what) { if (dbgOn) post({ action: "askDbg", what }); }
 document.addEventListener("input", e => { if (e.target.tagName === "TEXTAREA" && cur) { drafts.set(cur, e.target.value); e.target.style.height = "auto"; e.target.style.height = Math.min(150, e.target.scrollHeight + 2) + "px"; size(); } });
 document.addEventListener("focusin", e => { if (e.target.tagName === "TEXTAREA") { post({ action: "stopSpeaking" }); post({ action: "askTyping", on: true }); } });
 document.addEventListener("focusout", e => { if (e.target.tagName === "TEXTAREA") { post({ action: "askTyping", on: false }); if (ghost?.held) setTimeout(endGhost, 0); } });

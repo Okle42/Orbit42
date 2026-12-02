@@ -63,8 +63,11 @@ sealed class AskFloatHost : IDisposable
             core.ProcessFailed += (_, _) => Down("WebView2 程序當掉");
             core.NavigationCompleted += (_, e) => { if (!e.IsSuccess && !ready) Down($"ask.html 載不起來：{e.WebErrorStatus}"); };
             form.Resize += (_, _) => Layout();
-            keepTop.Tick += (_, _) => { if (view.Visible && view.Parent is { } p && p.Controls.GetChildIndex(view) != 0) view.BringToFront(); };
+            keepTop.Tick += (_, _) => { if (view.Visible && view.Parent is { } p && p.Controls.GetChildIndex(view) != 0) { Log.Note($"ASK keepTop BringToFront mode={mode}"); view.BringToFront(); } };
             keepTop.Start();
+            view.GotFocus += (_, _) => Log.Note("ASK view GotFocus");
+            view.LostFocus += (_, _) => Log.Note($"ASK view LostFocus → {form.ActiveControl?.GetType().Name}");
+            if (Controller is { } ctl) { ctl.LostFocus += (_, _) => Log.Note("ASK controller LostFocus"); ctl.GotFocus += (_, _) => Log.Note("ASK controller GotFocus"); }
             core.Navigate($"https://{Host}/ask.html");
             Log.Note($"ASK start folder={folder}");
         }
@@ -91,6 +94,7 @@ sealed class AskFloatHost : IDisposable
                 case "ready":
                     ready = true;
                     Call("window.askTheme", OrbitEmbed.Theme);
+                    if (Environment.GetEnvironmentVariable("ORBIT_DEBUG") == "1") Call("window.askDebug", true);
                     SendMax();
                     Call("window.askRestore", open, seen.DeepClone());
                     if (latest != null) Script($"window.askUpdate && window.askUpdate({latest})");
@@ -113,7 +117,8 @@ sealed class AskFloatHost : IDisposable
                 case "askSeen": if (m.TryGetProperty("keys", out var k)) seen = JsonNode.Parse(k.GetRawText()) as JsonArray ?? seen; break;
                 case "askWant": autoAt = DateTime.UtcNow; Script("window.askGo && window.askGo()"); break;
                 case "askDrag": Drag(Str(m, "phase") ?? "", (int)(Num(m, "dx") * Scale), (int)(Num(m, "dy") * Scale)); break;
-                case "askKey": TakeKeys(); break;
+                case "askKey": Log.Note($"ASK askKey mode={mode} visible={view.Visible}"); TakeKeys(); break;
+                case "askDbg": Log.Note($"ASK page {Str(m, "what")}"); break;
                 case "askFocusBack": FocusBack(); break;
                 case "askTyping": OrbitEmbed.Sphere?.Call("window.karaAskTyping", m.TryGetProperty("on", out var t) && t.ValueKind == JsonValueKind.True); break;
                 case "focus" or "stopSpeaking": ActionReceived?.Invoke(m.Clone()); break;
@@ -159,16 +164,17 @@ sealed class AskFloatHost : IDisposable
         else r = new Rectangle((root.Width - w) / 2, (root.Height - h) / 2, w, h);
         r = Clamp(r, root);
         var moved = view.Bounds != r;
-        if (moved) { view.Bounds = r; Script("window.askMoved && window.askMoved()"); }
+        if (moved) { Log.Note($"ASK bounds {view.Bounds} -> {r} mode={mode}"); view.Bounds = r; Script("window.askMoved && window.askMoved()"); }
         // 縮成羅盤：只有圖形本身算在控制項上（透明處點得到底下）；展開＝整張卡片
         if (mode != "card" && shapes.Count > 0)
         {
             var path = new GraphicsPath();
             foreach (var poly in shapes.Where(p => p.Length > 2)) path.AddPolygon(poly.Select(p => new PointF((float)(p.X * k), (float)(p.Y * k))).ToArray());
             view.Region = new Region(path);
+            Log.Note($"ASK region shapes mode={mode}");
         }
-        else view.Region = null;
-        if (!view.Visible) { view.Visible = true; view.BringToFront(); moved = true; }
+        else if (view.Region != null) { view.Region = null; Log.Note($"ASK region cleared mode={mode}"); }
+        if (!view.Visible) { view.Visible = true; view.BringToFront(); moved = true; Log.Note($"ASK shown mode={mode}"); }
         // Surface DevTools 實測：羅盤展開成卡片（改大小、拿掉 Region）那一下網頁會 blur，點羅盤拿到的焦點就丟了、方向鍵沒進來
         // ⇒ 剛從羅盤展開時只叫控制器 MoveFocus 把焦點轉回網頁（不可 view.Focus()／設 ActiveControl：那兩個會把焦點留在外殼）
         if (moved && mode == "card" && DateTime.UtcNow - openedAt < TimeSpan.FromSeconds(2)) BeginRefocus();
@@ -212,18 +218,28 @@ sealed class AskFloatHost : IDisposable
         // 沒點過就自己跳出（askGo）時 Windows 也不搶（Mac 會在沒在用時搶）：搶不到網頁裡，只會把正在打字的終端機焦點弄丟
     }
     DateTime openedAt = DateTime.MinValue;
+    /// WinForms WebView2 沒公開控制器（MoveFocus、焦點事件要用）
+    CoreWebView2Controller? Controller =>
+        typeof(WebView2).GetField("_coreWebView2Controller", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(view) as CoreWebView2Controller;
     void BeginRefocus()
     {
         void Go()
         {
             try
             {
-                var f = typeof(WebView2).GetField("_coreWebView2Controller", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                (f?.GetValue(view) as CoreWebView2Controller)?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+                if (Controller is not { } c) { Log.Note("ASK MoveFocus: 拿不到控制器"); return; }
+                c.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
             }
             catch (Exception x) { Log.Note($"ASK MoveFocus failed: {x.Message}"); }
         }
+        // 改大小、拿掉 Region 之後 WebView2 會再自己調整一次（DevTools 看到轉回來又 blur）⇒ 馬上轉一次，等版面穩了（150ms、500ms）再各轉一次
         try { view.BeginInvoke(Go); } catch { }
+        foreach (var ms in new[] { 150, 500 })
+        {
+            var t = new System.Windows.Forms.Timer { Interval = ms };
+            t.Tick += (_, _) => { t.Stop(); t.Dispose(); if (!disposed && view.Visible && mode == "card") { Log.Note($"ASK refocus +{ms}ms"); Go(); } };
+            t.Start();
+        }
     }
     /// 答完最後一題、收起、整張收掉：焦點還給原本的視窗
     void FocusBack()
