@@ -34,6 +34,14 @@ public class CardTests
         var blocked = new SelfReport { Status = ReportStatus.Blocked, Summary = "缺金鑰", At = later };
         Assert.Equal((BoardColumn.Stuck, "AI 自報卡住：缺金鑰"), CardRules.Column(idle, null, blocked, null, prompt, later));
         Assert.Equal(BoardColumn.Stuck, CardRules.Column((BoardColumn.Active, "工作中"), WorkState.Working, blocked, null, prompt, later).Item1);
+        // Mac 635529f：--status waiting（存成 Blocked＋Waiting）不算卡住，放進行中、寫「在等外部的事」
+        var waiting = blocked with { Waiting = true, Summary = "等 CI" };
+        Assert.Equal((BoardColumn.Active, "在等外部的事：等 CI"), CardRules.Column(idle, null, waiting, null, prompt, later));
+        Assert.Equal((BoardColumn.Active, "在等外部的事：等 CI"), CardRules.Column((BoardColumn.Stuck, "亮橘"), WorkState.Working, waiting, null, prompt, later));
+        var (cr, cerr) = Orbit42.Hooks.CardReport.Parse(new[] { "--status", "waiting", "--summary", "等 CI" }, T0);
+        Assert.Null(cerr);
+        Assert.True(cr!.Status == "blocked" && cr.Waiting == true && cr.ToJson()["waiting"]!.GetValue<bool>());
+        Assert.True(Orbit42.Hooks.CardReport.From(cr.ToJson())!.Waiting == true);
         // 放行／丟待辦：決定之後沒有新動靜才有效
         var ok = new Decision { Action = DecisionAction.Approve, At = later.AddSeconds(5) };
         Assert.Equal((BoardColumn.Done, "你已放行"), CardRules.Column(idle, WorkState.Done, rev, ok, prompt, later));

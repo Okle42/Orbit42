@@ -29,6 +29,9 @@ public sealed record SelfReport
     public string? Handoff { get; init; }
     public string? Touch { get; init; }
     public string? Outward { get; init; }
+    /// --status waiting（存成 Blocked＋Waiting）：在等外部的事，不算卡住（Mac 635529f）
+    public bool? Waiting { get; init; }
+    public bool IsWaiting => Status == ReportStatus.Blocked && Waiting == true;
     public DateTime At { get; init; }
 
     public static int Clamp(int v) => Math.Clamp(v, 0, 100);
@@ -124,7 +127,7 @@ public static class CardRules
         if (glow == WorkState.Input) return b;                                   // 等你回答永遠最優先
         if (b.Item1 is BoardColumn.Active or BoardColumn.Stuck)
         {
-            if (Fresh(report, lastPrompt) is { Status: ReportStatus.Blocked } r0) return (BoardColumn.Stuck, $"AI 自報卡住：{r0.Summary ?? ""}");
+            if (Fresh(report, lastPrompt) is { Status: ReportStatus.Blocked } r0) return BlockedColumn(r0);
             return b;
         }
         if (decision != null && decision.At >= (lastActivity ?? DateTime.MinValue))
@@ -135,11 +138,15 @@ public static class CardRules
         return r.Status switch
         {
             ReportStatus.Review => (BoardColumn.Review, r.Ask != null ? $"要你決定：{r.Ask}" : "AI 請你看過"),
-            ReportStatus.Blocked => (BoardColumn.Stuck, $"AI 自報卡住：{r.Summary ?? ""}"),
+            ReportStatus.Blocked => BlockedColumn(r),
             ReportStatus.Done => r.Ask != null ? (BoardColumn.Review, $"要你決定：{r.Ask}") : (BoardColumn.Done, "AI 自報完成"),
             _ => b,
         };
     }
+
+    /// 自報 blocked 放哪一欄（Mac CardRules.blockedColumn，12-02 T1202132950）：waiting 放「進行中」寫「在等外部的事」（不用秘書處理、巡檢不報卡住）；真 blocked 照舊卡住
+    public static (BoardColumn, string) BlockedColumn(SelfReport r) =>
+        r.IsWaiting ? (BoardColumn.Active, "在等外部的事" + (r.Summary is { } s ? $"：{s}" : "")) : (BoardColumn.Stuck, $"AI 自報卡住：{r.Summary ?? ""}");
 
     public static SelfReport? Fresh(SelfReport? r, DateTime? lastPrompt) =>
         r == null || (lastPrompt is { } p && r.At < p) ? null : r;

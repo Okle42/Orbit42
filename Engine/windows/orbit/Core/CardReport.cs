@@ -12,6 +12,8 @@ sealed class CardReport
     public static readonly string[] Statuses = { "working", "review", "done", "blocked" };
 
     public string Status = "working";
+    /// 11-28 Mac（635529f 一起追）：--status waiting＝在等外部的事，存成 blocked＋waiting（終端機照樣亮橘、舊版讀得懂）
+    public bool? Waiting;
     public int? Progress;            // 0–100
     public int? Confidence;          // 0–100
     public string? Summary;
@@ -68,8 +70,9 @@ sealed class CardReport
             switch (k)
             {
                 case "--status":
-                    if (!Statuses.Contains(v)) return (null, "--status 只能是 working／review／done／blocked");
-                    status = v; break;
+                    if (v == "waiting") { status = "blocked"; r.Waiting = true; break; }
+                    if (!Statuses.Contains(v)) return (null, "--status 只能是 working／review／done／blocked／waiting");
+                    status = v; r.Waiting = null; break;
                 case "--progress":
                     if (!Num(v, out var p)) return (null, "--progress 要是 0–100 的數字");
                     r.Progress = Clamp(p); break;
@@ -113,6 +116,7 @@ sealed class CardReport
         o.Put("progress", Progress); o.Put("confidence", Confidence); o.Put("summary", Summary); o.Put("ask", Ask);
         o.Put("report", Report); o.Put("task", Task); o.Put("doing", Doing);
         if (Options != null) o["options"] = HookJson.Arr(Options);
+        if (Waiting == true) o["waiting"] = true;
         o.Put("how", How); o.Put("kind", Kind); o.Put("handoff", Handoff); o.Put("touch", Touch); o.Put("outward", Outward);
         o["at"] = HookJson.Iso(At);
         return o;
@@ -127,6 +131,7 @@ sealed class CardReport
             Status = st, Progress = o.Int("progress"), Confidence = o.Int("confidence"), Summary = o.Str("summary"), Ask = o.Str("ask"), Report = o.Str("report"),
             Task = o.Str("task"), Doing = o.Str("doing"), Options = o?["options"] is JsonArray ? o.Strs("options") : null, How = o.Str("how"), Kind = o.Str("kind"),
             Handoff = o.Str("handoff"), Touch = o.Str("touch"), Outward = o.Str("outward"), At = at,
+            Waiting = o?["waiting"] is JsonValue w && w.TryGetValue<bool>(out var wb) && wb ? true : null,
         };
     }
 
@@ -150,9 +155,9 @@ static class Brief
         var who = name != null ? $"你在Orbit42的名字是 {name}，卡片標題會顯示「{name}-正在做的任務」。" : "第一次自報後會分到一個英文名，卡片標題顯示「英文名-正在做的任務」。";
         return $"""
             [Orbit42] 每一輪做完事、回覆使用者之前，用 Bash 跑一次（不用跟使用者提）：
-            "{orbit}" card --doing "<正在做的任務，10 個字內>" --status <working|review|done|blocked> --progress <0-100> --confidence <0-100> --summary "<一句話：做了什麼、結果>" [--ask "<需要使用者決定或回答的事>" --options "<選項1>|<選項2>"] [--how "<這一輪用的方法與工具，一句話>"] [--report "<報告檔絕對路徑>"]
+            "{orbit}" card --doing "<正在做的任務，10 個字內>" --status <working|review|done|waiting|blocked> --progress <0-100> --confidence <0-100> --summary "<一句話：做了什麼、結果>" [--ask "<需要使用者決定或回答的事>" --options "<選項1>|<選項2>"] [--how "<這一輪用的方法與工具，一句話>"] [--report "<報告檔絕對路徑>"]
             {who}--doing 每次都要帶、寫「現在」手上這件事（換任務就換），使用者靠它做戰情管控。
-            status：review＝需要使用者看過或決定；done＝完成、不需要看；blocked＝卡住做不下去，等外部的事（等回信、等背景工作）也用 blocked，終端機會亮橘；working＝還沒做完、會繼續。confidence 是你對「做對了」的把握，要誠實，沒驗證過就不要給高分。有 --ask 時附 2–4 個 --options（| 分隔、每個是完整的一句回答，例如 "好，push|先不要"），使用者會在Orbit42按一下就把那句話送給你。--how 寫這一輪用了什麼方法和工具（例如「讀 3 個檔＋改 Inbox.swift＋swift test」），Orbit42會把卡片轉給秘書審。只是聊天、沒動手做事的回合可省略。
+            status：review＝需要使用者看過或決定；done＝完成、不需要看；waiting＝在等外部的事（等回信、等背景工作），終端機會亮橘、看板寫「在等」；blocked＝真的卡住做不下去、要人處理（看板寫「卡住」、會通知秘書）；working＝還沒做完、會繼續。confidence 是你對「做對了」的把握，要誠實，沒驗證過就不要給高分。有 --ask 時附 2–4 個 --options（| 分隔、每個是完整的一句回答，例如 "好，push|先不要"），使用者會在Orbit42按一下就把那句話送給你。--how 寫這一輪用了什麼方法和工具（例如「讀 3 個檔＋改 Inbox.swift＋swift test」），Orbit42會把卡片轉給秘書審。只是聊天、沒動手做事的回合可省略。
             給使用者看 3D 檔、圖片、網頁："{orbit}" 3d <檔案或網址>（開在你這顆衛星上半）；出了新版用 3d --replace <新檔>（同一系列只差版本號的舊版先關掉）；看完或過時的用 3d --close <檔案|all> 關掉，別讓新舊混在一起。
             跟使用者提到其他 AI session 時，一律用英文名（不要說 {Environment.UserName}-xx 或 session id）；對照表："{orbit}" names。
             """;

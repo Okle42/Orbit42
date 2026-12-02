@@ -85,7 +85,7 @@ public sealed class HookTests : IDisposable
     public void CardErrors()
     {
         Assert.Equal("缺 --status", CardReport.Parse(new[] { "--progress", "5" }, T0).Error);
-        Assert.Equal("--status 只能是 working／review／done／blocked", CardReport.Parse(new[] { "--status", "ok" }, T0).Error);
+        Assert.Equal("--status 只能是 working／review／done／blocked／waiting", CardReport.Parse(new[] { "--status", "ok" }, T0).Error);
         Assert.Equal("--kind 只有 start（開工卡）／wrapup（收尾完）", CardReport.Parse(new[] { "--kind", "nope", "--status", "done" }, T0).Error);
         Assert.Equal("--kind wrapup 要帶 --handoff <交接文件絕對路徑>", CardReport.Parse(new[] { "--kind", "wrapup", "--handoff", "x.md" }, T0).Error);
         Assert.Equal("不認得的參數 --x", CardReport.Parse(new[] { "--status", "done", "--x", "1" }, T0).Error);

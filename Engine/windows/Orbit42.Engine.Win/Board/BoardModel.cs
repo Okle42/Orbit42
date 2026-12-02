@@ -677,7 +677,7 @@ public static class Board
             // Mac 10-20：動作／卡住原因／子 agent／token。同步子 agent 只在主 session 還沒停時算（停了還掛著＝被中斷的殘留）
             bool waiting = col == BoardColumn.Review && glow == WorkState.Input;
             var me = out_[^1];
-            me.Activity = col == BoardColumn.Active ? t.CurrentActivity : AIActivity.None;
+            me.Activity = col == BoardColumn.Active && report?.IsWaiting != true ? t.CurrentActivity : AIActivity.None;      // 在等的卡片不顯示「正在思考」（這一輪已經停了，Mac 635529f）
             me.BlockedReason = t.BlockedReasonFor(waiting, col == BoardColumn.Stuck);
             me.Subagents = t.Subagents(col is BoardColumn.Active or BoardColumn.Stuck || waiting);
             me.Tokens = t.Tokens;
