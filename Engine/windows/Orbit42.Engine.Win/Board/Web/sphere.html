@@ -1848,9 +1848,11 @@ function renderBrainQuota() {
 /* v5 ④ 戰情卡 */
 const ST_COL = { "需要你": "var(--warn)", "進行中": "var(--ink)", "待審": "var(--gray)", "卡住": "var(--bad)", "完成": "var(--done)" };
 const lastSt = new Map();
-/* 位置固定（11-25）：前 6 列照原順序；排在後面但需要你的也列出來，不然看不到 */
+/* 位置固定（11-25）：前 6 列照原順序；排在後面但需要你的也列出來，不然看不到
+   12-02 T1202180847（Keng「grok 的衛星我看得到也能打字，但戰情小視窗看不到它的名卡」）：Orbit42 自己開的衛星（sat:，ChatGPT／Antigravity／Grok）
+   排在所有 Claude 組員後面，組員超過 6 個就被藏起來 ⇒ 衛星一律列出來（是你親手開著的視窗） */
 let teamAll = false;       // 展開全部
-function teamShown() { return (data.team || []).map((c, i) => [c, i]).filter(([c, i]) => teamAll || i < 6 || c.status === "需要你"); }
+function teamShown() { return (data.team || []).map((c, i) => [c, i]).filter(([c, i]) => teamAll || i < 6 || c.status === "需要你" || String(c.sessionId || "").startsWith("sat:")); }
 function teamRowsHtml() {
   const team = data.team || [], shown = teamShown();
   return shown.map(([c, i]) => {
