@@ -184,7 +184,6 @@ sealed partial class OrbitApp
     }
 }
 
-/// 統計相關的對話框（Mac NSAlert 的對應；字樣照 Mac）
 static class TelemetryDialogs
 {
     public const string NoticeBody =
@@ -192,62 +191,68 @@ static class TelemetryDialogs
         "當機與錯誤回報：Orbit42 當掉時，下次打開會送出當機的種類和出事的程式位置；裡面的使用者名字、家目錄、email 會先換掉。\n\n" +
         "都不收帳號、檔案、對話內容，也不存 IP。之後隨時可以在系統匣 Orbit42 圖示的右鍵選單取消勾選。";
 
-    static Form Shell(IWin32Window? owner, string title, int height)
+    /// 由上往下自動排、依內容長高（12-02 Surface 150% 縮放實測：固定高度會把內文切掉）
+    sealed class Dlg : Form
     {
-        var f = new Form
+        readonly FlowLayoutPanel col = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16, 12, 16, 12), Dock = DockStyle.Fill };
+        readonly FlowLayoutPanel buttons = new() { FlowDirection = FlowDirection.RightToLeft, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Right, Margin = new Padding(0, 12, 0, 0) };
+        public const int W = 440;
+        public Dlg(IWin32Window? owner, string title)
         {
-            Text = "Orbit42", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-            StartPosition = owner == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent, AutoScaleMode = AutoScaleMode.Dpi,
-            ClientSize = new Size(460, height), Font = new Font("Microsoft JhengHei UI", 9.5f), TopMost = true,
-        };
-        f.Controls.Add(new Label { Text = title, Font = new Font("Microsoft JhengHei UI", 12f, FontStyle.Bold), Location = new Point(18, 14), AutoSize = true });
-        return f;
-    }
-
-    static Button Btn(Form f, string text, DialogResult r, int x)
-    {
-        var b = new Button { Text = text, DialogResult = r, Size = new Size(96, 30), Location = new Point(x, f.ClientSize.Height - 44), Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
-        f.Controls.Add(b);
-        return b;
+            Text = "Orbit42"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false; TopMost = true;
+            StartPosition = owner == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
+            AutoScaleMode = AutoScaleMode.Font; Font = new Font("Microsoft JhengHei UI", 9.5f);
+            AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            Controls.Add(col);
+            Add(new Label { Text = title, Font = new Font("Microsoft JhengHei UI", 12f, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 0, 0, 8) });
+        }
+        public T Add<T>(T c) where T : Control { col.Controls.Add(c); return c; }
+        public Label Text_(string s) => Add(new Label { Text = s, AutoSize = true, MaximumSize = new Size(W, 0), Margin = new Padding(0, 0, 0, 8) });
+        public Button Btn(string text, DialogResult r)
+        {
+            if (buttons.Parent == null) col.Controls.Add(buttons);
+            var b = new Button { Text = text, DialogResult = r, AutoSize = true, MinimumSize = new Size(88, 30), Margin = new Padding(8, 0, 0, 0) };
+            buttons.Controls.Add(b);
+            return b;
+        }
+        protected override void OnLoad(EventArgs e) { base.OnLoad(e); buttons.MinimumSize = new Size(col.ClientSize.Width - col.Padding.Horizontal, 0); }
     }
 
     public static (bool Stats, bool Bugs) Notice(IWin32Window? owner, bool sawOld, bool stats, bool bugs)
     {
-        using var f = Shell(owner, sawOld ? "匿名統計多收了一些東西" : "匿名使用統計", 360);
-        f.Controls.Add(new Label { Text = NoticeBody, Location = new Point(18, 48), Size = new Size(424, 210) });
-        var s = new CheckBox { Text = "傳送匿名使用統計", Checked = stats, Location = new Point(18, 262), AutoSize = true };
-        var b = new CheckBox { Text = "傳送當機與錯誤回報", Checked = bugs, Location = new Point(18, 288), AutoSize = true };
-        f.Controls.Add(s); f.Controls.Add(b);
-        f.AcceptButton = Btn(f, "好", DialogResult.OK, 346);
+        using var f = new Dlg(owner, sawOld ? "匿名統計多收了一些東西" : "匿名使用統計");
+        f.Text_(NoticeBody);
+        var s = f.Add(new CheckBox { Text = "傳送匿名使用統計", Checked = stats, AutoSize = true });
+        var b = f.Add(new CheckBox { Text = "傳送當機與錯誤回報", Checked = bugs, AutoSize = true });
+        f.AcceptButton = f.Btn("好", DialogResult.OK);
         f.ShowDialog(owner);
         return (s.Checked, b.Checked);
     }
 
     public static string? AskProblem(IWin32Window? owner)
     {
-        using var f = Shell(owner, "回報問題", 290);
-        f.Controls.Add(new Label { Text = "寫一下遇到什麼狀況（例如：點了什麼、看到什麼、原本以為會怎樣）。送出前會先給你看完整內容。", Location = new Point(18, 48), Size = new Size(424, 40) });
-        var box = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, AcceptsReturn = true, Location = new Point(18, 92), Size = new Size(424, 140) };
-        f.Controls.Add(box);
-        f.AcceptButton = Btn(f, "下一步", DialogResult.OK, 242);
-        f.CancelButton = Btn(f, "取消", DialogResult.Cancel, 346);
+        using var f = new Dlg(owner, "回報問題");
+        f.Text_("寫一下遇到什麼狀況（例如：點了什麼、看到什麼、原本以為會怎樣）。送出前會先給你看完整內容。");
+        var box = f.Add(new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, AcceptsReturn = true, Size = new Size(Dlg.W, 140) });
+        f.CancelButton = f.Btn("取消", DialogResult.Cancel);
+        f.Btn("下一步", DialogResult.OK);
         f.Shown += (_, _) => box.Focus();
         return f.ShowDialog(owner) == DialogResult.OK ? box.Text : null;
     }
 
     public static bool Confirm(IWin32Window? owner, string preview)
     {
-        using var f = Shell(owner, "要送出這些內容嗎？", 340);
-        f.Controls.Add(new TextBox { Text = preview.Replace("\n", "\r\n"), ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, Location = new Point(18, 48), Size = new Size(424, 236), BorderStyle = BorderStyle.None, BackColor = SystemColors.Control, TabStop = false });
-        f.AcceptButton = Btn(f, "送出", DialogResult.OK, 242);
-        f.CancelButton = Btn(f, "取消", DialogResult.Cancel, 346);
+        using var f = new Dlg(owner, "要送出這些內容嗎？");
+        f.Text_(preview);
+        f.CancelButton = f.Btn("取消", DialogResult.Cancel);
+        f.AcceptButton = f.Btn("送出", DialogResult.OK);
         return f.ShowDialog(owner) == DialogResult.OK;
     }
 
     public static void Info(IWin32Window? owner, string text)
     {
-        using var f = Shell(owner, text, 110);
-        f.AcceptButton = Btn(f, "好", DialogResult.OK, 346);
+        using var f = new Dlg(owner, text);
+        f.AcceptButton = f.Btn("好", DialogResult.OK);
         f.ShowDialog(owner);
     }
 }
