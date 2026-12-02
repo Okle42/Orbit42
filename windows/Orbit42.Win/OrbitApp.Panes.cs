@@ -59,7 +59,13 @@ sealed partial class OrbitApp
                 Log($"view request {r.Kind} {r.Mode} sat={r.Sat} job={r.Job} {r.Target}");
                 if (r.Kind == "close") { CloseInPanes(r); continue; }
                 FrontLog.Note($"orbit 3d（{r.Kind}）", FrontWho(r.Sat, r.Job));          // 98e2bf2 搶前景紀錄
-                if (TargetSat(r.Sat, r.Job) is not { } id) { Log("view request：沒有開著的衛星可以放"); if (r.Kind == "web") Toast("沒有開著的衛星可以放網頁"); continue; }
+                if (TargetSat(r.Sat, r.Job) is not { } id)
+                {
+                    if (r.Kind == "web") { Log("view request：沒有開著的衛星可以放"); Toast("沒有開著的衛星可以放網頁"); continue; }
+                    Log("view request：沒有開著的衛星 ⇒ 獨立 3D 視窗");           // Mac：一顆衛星都沒有 ⇒ 3D 開獨立視窗
+                    OpenInPane(SoloId, r.Target, r.Mode == "replace");
+                    continue;
+                }
                 if (r.Kind == "web") { OpenWeb(id, r.Target); continue; }
                 OpenInPane(id, r.Target, r.Mode == "replace");
             }
@@ -80,7 +86,7 @@ sealed partial class OrbitApp
     {
         if (form == null) return null;
         var shown = wins.Where(kv => kv.Value.Visible && !kv.Key.StartsWith("cmd-")).ToList();
-        if (shown.Count == 0) shown = wins.Where(kv => !kv.Key.StartsWith("cmd-")).ToList();
+        if (shown.Count == 0) shown = wins.Where(kv => !kv.Key.StartsWith("cmd-")).ToList();      // 獨立 3D 視窗不在 wins 裡，不會被選到
         return shown.OrderBy(kv => form.Controls.GetChildIndex(kv.Value)).Select(kv => kv.Key).FirstOrDefault()
             ?? sats.Keys.FirstOrDefault(k => !k.StartsWith("cmd-"));
     }
@@ -93,6 +99,7 @@ sealed partial class OrbitApp
         if (replace) foreach (var old in ViewFiles.Replaced(path, p.History)) Remove(p, old);
         if (!p.History.Any(h => ViewFiles.Norm(h) == ViewFiles.Norm(path))) p.History.Add(path);
         p.Cur = p.History.First(h => ViewFiles.Norm(h) == ViewFiles.Norm(path));
+        if (id == SoloId) { ShowSolo(); Push(id); return; }
         WithWin(id, w => { _ = EnsurePaneView(id, w); w.ShowPane("3d"); Push(id); });
     }
 
@@ -122,6 +129,7 @@ sealed partial class OrbitApp
         if (!panes.Remove(id, out var p)) return;
         if (wins.TryGetValue(id, out var w)) w.SetPane("3d", null);
         p.View?.Dispose();
+        if (id == SoloId && solo is { IsDisposed: false } f) { solo = null; f.Close(); }
     }
 
     /// 衛星視窗還沒建好（ShowSat 是非同步）就等一下再做
@@ -132,13 +140,13 @@ sealed partial class OrbitApp
         if (tries < 50) After(100, () => WithWin(id, act, tries + 1));
     }
 
-    async Task EnsurePaneView(string id, SatWindow w)
+    async Task EnsurePaneView(string id, SatWindow? w, Control? host = null)
     {
         if (!panes.TryGetValue(id, out var p) || p.View != null) return;
         var v = new WebView2 { DefaultBackgroundColor = ViewBg };
         p.View = v;
-        w.SetPane(v);
-        w.OnPaneToggled = (kind, on) => { if (on && kind == "3d") Push(id); };
+        if (w != null) { w.SetPane(v); w.OnPaneToggled = (kind, on) => { if (on && kind == "3d") Push(id); }; }
+        else if (host != null) { v.Dock = DockStyle.Fill; host.Controls.Add(v); }
         try
         {
             v.CreateControl();
@@ -173,7 +181,10 @@ sealed partial class OrbitApp
             case "paneReady": p.Ready = true; if (p.View != null) Call(p.View, "window.paneTheme", theme); Push(id); break;
             case "paneCur": if (path != null && p.History.Contains(path)) { p.Cur = path; Push(id); } break;
             case "paneClose": if (path != null) { Remove(p, path); AfterRemove(id); } break;
-            case "paneHide": if (wins.TryGetValue(id, out var w) && w.PaneKind == "3d") w.PaneShown = false; break;
+            case "paneHide":
+                if (id == SoloId) { if (solo != null) solo.WindowState = FormWindowState.Minimized; }
+                else if (wins.TryGetValue(id, out var w) && w.PaneKind == "3d") w.PaneShown = false;
+                break;
             case "paneOpen": PickFile(id); break;
             case "paneCopy": if (path != null) try { Clipboard.SetText(path); } catch { } break;
             case "paneReveal": if (path != null && File.Exists(path)) try { Process.Start("explorer.exe", $"/select,\"{path}\""); } catch { } break;
@@ -274,6 +285,83 @@ sealed partial class OrbitApp
 
     static void DropLog(string s) { try { File.AppendAllText(Path.Combine(OrbitPaths.Support, "drop.log"), $"{DateTime.Now:MM-dd HH:mm:ss.fff} {s}\r\n"); } catch { } }
     static string Cut(string s, int n) => s.Length > n ? s[..n] : s;
+
+    // MARK: 沒有衛星時的獨立 3D 視窗（Mac：一顆衛星都沒有 ⇒ ModelWindow 自己一個視窗；T1202175425 ⑥）
+
+    const string SoloId = "3d-solo";
+    Form? solo;
+    void ShowSolo()
+    {
+        if (solo is { IsDisposed: false })
+        {
+            if (solo.WindowState == FormWindowState.Minimized) solo.WindowState = FormWindowState.Normal;
+            solo.Activate(); return;
+        }
+        var f = new Form
+        {
+            Text = "Orbit42 · 3D", Size = new Size((int)(960 * Scale), (int)(680 * Scale)), StartPosition = FormStartPosition.CenterScreen,
+            BackColor = ViewBg, Icon = form?.Icon, ShowInTaskbar = true,
+        };
+        f.FormClosed += (_, _) => { if (solo == f) { solo = null; if (panes.Remove(SoloId, out var p)) p.View?.Dispose(); } };
+        solo = f;
+        f.Show();
+        FrontLog.Note("orbit 3d（獨立 3D 視窗）");
+        _ = EnsurePaneView(SoloId, null, f);
+    }
+
+    // MARK: 檔案改了自動重載（Mac：0.25 秒看一次大小／時間，穩定 0.5 秒才重載；鏡頭與開關由網頁保留）
+
+    readonly System.Windows.Forms.Timer reloadTimer = new() { Interval = 250 };
+    readonly Dictionary<string, (long len, DateTime mod, DateTime seen)> watchSig = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (long len, DateTime mod)> pushedSig = new(StringComparer.OrdinalIgnoreCase);
+    void StartReloadWatch()
+    {
+        reloadTimer.Tick += (_, _) => { try { ReloadTick(DateTime.UtcNow); } catch (Exception x) { Log($"pane reload {x.Message}"); } };
+        reloadTimer.Start();
+    }
+    void ReloadTick(DateTime now)
+    {
+        foreach (var (id, p) in panes.ToList())
+        {
+            if (p.Cur is not { } path || p.View == null || !p.Ready) continue;
+            long len; DateTime mod;
+            try { var fi = new FileInfo(path); if (!fi.Exists) continue; len = fi.Length; mod = fi.LastWriteTimeUtc; } catch { continue; }
+            if (!pushedSig.TryGetValue(path, out var pushed)) { pushedSig[path] = (len, mod); continue; }      // 第一次看到：當基準
+            if (pushed == (len, mod)) { watchSig.Remove(path); continue; }
+            if (!watchSig.TryGetValue(path, out var w) || w.len != len || w.mod != mod) { watchSig[path] = (len, mod, now); continue; }   // 還在寫：等它穩定
+            if ((now - w.seen).TotalSeconds < 0.5) continue;
+            watchSig.Remove(path); pushedSig[path] = (len, mod);
+            Log($"pane reload {Path.GetFileName(path)}（檔案改了）");
+            foreach (var (oid, op) in panes.ToList()) if (op.Cur != null && string.Equals(op.Cur, path, StringComparison.OrdinalIgnoreCase)) Push(oid);
+        }
+    }
+
+    // MARK: 重開 App 開回面板（Mac：restore 的 3d、3dCur、3dShown；2.5 秒後、不存在的略過、先展開再載入）
+
+    void SavePane(string id, JsonObject e)
+    {
+        if (!panes.TryGetValue(id, out var p) || p.History.Count == 0) return;
+        e["3d"] = new JsonArray(p.History.Select(h => (JsonNode?)h).ToArray());
+        if (p.Cur != null) e["3dCur"] = p.Cur;
+        e["3dShown"] = wins.TryGetValue(id, out var w) && w.PaneKind == "3d" && w.PaneShown;
+    }
+    void RestorePane(string id, JsonObject e)
+    {
+        if (e["3d"] is not JsonArray list) return;
+        var files = list.Select(x => (string?)x).Where(x => x != null && File.Exists(x)).Select(x => x!).ToList();
+        if (files.Count == 0) return;
+        var cur = (string?)e["3dCur"];
+        var shown = (bool?)e["3dShown"] ?? true;
+        After(2500, () =>
+        {
+            if (!sats.ContainsKey(id)) return;
+            var p = panes.TryGetValue(id, out var have) ? have : panes[id] = new PaneState();
+            foreach (var f in files) if (!p.History.Any(h => ViewFiles.Norm(h) == ViewFiles.Norm(f))) p.History.Add(f);
+            p.Cur = cur != null && p.History.Contains(cur) ? cur : p.History[0];
+            Log($"pane restore {id} {p.History.Count} 個（shown={shown}）");
+            WithWin(id, w => { _ = EnsurePaneView(id, w); w.ShowPane("3d"); if (!shown) w.PaneShown = false; Push(id); });
+        });
+    }
 
     void PaneTheme()
     {

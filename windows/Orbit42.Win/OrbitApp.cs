@@ -49,7 +49,8 @@ sealed partial class OrbitApp
         OrbitEmbed.OpenSession = OpenSession;
         OrbitEmbed.ExtraQuota = ExtraQuota;
         if (!Test || Env.ContainsKey("ORBIT_TEST_FRONT")) FrontWatch.Shared.Start();
-        StartTelemetry();                  // T1202175425 A／B：匿名統計、當機回報（測試模式、ORBIT_TELEMETRY=0、沒設網址都不送）      // 98e2bf2 搶前景紀錄（測試實例預設不記，免得混進 Keng 的 front.log）
+        StartTelemetry();
+        StartReloadWatch();                // ⑥ 面板的檔改了自動重載                  // T1202175425 A／B：匿名統計、當機回報（測試模式、ORBIT_TELEMETRY=0、沒設網址都不送）      // 98e2bf2 搶前景紀錄（測試實例預設不記，免得混進 Keng 的 front.log）
         // 12-02 T1202141419 Surface 實測：答案卡作答走 TermSend（掛上對方主控台打字），Orbit42 自己開的衛星是 ConPTY、掛不上去（AccessDenied）
         // ⇒ 那個 session 是自己的衛星就直接寫進它的 ConPTY 輸入（跟 Mac 打進自己的終端機一樣：字、停 0.15 秒、Enter）；不是才走原本的
         BoardActions.TypeInto = (sid, text, enter) => TypeIntoSat(sid, text, enter) ?? TermSend.Send(sid, text, enter);
@@ -642,6 +643,7 @@ sealed partial class OrbitApp
         {
             if (!sats.TryGetValue(id, out var s) || id.StartsWith("cmd-") || s.AttachedJob != null || s.Exited != null || s.Pty is not { } p) continue;      // attach 的不記：重開接回會變成第二個同一段對話
             var e = new JsonObject { ["brain"] = s.Brain.Id(), ["name"] = s.Name, ["cwd"] = s.Cwd };
+            SavePane(id, e);                   // ⑥ 重開 App 開回面板
             if (s.Brain == Brain.Claude && recs.FirstOrDefault(r => r.Pid == p.Pid || ProcTree.IsAncestor(p.Pid, r.Pid)) is { } r) { e["sid"] = r.SessionId; e["cwd"] = r.Cwd; }
             out_.Add(e);
         }
@@ -663,7 +665,9 @@ sealed partial class OrbitApp
             if (int.TryParse(name.Split(' ').Last(), out var n) && n > counter.GetValueOrDefault(b)) counter[b] = n;
             // 11-24：衛星開了還沒講話就關掉，Claude Code 不會留對話紀錄，--resume 會「No conversation found」直接結束 ⇒ 有紀錄才接回，沒有就開新的
             var cmd = b == Brain.Claude && (string?)e["sid"] is { } sid && HasTranscript(sid) ? b.Command() + " --resume " + sid : b.Command();
-            Add(new Satellite(NewId(), name, b, (string?)e["cwd"] ?? OrbitPaths.Home, cmd));
+            var ns = new Satellite(NewId(), name, b, (string?)e["cwd"] ?? OrbitPaths.Home, cmd);
+            Add(ns);
+            RestorePane(ns.Id, e);
         }
     }
 

@@ -10,6 +10,7 @@
   :root { --bg:#161618; --bar:#1d1d20; --line:#2a2a2d; --ink:#e8e8e8; --dim:#8a8a8f; --acc:#4fc36a; --btn:#26262a; --btnOn:#2f4a35; }
   :root[data-theme="light"] { --bg:#f6f6f4; --bar:#ececea; --line:#d8d8d4; --ink:#141414; --dim:#6e6e6e; --acc:#d7261b; --btn:#e2e2df; --btnOn:#f3d2cf; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 12px "Segoe UI", "Microsoft JhengHei UI", -apple-system, "PingFang TC", sans-serif; overflow: hidden; user-select: none; }
+  #more { flex: 0 0 auto; }
   #top { position: absolute; left: 0; right: 0; top: 0; height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 12px; box-sizing: border-box; background: var(--bar); border-bottom: 1px solid var(--line); }
   #bar { display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
   #nav { display: flex; gap: 6px; flex: 0 0 auto; align-items: center; }
@@ -38,9 +39,10 @@
 <div id="top">
   <div id="bar">
     <button data-v="0">等角</button><button data-v="1">前</button><button data-v="2">右</button><button data-v="3">上</button>
-    <button data-t="wire">線框</button><button data-t="xray">透視</button>
+    <button data-t="wire">線框</button><button data-t="xray">透視</button><button data-t="explode">爆炸圖</button>
     <button id="open">開啟⋯</button>
   </div>
+  <button class="sq" id="more" title="更多（放不下的按鈕）" style="display:none">⋯</button>
   <div id="nav">
     <button class="sq" id="hide" title="收起（面板先藏起來，檔案還在）">－</button>
     <button class="sq" id="close" title="關掉這個檔（最後一個關掉，面板就收掉）">✕</button>
@@ -64,7 +66,8 @@ import { GLTFLoader } from "./vendor/three-r170/loaders/GLTFLoader.js";
 const $ = id => document.getElementById(id);
 const post = o => { try { if (window.webkit?.messageHandlers?.orbit) window.webkit.messageHandlers.orbit.postMessage(o); else window.chrome?.webview?.postMessage(o); } catch {} };
 let items = [], cur = null, theme = "dark";
-const opts = { wire: false, xray: false };
+const opts = { wire: false, xray: false, explode: false };
+const EXPLODE = 1.2;                       // Mac：預設 1.2（0.1–2.5）
 
 /* ---- 3D 場景 ---- */
 const view = $("view");
@@ -141,7 +144,9 @@ async function build(it, buf) {
     case "o42m": obj = readO42M(buf); break;
     default: throw new Error(`不支援 .${it.ext}`);
   }
-  obj.traverse(o => { if (o.isCamera || o.isLight) o.parent?.remove(o); if (o.material) for (const m of [].concat(o.material)) m.side = THREE.DoubleSide; });
+  const drop = []; obj.traverse(o => { if (o.isCamera || o.isLight) drop.push(o); });
+  for (const o of drop) o.parent?.remove(o);
+  obj.traverse(o => { if (!o.material) return; o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); for (const m of [].concat(o.material)) m.side = THREE.DoubleSide; });   // 每個零件自己一份材質（選零件只亮它）
   const root = new THREE.Group(); root.add(obj);
   if (zUp) obj.rotation.x = -Math.PI / 2;                          // Z 朝上的檔（CAD、STL、PLY）轉成 Y 朝上
   root.updateMatrixWorld(true);
@@ -173,6 +178,90 @@ function apply() {
   draw();
 }
 
+/* ---- 爆炸圖（Mac：最上層有形狀的節點算零件；方向＝零件中心離模型中心；中心距 < r×3% 不動；k＝explode×r；同向 dot>0.98 一組、由內往外每片至少 0.15k；動畫 0.35 秒） ---- */
+const hasMesh = o => { let y = false; o.traverse(c => { if (c.isMesh) y = true; }); return y; };
+function partsOf(root) {
+  let n = root;
+  while (!n.isMesh && n.children.filter(hasMesh).length === 1) n = n.children.find(hasMesh);
+  return n.isMesh ? [n] : n.children.filter(hasMesh);
+}
+let anim = 0;
+function explodeTargets() {
+  const parts = partsOf(model), k = EXPLODE * radius, out = [];
+  model.updateMatrixWorld(true);
+  for (const p of parts) {
+    if (!p.userData.p0) p.userData.p0 = p.position.clone();
+    p.position.copy(p.userData.p0); p.updateMatrixWorld(true);
+  }
+  const info = parts.map(p => { const c = new THREE.Box3().setFromObject(p).getCenter(new THREE.Vector3()); return { p, c, d: c.length() }; });
+  const groups = [];
+  for (const x of info) {
+    if (x.d < radius * 0.03) { out.push([x.p, x.p.userData.p0.clone()]); continue; }
+    x.dir = x.c.clone().normalize();
+    const g = groups.find(g => g.dir.dot(x.dir) > 0.98); if (g) g.list.push(x); else groups.push({ dir: x.dir, list: [x] });
+  }
+  for (const g of groups) {
+    g.list.sort((a, b) => a.d - b.d);
+    let last = -Infinity;
+    for (const x of g.list) {
+      const m = Math.max(k * x.d / radius, last + 0.15 * k); last = m;
+      const wp = x.p.parent.localToWorld(x.p.userData.p0.clone()).add(x.dir.clone().multiplyScalar(m));
+      out.push([x.p, x.p.parent.worldToLocal(wp)]);
+    }
+  }
+  for (const p of parts) { p.position.copy(p.userData.p0); }
+  return out;
+}
+function setExplode(on, instant) {
+  if (!model) return;
+  const parts = partsOf(model);
+  const to = on ? explodeTargets() : parts.filter(p => p.userData.p0).map(p => [p, p.userData.p0.clone()]);
+  const from = to.map(([p]) => p.position.clone()), t0 = performance.now(), my = ++anim;
+  const stepA = now => {
+    if (my !== anim || !model) return;
+    const t = instant ? 1 : Math.min(1, (now - t0) / 350), e = t * t * (3 - 2 * t);
+    to.forEach(([p, q], i) => p.position.lerpVectors(from[i], q, e));
+    renderer.render(scene, camera);
+    if (t < 1) requestAnimationFrame(stepA);
+  };
+  if (instant) stepA(t0); else requestAnimationFrame(stepA);
+}
+
+/* ---- 點一下選零件（移動 < 3 點才算點；自發光深 sRGB(0.10,0.35,0.16)、淺 (0.42,0.07,0.05)；資訊行改「零件名   X × Y × Z mm」） ---- */
+let picked = null, baseInfo = "", downAt = null;
+const ray = new THREE.Raycaster();
+function glow(o, on) {
+  o.traverse(c => {
+    if (!c.isMesh || !c.material) return;
+    for (const m of [].concat(c.material)) if (m.emissive) m.emissive.copy(on ? (theme === "light" ? new THREE.Color().setRGB(0.42, 0.07, 0.05, THREE.SRGBColorSpace) : new THREE.Color().setRGB(0.10, 0.35, 0.16, THREE.SRGBColorSpace)) : new THREE.Color(0, 0, 0));
+  });
+}
+function pick(p) {
+  if (picked) glow(picked, false);
+  picked = p;
+  const it = items.find(x => x.path === cur);
+  if (p) {
+    glow(p, true);
+    const s = new THREE.Box3().setFromObject(p).getSize(new THREE.Vector3()), f = v => v >= 100 ? v.toFixed(1) : String(Number(v.toPrecision(3)));
+    const zUp = it && (it.as === "stl" || it.as === "ply" || it.as === "o42m"), dims = zUp ? [s.x, s.z, s.y] : [s.x, s.y, s.z];
+    $("info").textContent = `${p.name || "零件"}   ${dims.map(f).join(" × ")} ${it?.unit || "（檔案單位）"}`;
+  } else $("info").textContent = baseInfo;
+  draw();
+}
+renderer.domElement.addEventListener("pointerdown", e => { if (e.button === 0) downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener("pointerup", e => {
+  if (e.button !== 0 || !downAt || !model) return;
+  const moved = Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]); downAt = null;
+  if (moved >= 3) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
+  const hit = ray.intersectObject(model, true).find(h => h.object.isMesh);
+  if (!hit) { pick(null); return; }
+  const parts = partsOf(model);
+  let o = hit.object; while (o && !parts.includes(o)) o = o.parent;
+  pick(o || hit.object);
+});
+
 /* ---- 看圖 ---- */
 const img = $("img"); let imgOn = false, userMoved = false, iz = 1, ix = 0, iy = 0;
 function placeImg() { img.style.transform = `translate(${ix}px, ${iy}px) scale(${iz})`; }
@@ -198,7 +287,7 @@ function say(text, install) {
   if (text) { const d = document.createElement("div"); d.textContent = text; m.append(d); }
   if (install) { const b = document.createElement("button"); b.textContent = `安裝 ${install === "freecad" ? "FreeCAD" : install}`; b.onclick = () => post({ action: "paneInstall", tool: install }); m.append(b); }
 }
-function clearModel() { if (model) { scene.remove(model); model.traverse(o => { o.geometry?.dispose?.(); }); model = null; } renderer.domElement.style.display = "none"; draw(); }
+function clearModel() { anim++; picked = null; if (model) { scene.remove(model); model.traverse(o => { o.geometry?.dispose?.(); }); model = null; } renderer.domElement.style.display = "none"; draw(); }
 let loadSeq = 0;
 async function show() {
   const it = items.find(x => x.path === cur);
@@ -225,11 +314,13 @@ async function show() {
     const keep = model && it.path === modelPath ? { pos: camera.position.clone(), up: camera.up.clone(), zoom: camera.zoom, target: controls.target.clone() } : null;   // 同一個檔重新載入（新版）：鏡頭留著
     clearModel(); model = root; modelPath = it.path; scene.add(model);
     radius = Math.max(1e-6, new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()).length() / 2);
-    say(""); $("info").textContent = stats(model, it); apply();
+    baseInfo = stats(model, it); say(""); $("info").textContent = baseInfo; apply();
+    if (opts.explode) setExplode(true, true);
     if (keep) { camera.position.copy(keep.pos); camera.up.copy(keep.up); camera.zoom = keep.zoom; controls.target.copy(keep.target); controls.update(); size(); }
     else look(0);
   } catch (e) {
     if (seq !== loadSeq) return;
+    if (model && it.path === modelPath) { say(""); $("info").textContent = baseInfo + "（檔案更新了但讀不了，先顯示上一版）"; console.warn(e); return; }   // 自動重載失敗：留舊畫面
     clearModel(); say(e.message && /[^\x00-\x7f]/.test(e.message) ? e.message : "檔案是空的或格式不對");
     console.warn(e);
   }
@@ -242,7 +333,21 @@ function bar(it) {
   for (const b of document.querySelectorAll("#bar [data-v], #bar [data-t]")) b.disabled = !is3d;
   const one = items.length < 2; $("prev").disabled = one; $("next").disabled = one;
   $("close").disabled = !it;
+  fit();
 }
+/* 窄的時候：照 [爆炸 透視 線框 等角 前 右 上 開啟] 的順序塞，放不下的收進「⋯」（＝右鍵選單），爆炸一定留 */
+const PRIORITY = ['[data-t="explode"]', '[data-t="xray"]', '[data-t="wire"]', '[data-v="0"]', '[data-v="1"]', '[data-v="2"]', '[data-v="3"]', '#open'];
+function fit() {
+  const it = items.find(x => x.path === cur), image = it && it.as === "image";
+  const btns = PRIORITY.map(q => document.querySelector("#bar " + q));
+  for (const b of btns) b.style.display = image && b.id !== "open" ? "none" : "";
+  const more = $("more"); more.style.display = "none";
+  const barEl = $("bar"); if (image) return;
+  if (barEl.scrollWidth <= barEl.clientWidth + 1) return;
+  more.style.display = "";
+  for (let i = btns.length - 1; i > 0 && barEl.scrollWidth > barEl.clientWidth + 1; i--) btns[i].style.display = "none";
+}
+new ResizeObserver(() => fit()).observe($("top"));
 function menuFiles() {
   const s = $("files"); s.textContent = "";
   for (const x of items) { const o = document.createElement("option"); o.value = x.path; o.textContent = x.label || x.name; o.title = x.path; s.append(o); }
@@ -257,7 +362,9 @@ function step(d) {
 
 /* ---- 工具列、鍵盤、右鍵選單 ---- */
 for (const b of document.querySelectorAll("[data-v]")) b.onclick = () => look(+b.dataset.v);
-for (const b of document.querySelectorAll("[data-t]")) b.onclick = () => { opts[b.dataset.t] = !opts[b.dataset.t]; apply(); };
+function toggle(t) { opts[t] = !opts[t]; if (t === "explode") { setExplode(opts.explode); for (const b of document.querySelectorAll("[data-t]")) b.classList.toggle("on", opts[b.dataset.t]); } else apply(); }
+for (const b of document.querySelectorAll("[data-t]")) b.onclick = () => toggle(b.dataset.t);
+$("more").onclick = e => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom + 2); };
 $("open").onclick = () => post({ action: "paneOpen" });
 $("hide").onclick = () => post({ action: "paneHide" });
 $("close").onclick = () => { if (cur) post({ action: "paneClose", path: cur }); };
@@ -271,12 +378,13 @@ document.addEventListener("keydown", e => {
 });
 const menu = $("menu");
 function hideMenu() { menu.style.display = "none"; }
-document.addEventListener("pointerdown", e => { if (!menu.contains(e.target)) hideMenu(); });
-renderer.domElement.addEventListener("contextmenu", e => {
-  e.preventDefault(); if (!model) return;
+document.addEventListener("pointerdown", e => { if (!menu.contains(e.target) && e.target.id !== "more") hideMenu(); });
+renderer.domElement.addEventListener("contextmenu", e => { e.preventDefault(); openMenu(e.clientX, e.clientY); });
+function openMenu(x, y) {
+  if (!model) return;
   const it = items.find(x => x.path === cur); if (!it) return;
   const rows = [["t", it.name], ["等角", () => look(0)], ["前", () => look(1)], ["右", () => look(2)], ["上", () => look(3)], null,
-    [(opts.wire ? "✓ " : "　") + "線框", () => { opts.wire = !opts.wire; apply(); }], [(opts.xray ? "✓ " : "　") + "透視", () => { opts.xray = !opts.xray; apply(); }], null,
+    [(opts.wire ? "✓ " : "　") + "線框", () => toggle("wire")], [(opts.xray ? "✓ " : "　") + "透視", () => toggle("xray")], [(opts.explode ? "✓ " : "　") + "爆炸圖", () => toggle("explode")], null,
     ["在檔案總管中顯示", () => post({ action: "paneReveal", path: it.path })], ["拷貝檔案路徑", () => post({ action: "paneCopy", path: it.path })], ["開啟其他檔案⋯", () => post({ action: "paneOpen" })]];
   menu.textContent = "";
   for (const r of rows) {
@@ -287,14 +395,18 @@ renderer.domElement.addEventListener("contextmenu", e => {
   }
   menu.style.display = "block";
   const W = innerWidth, H = innerHeight, mw = menu.offsetWidth, mh = menu.offsetHeight;
-  menu.style.left = Math.min(e.clientX, W - mw - 4) + "px"; menu.style.top = Math.min(e.clientY, H - mh - 4) + "px";
-});
+  menu.style.left = Math.max(4, Math.min(x, W - mw - 4)) + "px"; menu.style.top = Math.max(4, Math.min(y, H - mh - 4)) + "px";
+}
 document.addEventListener("contextmenu", e => e.preventDefault());
 
 /* ---- 原生端 ---- */
-window.paneTheme = name => { theme = name === "light" ? "light" : "dark"; document.documentElement.dataset.theme = theme; draw(); };
+window.paneTheme = name => { theme = name === "light" ? "light" : "dark"; document.documentElement.dataset.theme = theme; if (picked) glow(picked, true); draw(); };
 window.paneItems = (list, curPath) => { items = Array.isArray(list) ? list : []; cur = curPath && items.some(x => x.path === curPath) ? curPath : items[0]?.path ?? null; show(); };
-window.paneTest = { state: () => JSON.stringify({ cur, n: items.length, model: !!model, img: imgOn, info: $("info").textContent, msg: $("msg").textContent, zoom: camera.zoom, iz, ix, iy, wire: opts.wire }) };
+window.paneTest = { state: () => JSON.stringify({ cur, n: items.length, model: !!model, img: imgOn, info: $("info").textContent, msg: $("msg").textContent, zoom: camera.zoom, iz, ix, iy, wire: opts.wire, explode: opts.explode, picked: picked?.name ?? null,
+  parts: model ? partsOf(model).map(p => [p.name, +p.position.length().toFixed(4)]) : [],
+  hidden: PRIORITY.filter(q => document.querySelector("#bar " + q).style.display === "none").length, more: $("more").style.display !== "none" }),
+  click: (fx, fy) => { const r = renderer.domElement.getBoundingClientRect(), o = { button: 0, clientX: r.left + r.width * fx, clientY: r.top + r.height * fy, bubbles: true };
+    renderer.domElement.dispatchEvent(new PointerEvent("pointerdown", o)); renderer.domElement.dispatchEvent(new PointerEvent("pointerup", o)); return window.paneTest.state(); } };
 renderer.domElement.style.display = "none";
 say("把 3D 檔案拖進來，或按「開啟⋯」");
 post({ action: "paneReady" });
