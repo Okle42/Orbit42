@@ -101,7 +101,7 @@
 </div>
 <script>
 const $ = id => document.getElementById(id), now = () => performance.now();
-const post = o => { try { if (window.webkit?.messageHandlers?.ask) window.webkit.messageHandlers.ask.postMessage(o); } catch {} (window.askPosted ||= []).push(o); };
+const post = o => { try { if (window.webkit?.messageHandlers?.ask) window.webkit.messageHandlers.ask.postMessage(o); else if (window.chrome?.webview) window.chrome.webview.postMessage(o); } catch {} (window.askPosted ||= []).push(o); };      // Windows：WebView2（T1202124757）
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clip = (s, n) => s.length > n ? s.slice(0, n) + "⋯" : s;
 const LOCK = 500, UNDO = 3000, LATE = 2000, GHOST = 1500, RETRY = 8000;

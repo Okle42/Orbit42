@@ -470,6 +470,11 @@ sealed class OrbitApp
     async Task WatchAskCard()
     {
         if (login?.Visible == true || wins.Count == 0) return;
+        if (OrbitEmbed.AskFloatOn)                        // 浮層活著：答案卡浮在最上層，衛星不用讓位（剛讓位的放回來）
+        {
+            foreach (var w in wins.Values.Where(x => x.YieldingToAsk)) { w.YieldingToAsk = false; w.Visible = true; }
+            return;
+        }
         const string js = "(() => { const r = []; for (const id of ['askCard','askUndo','askDot']) { const e = document.getElementById(id); if (!e || !e.classList.contains('on')) continue; const b = e.getBoundingClientRect(); if (b.width && b.height) r.push([b.left,b.top,b.width,b.height]); } return JSON.stringify(r); })()";
         if (Unwrap(await OrbitEmbed.Eval(js)) is not { } s || JsonNode.Parse(s) is not JsonArray arr) return;
         var rects = arr.OfType<JsonArray>().Where(x => x.Count == 4).Select(x => { var r = Web(x.Select(y => (double)y!).ToArray()); r.Inflate(10, 10); return r; }).ToList();
@@ -494,6 +499,7 @@ sealed class OrbitApp
     void ApplyTheme(string name)
     {
         theme = name == "light" ? "light" : "dark";
+        OrbitEmbed.SetTheme(theme);                       // 答案卡浮層跟著換
         var scheme = theme == "light" ? CoreWebView2PreferredColorScheme.Light : CoreWebView2PreferredColorScheme.Dark;
         if (webEnv != null && login?.CoreWebView2 != null) login.CoreWebView2.Profile.PreferredColorScheme = scheme;
         foreach (var w in wins.Values) w.Dark = theme != "light";

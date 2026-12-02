@@ -25,6 +25,12 @@ public static class OrbitEmbed
 
     /// 球體網頁（Orbit42 要問答案卡位置、衛星可用範圍、播過場動畫）
     internal static SphereHost? Sphere { get; set; }
+    /// T1202124757 第 2 批：答案卡浮層（AskFloatHost）。AskFloatOn＝浮層說過 ready（球體不畫答案卡、衛星不用讓位）；不行了球體照畫，不可漏答
+    internal static AskFloatHost? Ask { get; set; }
+    public static bool AskFloatOn { get; internal set; }
+    /// 現在的深淺色（Orbit42 換深淺時設；浮層一載好就套）
+    public static string Theme { get; set; } = "dark";
+    public static void SetTheme(string name) { Theme = name == "light" ? "light" : "dark"; Ask?.SetTheme(Theme); }
 
     /// 在球體網頁跑一段 JS，回傳結果（JSON 字串；球體還沒好回 null）
     public static Task<string?> Eval(string js) => Sphere?.Eval(js) ?? Task.FromResult<string?>(null);

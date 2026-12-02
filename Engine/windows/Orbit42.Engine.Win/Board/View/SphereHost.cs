@@ -105,6 +105,7 @@ sealed class SphereHost : IDisposable
                     sent = null;
                     Flush();
                     PushPrefs();
+                    if (OrbitEmbed.AskFloatOn) Call("window.karaAskFloat", true);      // 浮層已經接手：球體不畫答案卡
                     return;
                 case "speak":
                     Speak(Str(m, "text") ?? "");
@@ -238,6 +239,7 @@ sealed class SphereHost : IDisposable
     public void Push(JsonObject o)
     {
         latest = o.ToJsonString();
+        OrbitEmbed.Ask?.Update(latest);           // 答案卡浮層用同一份資料
         Flush();
     }
 

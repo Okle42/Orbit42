@@ -526,6 +526,16 @@ sealed class BoardForm : Form
             sphere.View.Bounds = scroller.Bounds;
             Controls.Add(sphere.View);
             sphere.Start();
+            if (OrbitEmbed.Active && OrbitEmbed.Ask == null)       // T1202124757 第 2 批：答案卡浮在最上層（Mac AskFloat）
+            {
+                var ask = new AskFloatHost(this);
+                ask.ActionReceived += m => { try { BeginInvoke(() => OnSphereAction(m)); } catch { } };
+                ask.Alive += on => { try { BeginInvoke(() => { OrbitEmbed.AskFloatOn = on; sphere?.Call("window.karaAskFloat", on); }); } catch { } };
+                Controls.Add(ask.View);
+                ask.View.BringToFront();
+                OrbitEmbed.Ask = ask;
+                ask.Start();
+            }
         }
         if (office != null) office.View.Visible = on && visibleOnScreen;
         if (sphere != null)
@@ -638,9 +648,17 @@ sealed class BoardForm : Form
                 if (text.Length == 0) return;
                 if (BoardWindowTestMode) { Say($"測試：不送出「{text}」"); return; }
                 if (DemoCard(c)) { Say($"示範資料：不送出（{text.Length} 字）"); return; }
-                Run(() => BoardActions.Answer(c, text), msg => { Say(msg ?? "送不出去"); Refresh_(); });
+                var askId = Str(m, "askId");
+                Run(() => BoardActions.Answer(c, text), msg =>
+                {
+                    Say(msg ?? "送不出去"); Refresh_();
+                    if (askId != null) OrbitEmbed.Ask?.Result(c.SessionId, askId, msg ?? "送不出去");      // 浮層送的：結果回給它
+                });
                 return;
             }
+            case "askShow":          // 戰情列「● 等你答」：叫出浮層那一題
+                if (Str(m, "sessionId") is { } asid) OrbitEmbed.Ask?.Show(asid);
+                return;
             case "permit":
             {
                 // 同大樓的收件匣按鈕：寫回答檔，等著的 hook（orbit permit）讀到就回給 Claude Code
