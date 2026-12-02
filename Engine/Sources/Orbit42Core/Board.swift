@@ -498,7 +498,8 @@ public enum Board {
             out[out.count - 1].unused = t.lastActivity == nil && t.lastPrompt == nil   // 只有正在做事才有影分身，閒著不留幽靈
             // 10-20：動作／卡住原因／子 agent／token。同步子 agent 只在主 session 還沒停時算（停了還掛著＝被中斷的殘留）
             let waiting = col == .review && glows[s.pid] == .input
-            out[out.count - 1].activity = col == .active ? t.currentActivity : .none
+            // 「在等外部的事」也放進行中（CardRules.blockedColumn），但這一輪已經停了，不顯示「正在思考／跑指令」
+            out[out.count - 1].activity = col == .active && report?.isWaiting != true ? t.currentActivity : .none
             out[out.count - 1].blockedReason = t.blockedReason(waiting: waiting, stuck: col == .stuck)
             out[out.count - 1].subagents = t.subagents(includeSync: col == .active || col == .stuck || waiting)
             out[out.count - 1].tokens = t.tokens

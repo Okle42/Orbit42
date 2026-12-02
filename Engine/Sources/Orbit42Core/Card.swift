@@ -195,13 +195,21 @@ public enum CardRules {
         r.isWaiting ? "在等外部的事" + (r.summary.map { "：\($0)" } ?? "") : "AI 自報卡住：\(r.summary ?? "")"
     }
 
+    /// 自報 blocked 放哪一欄。12-02 Keng（T1202132950）：--status waiting（在等外部的事）不算卡住，
+    /// 放「進行中」寫「在等外部的事」——事情還在跑、只是在等回信／背景工作，不用秘書處理；
+    /// 巡檢（CaptainLink.alarmActions 看 .stuck）就不會報「卡住」、也不會為它叫醒秘書。真 blocked 照舊卡住。
+    /// 終端機的橘光不受影響（WorkState.settle 只看 status == .blocked）。
+    public static func blockedColumn(_ r: SelfReport) -> (BoardColumn, String) {
+        (r.isWaiting ? .active : .stuck, blockedReason(r))
+    }
+
     ///   - pending: 排隊中最早一題還沒回答的 --ask（Asks.swift）。不管 status（blocked 也算）、不管它還在工作中，都放「要你決定」
     public static func column(base: (BoardColumn, String), glow: WorkState?, report: SelfReport?, decision: Decision?,
                               lastPrompt: Date?, lastActivity: Date?, pending: PendingAsk? = nil) -> (BoardColumn, String) {
         if glow == .input { return base }                                       // 等你回答永遠最優先
         if let p = pending { return (.review, "要你決定：\(p.ask)") }            // 11-11：工作中事件、卡住自報都不能把問題蓋掉
         if base.0 == .active || base.0 == .stuck {
-            if let r = fresh(report, lastPrompt), r.status == .blocked { return (.stuck, blockedReason(r)) }
+            if let r = fresh(report, lastPrompt), r.status == .blocked { return blockedColumn(r) }
             return base
         }
         if let d = decision, d.at >= (lastActivity ?? .distantPast) {
@@ -213,7 +221,7 @@ public enum CardRules {
         guard let r = fresh(report, lastPrompt) else { return base }
         switch r.status {
         case .review: return (.review, r.ask.map { "要你決定：\($0)" } ?? "AI 請你看過")
-        case .blocked: return (.stuck, blockedReason(r))
+        case .blocked: return blockedColumn(r)
         case .done: return r.ask != nil ? (.review, "要你決定：\(r.ask!)") : (.done, "AI 自報完成")
         case .working: return base
         }
