@@ -30,7 +30,7 @@ static class HookCli
 {
     static readonly string[] HookCommands = { "brief", "title", "guard-push", "permit", "ctx-wrapup", "statusline", "tick" };
     public static bool Handles(string cmd) => cmd is "brief" or "card" or "title" or "guard-push" or "preview-check" or "names" or "captain" or "release"
-        or "permit" or "ctx-wrapup" or "statusline" or "roster" or "task" or "tasks" or "b1" or "tick" or "sat";
+        or "permit" or "ctx-wrapup" or "statusline" or "roster" or "task" or "tasks" or "b1" or "tick" or "sat" or "3d";
 
     /// 叫這個 hook／CLI 的 claude 行程（往上找第一個有 ~/.claude/sessions/<pid>.json 的祖先；Mac 的 Handover.claudePID）。
     /// Win32 的行程樹在 Program.cs，Main 開頭接上；測試裡是 null
