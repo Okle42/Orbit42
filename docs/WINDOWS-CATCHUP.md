@@ -75,6 +75,8 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
   ② 98e2bf2 搶前景紀錄 front.log＋`orbit front`
   ③ 9fe5562 單檔 ‹ › 不穿透（對照 Windows 面板：只有一張時 ‹ › 灰掉）
   ④ 635529f 在等不算卡住
+  ⑤ 3d34ca4（第 4 批剩下的，秘書 12-02 交代別漏）：attach 裡按 ← 進 agent view 看了別人，點自己的卡要在同一顆重新接回自己（Windows 要讀 attach 程序的命令列／畫面判斷它在看誰）
+  ⑥ 第 3 批剩下的（Keng 要全部追上）：網頁面板、爆炸圖、窄時「⋯」收合、點選零件、檔案改了自動重載、重開 App 開回面板、沒衛星時獨立 3D 視窗
 - Mac 上跑 C# 測試：`cd Engine/windows/tests/Orbit42.Engine.Tests && DOTNET_ROLL_FORWARD=Major dotnet test`（Mac 只有 .NET 9／10，測試專案是 net8.0）。
   Win App（WinForms／WebView2）Mac 上編不了，要到 Surface 編。
 - 同步到 Surface：`git archive --format=zip -o <暫存>/catchup.zip HEAD windows Engine/windows Web` → `scp` 到 Surface 的 `%TEMP%` → 解到 `C:\Users\An Kang\orbit-catchup`（已存在；改單檔可直接 scp 覆蓋）。
