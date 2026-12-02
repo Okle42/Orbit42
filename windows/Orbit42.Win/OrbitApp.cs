@@ -72,6 +72,7 @@ sealed partial class OrbitApp
             form.Controls.Add(login);
             login.BringToFront();
             CheckAccounts();
+            StartupEntry();
             var poll = new System.Windows.Forms.Timer { Interval = 3000 };          // 登入多半在瀏覽器完成：開著時每 3 秒重查
             poll.Tick += (_, _) => { if (login.Visible) CheckAccounts(); };
             poll.Start();
@@ -153,9 +154,48 @@ sealed partial class OrbitApp
         }
     }
 
+    /// e9884e8（Mac LoginOnce，T1202141419 待追①）：進入畫面只在第一次出現。進過 ⇒ 先不顯示登入畫面，背景查帳號：
+    /// 還有一家登入著就直接進（掉了的播報一句）；都沒登入才出進入畫面＋說明。測試實例要帶 ORBIT_TEST_LOGIN_SUITE 才走這條
+    static bool EnteredOnce => ReadPref("enteredOnce", false) || File.Exists(Path.Combine(OrbitPaths.Support, "satwindow.txt"));   // 舊使用者：有衛星位置檔就當作進過
+    void StartupEntry()
+    {
+        if (Test && !Env.ContainsKey("ORBIT_TEST_LOGIN_SUITE")) return;
+        if (!EnteredOnce || login == null) return;
+        login.Visible = false;
+        Task.Run(Accounts.Check).ContinueWith(t =>
+        {
+            try
+            {
+                form.BeginInvoke(() =>
+                {
+                    var list = t.Result ?? new();
+                    providers = list;
+                    if (login != null) Call(login, "window.orbitAccounts", new JsonArray(list.Select(p => (JsonNode?)p.Json()).ToArray()));
+                    var last = (ReadText("enteredBrains") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+                    var start = LoginOnce.Decide(true, last, list.Where(p => p.SignedIn).Select(p => p.Id), list.ToDictionary(p => p.Id, p => p.Name));
+                    Log($"startup entry → {start.Kind} lost={string.Join(",", start.Lost)}");
+                    if (start.Kind == LoginOnce.Kind.Enter)
+                    {
+                        Enter();
+                        if (LoginOnce.LostMessage(start.Lost) is { } msg) After(3000, () => Toast(msg));
+                    }
+                    else
+                    {
+                        ShowLogin();
+                        foreach (var ms in new[] { 0, 1000, 3000 }) After(Math.Max(1, ms), () => { if (login != null) Call(login, "window.loginNotice", LoginOnce.SignedOutMessage); });
+                    }
+                });
+            }
+            catch { }
+        });
+    }
+    static string? ReadText(string k) { try { return File.ReadAllText(PrefPath(k)).Trim(); } catch { return null; } }
+
     /// 進入：收起登入畫面，球體的「＋ 新衛星」只列登入過的大腦，上次的衛星開回來
     void Enter()
     {
+        // 記下按過「進入」與當時登入了哪幾家（下次打開直接進；掉了的會提醒）
+        try { WritePref("enteredOnce", true); File.WriteAllText(PrefPath("enteredBrains"), string.Join(",", providers.Where(p => p.SignedIn).Select(p => p.Id))); } catch { }
         foreach (var w in wins.Values) Animate(w, false);
         _ = OrbitEmbed.Eval("window.karaIntro && window.karaIntro()");
         if (login != null) login.Visible = false;
