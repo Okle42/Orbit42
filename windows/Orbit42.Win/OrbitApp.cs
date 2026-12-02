@@ -277,7 +277,7 @@ sealed class OrbitApp
             var name = NewSatellite(brain.Value, r.Cwd, r.Name);
             Log($"sat request {r.Id} → {brain.Value.Id()} {name}");
             Console.WriteLine($"sat request {r.Id} → {brain.Value.Id()} {name}");
-            SatRequest.Reply(r.Id, true, $"已在 Orbit42 開一顆 {brain.Value.Label()} 衛星：{name}（{r.Cwd ?? OrbitPaths.Home}）");
+            SatRequest.Reply(r.Id, true, $"已在 Orbit42 開一顆 {brain.Value.Label()} 衛星：{name}（{r.Cwd ?? ClaudeTrust.WorkDir}）");
         }
     }
 

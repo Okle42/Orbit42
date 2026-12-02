@@ -68,7 +68,7 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 ## 交接（接手的人從這裡開始）
 
 - 分支 `win/catch-up-a405b15`（從 main a405b15），在 worktree `~/github-repos/Orbit42/.claude/worktrees/fix-card-satellite-session`（沒 push；新 context 用 EnterWorktree path 進來接著做）。
-- 第 1 批、信任資料夾插單已完成、已實測（見下）。**下一步：第 2 批剩下的「從羅盤點開後方向鍵」與「答完還焦點」**（見「第 2 批」那節的排除清單與下一步）；之後第 3～5 批。
+- 第 1 批、信任資料夾插單、**第 2 批（答案卡浮層）都已完成、已在 Surface 實測**（見下）。**下一步：第 3 批**（先在卡片問 Keng STEP 轉檔要哪一條，見「第 3 批先查」），之後第 4、5 批。
 - Keng 12-02 決定：5 批全部做完再一次併；收尾時 rebase 到當時最新 main、補追新 commit、Surface 全套實測一次再交總件。
 - Mac 上跑 C# 測試：`cd Engine/windows/tests/Orbit42.Engine.Tests && DOTNET_ROLL_FORWARD=Major dotnet test`（Mac 只有 .NET 9／10，測試專案是 net8.0）。
   Win App（WinForms／WebView2）Mac 上編不了，要到 Surface 編。
@@ -77,7 +77,11 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 - Surface 上編譯（不安裝、不動螢幕）：`pwsh -NoProfile -File windows\pack.ps1 -NoInstall`。安裝實測：同一支不帶 -NoInstall，要放在彈到桌面的排程視窗裡跑（見 feedback_遠端操作要在對方螢幕可見）。
 - Keng 的 SID：`S-1-5-21-2211063637-1876050913-1992100990-1001`。截圖要 `SetProcessDpiAwarenessContext(-4)`，不然 150% 縮放只截到左上角；螢幕 2256×1504。
 - 遠端 PowerShell 有中文輸出：腳本開頭 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`，用 `-EncodedCommand`（UTF-16LE base64）送。
-- 第 3 批要先查：Mac 的 STEP 怎麼載（`ModelLoader`），Surface 有沒有對應的轉檔工具。第 4 批要先在 Surface 實測 Windows 版 Claude Code 有沒有 `--bg`／`attach`／`agents`。
+- 第 3、4 批的先查結果在「第 2 批」那節最後（STEP 轉檔三條路、Windows Claude Code 有 --bg／attach／agents）。
+- Surface 測試工具（Hana 12-02 版，腳本在 Mac 的 job 暫存、Surface `%TEMP%\orbit-agent`）：`start.ps1 -Demo 0|1 -Mode install|resident` 開排程跑 `agent.ps1`（桌面看得到的視窗安裝、帶 ORBIT_DEBUG／DevTools 9229 開 Orbit42，之後縮小常駐，讀 cmd.txt：`click x,y`／`keys 十六進位VK`／`wait ms`／`shot 名`／`fg`／`quit`）。
+  cmd.txt 刪不掉會重做 ⇒ 只處理比上次新的（LastWriteTime）。ssh 要帶 `-o ConnectTimeout=10 -o ServerAliveInterval=5`，不然偶爾卡住不回。
+  讀衛星終端機文字：DevTools `Runtime.evaluate` `window.orbitScreen(window.orbitTest.active())`；**Surface 的輸入法是注音**：按 z 打出「ㄈ」而且先停在組字（只在 xterm 的 `.xterm-helper-textarea` 裡、終端機緩衝區看不到），驗按鍵要讀那個 textarea 的 value。
+  測完用 `normal.ps1`（quit.request 正常結束、不帶偵錯開回來）並刪排程 Orbit42Hana。
 
 ## 實測紀錄
 
@@ -108,7 +112,20 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
   - 第 4 批先查（12-02）：Surface 的 Claude Code 2.1.334 **有** `--bg`／`attach`／`agents`／`logs`／`stop`，`claude agents --json` 列得出背景 session（pid、id、cwd、kind、status、state）⇒ 第 4 批做得成。
   - 第 3 批先查（12-02）：Mac `Sources/Orbit42/ModelWindow.swift`：stl/obj/ply/usd 直接讀；STEP/IGES/BREP/FCStd/3MF 走 `freecadcmd` + `cad_to_mesh.py` 轉 o42m；GLB/FBX/blend 走 Blender。
     Surface 上 FreeCAD、Blender 都沒裝（有 Python 3.11、winget）。選項：①照 Mac 用 FreeCAD（要裝、偵測不到就提示）②網頁裡 occt-import-js（WASM，免裝）③Windows 先不支援 STEP ⇒ 開工時在卡片問 Keng。GLB 用 three.js GLTFLoader 不用轉。
-  - 答完還焦點（d7c8e77）：還沒實測（示範卡作答不送出，BoardForm 在示範模式下也不回 askResult；要用真的題目測）。
+  - **14:44 Keng 確認 14:23 那段是他在試**。重裝 8946396 後：點羅盤 → 1 秒後按 → ⇒ **1/2 → 2/2 換題 ✓**（agent.log `page key ArrowRight armed=true`）；再 Esc 收起 → 點羅盤 → ← ⇒ 2/2 → 1/2 ✓、Esc 收起也有效 ✓。
+    結論：方向鍵靠 1d10f2d（剛點開 2 秒內的 blur 不算解除＋展開後再 MoveFocus）就好了；14:23:07 那次失焦是 Keng 當時在點。
+  - 答完還焦點，用真題目測（`orbit.exe sat new claude --name AskTest` 開測試衛星，用它的 CLAUDE_CODE_SESSION_ID 跑 `orbit.exe card --ask`，選項寫明是測試、回 OK 就好）：
+    - 先抓到一個更大的問題：**Windows 答案卡作答根本送不進 Orbit42 自己的衛星**——BoardActions.Answer 走 TermSend（AttachConsole 掛上對方主控台打字），
+      衛星是 ConPTY ⇒ `AccessDenied`；退而走 Peer 跨 session 訊息，又被衛星裡的 Claude Code 擋（bypass 模式「Held peer message … not delivered」）；答案卡過一會又跳回來。
+      修法（bd7fce3）：Win App 把 `BoardActions.TypeInto` 換成「session 是自己的衛星（SessionFile pid／ProcTree）就寫進它的 ConPTY 輸入：字、停 150ms、\r」，不是才走 TermSend。
+      實測：`BOARD answer 2e359ac4 term → Sent 已寫進衛星「AskTest」`，衛星收到「測試回答一…」並回 OK ✓（重測 4 次都送到）。
+    - 還焦點原本沒作用：點羅盤那一下 form.ActiveControl 已經是答案卡自己 ⇒ `back` 沒記到。修法（bd7fce3）：keepTop 每 300ms 用 GetGUIThreadInfo＋Control.FromChildHandle 記「答案卡以外最後拿鍵盤的控制項」，
+      答完（askFocusBack）且鍵盤還在答案卡裡才還；是 WebView2（衛星終端機）就 Focus()＋它的控制器 MoveFocus。
+      實測（5fa3586 版，最終版）：點終端機 → 稍後再答 → 點羅盤 → 按 1 作答 → 按 z ⇒ log `focusBack → WebView2「Orbit42」 in SatWindow inAsk=True`，400ms 後 `active=TEXTAREA.xterm-helper-textarea xtermTA=true hasFocus=true`，
+      DevTools 讀衛星 textarea＝「ㄈ」（注音的 z）✓。沒修前（14:50）同樣流程 z 進的是答案卡網頁（`page key z armed=false`）。
+    - 曾試在衛星頁加 `window.orbitFocusTerm()`（Web/index.html 共用），證實不需要（MoveFocus 後 xterm 就拿到），已拿掉，Web/index.html 沒動。
+    - 順手：`orbit sat new` 不帶 --cwd 時回報寫「C:\Users\An Kang」，實際開在 `~\Orbit42` ⇒ 回報改用 ClaudeTrust.WorkDir（只編譯過，下次安裝一起驗）。
+  - Surface 收尾（15:30）：Orbit42 用一般模式重開（不帶偵錯、不開 DevTools 埠），排程 Orbit42Hana 已刪；**AskTest 測試衛星還在**（session 2e359ac4，~\Orbit42，裡面只有 5 次「測試回答一」與 OK），輸入框已清空。
 - 測試工具（都已從 Surface 清掉，要用時照這個重建）：
   - 常駐小幫手（排程只開一次、隱藏）：讀 `%TEMP%\orbit-agent-cmd.txt` 一行一個 `click x,y`／`keys 25,27`（十六進位 VK）／`shot 名字`／`quit`，做完寫 ack。**不要每一步都開新排程**：每開一次 pwsh 就搶一次前景，按鍵會送丟或讓網頁 blur。
   - 送鍵時**不可單按放 Alt**（視窗會進選單模式，方向鍵被吃掉）。
