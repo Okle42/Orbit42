@@ -113,6 +113,7 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
         }
         login.runInTerminal = { [weak self] name, brain, cmd in self?.host.runCommand(name: name, brain: brain, command: cmd) }
         login.onEnter = { [weak self] list in self?.enter(list) }
+        startupEntry(test: test)            // 12-02 T1202161106：進過一次就不再出進入畫面（LoginOnce）
         host.onExited = { [weak self] _ in self?.login.check() }
         // 衛星終端機＝每顆衛星一個可以拖、可以調大小的小視窗（左上紅灰白三顆燈），可以同時開好幾個
         host.theme = themeNow
@@ -377,6 +378,7 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
 
     /// 進入：收起登入畫面，球體的「＋ 新衛星」只列登入過的大腦
     func enter(_ list: [Provider]) {
+        if let d = loginPrefs { LoginOnce.markEntered(d, signedIn: list.filter(\.signedIn).map(\.id)) }      // T1202161106
         hideAllSats()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in MainActor.assumeIsolated { self?.host.restore() } }   // 過場完把上次的衛星開回來
         // 過場：登入卡片往前飛出（網頁自己動）＋整個登入層淡出，同時球體從遠處拉近打開

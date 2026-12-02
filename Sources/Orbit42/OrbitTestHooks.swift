@@ -44,6 +44,7 @@ extension OrbitWindow {
         runArrowSwitchTest(env, test: test)   // ArrowSwitchTest.swift：3D 面板 ‹ › 和 ← → 只換檔，不放大別顆、不全部收起
         runArrowSingleTest(env, test: test)   // ArrowSingleTest.swift：只開一個檔時灰掉的 ‹ › 和工具列空白不穿到後面的衛星
         runFrontWatchTest(env, test: test)    // FrontWatchTest.swift：搶前景紀錄（送通知、不真的換前景）
+        runLoginOnceTest(env, test: test)     // LoginOnceTest.swift：進入畫面只出現一次（first／second／signedout）
         runDropTest(env, test: test)          // DropTest.swift：拖檔案進衛星終端機＝貼上路徑
         runRecolorTest(env, test: test)       // RecolorTest.swift：切深淺色時舊輸出的真彩色字跟著換
         runCopyPasteTest(env, test: test)    // CopyPasteTest.swift：衛星終端機 ⌘C／⌘V（含滑過換聚焦）

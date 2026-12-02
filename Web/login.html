@@ -74,6 +74,7 @@
   <div class="brand">OKLE<b>42</b> <span class="bdim">· ORBIT<b>42</b></span></div>
   <h1 id="t">用你的 AI 帳號登入</h1>
   <p class="sub">每一家都是用你自己的帳號和額度。登入後，那一家的 AI 就能變成智能體旁的衛星。</p>
+  <p id="notice" class="sub" role="status" hidden style="color: var(--warn, #d9822b)"></p>
   <div id="me" class="me" hidden></div>
   <div class="group" id="aiGroup" hidden>各家 AI 帳號</div>
   <div id="list"><div class="row"><span></span><span class="st"><span class="spin"></span> 檢查中⋯</span><span></span></div></div>
@@ -128,6 +129,8 @@ document.getElementById("me").onclick = e => {
   b.innerHTML = `<span class="spin"></span>`; b.disabled = true; post({ action: b.dataset.me });
 };
 // 回到帳號頁：卡片重新進場
+// 12-02 T1202161106：之後打開都直接進球體，只有登入全失效才回到這頁 ⇒ 說明為什麼又看到它
+window.loginNotice = t => { const n = document.getElementById("notice"); n.textContent = t || ""; n.hidden = !t; };
 window.loginShow = () => { document.body.classList.remove("leaving"); const c = document.querySelector(".card"); c.style.animation = "none"; void c.offsetWidth; c.style.animation = ""; };
 post({ action: "check" });
 </script>
