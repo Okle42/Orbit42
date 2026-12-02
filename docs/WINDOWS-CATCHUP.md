@@ -71,13 +71,14 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 - 第 1 批、信任資料夾插單、**第 2 批（答案卡浮層）都已完成、已在 Surface 實測**（見下）。**第 3 批大部分完成**（見「第 3 批」節的還沒做清單）；**第 4 批也完成**（見「第 4 批」節）；**下一步：第 5 批**（晨報、匿名統計、回報問題、downloads、別家額度＋上面「收尾時一起追」那 4 顆），最後 rebase 最新 main、Surface 全套實測。
 - Keng 12-02 決定：5 批全部做完再一次併；收尾時 rebase 到當時最新 main、補追新 commit、Surface 全套實測一次再交總件。
 - Keng 12-02（秘書轉）：「照順序一路做到第 5 批，我不用盯」⇒ 批與批之間不再問下一步；只有要裝新軟體、要花錢、要動他的檔案才在卡片問。最後 rebase 到最新 main（12-02 晚是 0959f8c）、Surface 全套實測後交總件。
+- 第 5 批規格：`docs/WINDOWS-BATCH5-SPEC.md`（含要 Keng 決定的：統計的 OS／arch 欄位、晨報行事曆與語音）。
 - **第 5 批收尾時一起追的 Mac main 新 commit**（秘書 12-02 交代，不插單）：
   ① e9884e8 進入畫面只在第一次出現（Web/login.html 加 `window.loginNotice`、`orbit.enteredOnce` 記號；細節看 commit）
   ② 98e2bf2 搶前景紀錄 front.log＋`orbit front`
   ③ 9fe5562 單檔 ‹ › 不穿透（對照 Windows 面板：只有一張時 ‹ › 灰掉）
   ④ 635529f 在等不算卡住
   ⑤ 3d34ca4（第 4 批剩下的，秘書 12-02 交代別漏）：attach 裡按 ← 進 agent view 看了別人，點自己的卡要在同一顆重新接回自己（Windows 要讀 attach 程序的命令列／畫面判斷它在看誰）
-  ⑥ 第 3 批剩下的（Keng 要全部追上）：網頁面板、爆炸圖、窄時「⋯」收合、點選零件、檔案改了自動重載、重開 App 開回面板、沒衛星時獨立 3D 視窗
+  ⑥ 第 3 批剩下的（Keng 要全部追上）：~~網頁面板~~（cf72c26／80c7b26 完成：Surface 17:12 `orbit 3d https://example.com` 開在 Pane3D 的網頁面板、標題列「3D」「網頁」兩顆鈕切換 ✓）、爆炸圖、窄時「⋯」收合、點選零件、檔案改了自動重載、重開 App 開回面板、沒衛星時獨立 3D 視窗
 - Mac 上跑 C# 測試：`cd Engine/windows/tests/Orbit42.Engine.Tests && DOTNET_ROLL_FORWARD=Major dotnet test`（Mac 只有 .NET 9／10，測試專案是 net8.0）。
   Win App（WinForms／WebView2）Mac 上編不了，要到 Surface 編。
 - 同步到 Surface：`git archive --format=zip -o <暫存>/catchup.zip HEAD windows Engine/windows Web` → `scp` 到 Surface 的 `%TEMP%` → 解到 `C:\Users\An Kang\orbit-catchup`（已存在；改單檔可直接 scp 覆蓋）。
