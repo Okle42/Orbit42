@@ -187,6 +187,16 @@ static partial class CaptainLink
     /// 內建規則（不看 preview.tsv；同 Mac）
     static List<Rule> Builtin => new() { new Rule(OpaqueRule, true, "^" + Unwrap.Opaque), new Rule(InternalRule, true, "^‹orbit 內部指令›") };
     static readonly HashSet<string> AiCommands = new() { "card", "task", "tasks", "roster", "captain", "asks", "b1", "names", "role", "release", "preview-check", "caps", "web", "guard", "help" };
+    /// T1201223327 移植（Keng 12-01「只讓秘書能開新衛星，組員不行」）：orbit sat 不放進 AiCommands，照內部指令擋；
+    /// 看板秘書（CaptainStore.Captain）跑 ⇒ Pass（guard-push 本來就不擋秘書）；其他組員 ⇒ Ticket（照舊擋、走放行單）；
+    /// 讀不到是誰（hook 沒帶 session_id）⇒ Deny，不可因為沒有身分就整段不檢查而放行。指令裡沒有 orbit sat ⇒ null
+    public enum SatGate { Pass, Ticket, Deny }
+    public static SatGate? SatGateOf(string cmd, string? sid, string? captain)
+    {
+        if (!SegmentPairs(cmd).Any(p => p.Norm == "‹orbit 內部指令›sat")) return null;
+        if (string.IsNullOrEmpty(sid)) return SatGate.Deny;
+        return !string.IsNullOrEmpty(captain) && sid == captain ? SatGate.Pass : SatGate.Ticket;
+    }
     static string? InternalOrbit(string s)
     {
         if (!IsOrbit(s)) return null;
@@ -328,7 +338,10 @@ static partial class CaptainLink
         return $"⛔️ 這個指令需要放行才能跑（{string.Join("、", item.Kinds)}，單號 {item.Id}）。已通知秘書，不要重試、不要換寫法繞過，也不要自己跑 orbit release。\n"
             + $"要放行請秘書轉述{owner}的決定（秘書跑 orbit release {item.Id}），或{owner}在這個 session 打：放行！{item.Id}（要用打的、要有驚嘆號；說「部署」「push」不算，語音聽寫通常沒有驚嘆號）。放行後再跑一次同一個指令（30 分鐘內有效、只能用一次）。\n"
             + (item.Kinds.Contains(OpaqueRule) ? "這次是看不出要跑什麼：請把當指令用的變數、eval、sh -c \"$變數\"、管線餵給 sh 這類寫法，換成實際的指令直接寫出來再跑，就會照內容判斷（這不算繞過）。\n" : "")
-            + "等的時候用 orbit card --status blocked 回報卡在哪；能改用暫存區（scratchpad、/tmp）的就改用。";
+            + (CaptainStore.Captain() == item.Sid ? "等的時候用 orbit card --status blocked 回報卡在哪"
+               // T1130205236：組員卡也放「放行！單號」⇒ 同一張單在使用者面前出現兩次、按兩次
+               : $"等的時候只發 orbit card --status blocked 狀態卡說卡在哪；卡片 --ask 不要放「放行！{item.Id}」選項，由秘書那邊問")
+            + "；能改用暫存區（scratchpad、/tmp）的就改用。";
     }
 
     /// 擋下：立即送秘書

@@ -150,6 +150,7 @@ static class CaptainInbox
         {
             ["at"] = HookJson.Iso(now), ["id"] = it.Id, ["by"] = by, ["byName"] = byName, ["target"] = it.Sid, ["summary"] = it.Text, ["source"] = source,
         }));
+        ReleaseWithdraw.Sweep(new[] { it.Id }, byName, now);     // T1130205236：別張卡上同一張單的「放行！」選項當下撤掉
         return it;
     }
 
@@ -199,7 +200,10 @@ static class CaptainInbox
                 if (xs.Count != 1) return Miss(xs.Count == 0 ? "沒有單可放" : $"有 {xs.Count} 張單在等，要寫單號");
                 return Release(xs[0].Id, sid, by, byName, source, now) is { } one ? (one, null, null) : Miss("找不到單");
             case "id":
-                return Release(v, sid, by, byName, source, now) is { } it ? (it, null, null) : Miss($"找不到單號 {v}（打錯、別的 session 的、已放行過、或超過一天）");
+                if (Release(v, sid, by, byName, source, now) is { } it) return (it, null, null);
+                // T1130205236：已經放行過的（例如在另一張卡上按過）明講，不說找不到
+                if (ReleaseWithdraw.AlreadyReleased(v, now) is { } done) return Miss(done + "（這次沒有再放行一次；剛才被擋的指令放行後 30 分鐘內可以重跑一次）");
+                return Miss($"找不到單號 {v}（打錯、別的 session 的、或超過一天）");
             case "kind":
                 RecordAnswer(sid, text, question, now);
                 return (null, v, null);
@@ -342,7 +346,10 @@ static partial class CaptainStore
         return $"""
             [Orbit42] 你現在是秘書。使用者把任務丟給你，你決定交給哪個 session 做，自己不下去做細節（保持 context 乾淨，才能一直當秘書）。
             1. 先看名冊："{orbit}" roster（每個 session 的名字、專案、在做什麼、閒置或忙、ctx、同專案重工警告）。
-            2. 選人：同一個專案只交給一個 session（有人在做那個專案就交給它，不要再開）；名冊上 ctx 已到 token 門檻（orbit roster 會標 ctx Nk）的不要再派；沒有合適的就請使用者開新的或用看板「新任務⋯」。
+            2. 選人：同一個專案只交給一個 session（有人在做那個專案就交給它，不要再開；一個組員一次只做一個專案）；名冊上 ctx 已到 token 門檻（目前 {ContextGuard.TokenLimit / 1000}k，board.ctxTokens；orbit roster 會標 ctx Nk）的不要再派。
+               要派的人已經被關掉、名冊找不到，或沒有合適的人：不要叫{owner}自己開。你自己開一個看得到的衛星終端機：
+               "{orbit}" sat new claude --cwd <專案資料夾> --name <英文名>（會在 Orbit42 開出衛星；Orbit42 沒開著會說沒開成）。
+               看板可能會把它改名：開好後用 "{orbit}" names 查到它現在的名字，再 task add --to <那個名字>。
             3. 派工："{orbit}" task add --to <英文名，例如 Chris> --text "<任務：目標、判準、交什麼>" —— 會建單並直接送進對方收件匣。
                接力（A 做完自動交給 B）：再加 --then-to <B 的名字> --then "<B 要做的事>"，A 回報完成時看板會把 A 的回報附上、自動派給 B。
                直送失敗時它會印出全文，改用 SendMessage（to＝英文名，例如 Chris；名字固定，不會跟著對方在做的事變）送。

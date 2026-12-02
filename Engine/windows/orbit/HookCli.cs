@@ -30,7 +30,7 @@ static class HookCli
 {
     static readonly string[] HookCommands = { "brief", "title", "guard-push", "permit", "ctx-wrapup", "statusline", "tick" };
     public static bool Handles(string cmd) => cmd is "brief" or "card" or "title" or "guard-push" or "preview-check" or "names" or "captain" or "release"
-        or "permit" or "ctx-wrapup" or "statusline" or "roster" or "task" or "tasks" or "b1" or "tick";
+        or "permit" or "ctx-wrapup" or "statusline" or "roster" or "task" or "tasks" or "b1" or "tick" or "sat";
 
     /// 叫這個 hook／CLI 的 claude 行程（往上找第一個有 ~/.claude/sessions/<pid>.json 的祖先；Mac 的 Handover.claudePID）。
     /// Win32 的行程樹在 Program.cs，Main 開頭接上；測試裡是 null
@@ -96,6 +96,8 @@ static class HookCli
                 case "tick":
                     Tick(args.Contains("--fresh"), now, OrbitPath);
                     return 0;
+                case "sat":
+                    return Report(SatCli(args.Skip(1).ToList(), Directory.GetCurrentDirectory(), r => r.Write(), id => SatRequest.WaitReply(id)));
             }
         }
         catch (Exception e)
@@ -126,6 +128,33 @@ static class HookCli
     static void Out(string s) { if (s.Length == 0) return; using var o = Console.OpenStandardOutput(); o.Write(Encoding.UTF8.GetBytes(s)); }
     static void Err(string s) { if (s.Length == 0) return; using var o = Console.OpenStandardError(); o.Write(Encoding.UTF8.GetBytes(s)); }
     static int Report((int Code, string Out, string Err) r) { Out(r.Out); Err(r.Err); return r.Code; }
+
+    // MARK: sat（T1202124757：Mac orbit sat new 的移植）
+
+    const string SatUsage = "用法：orbit sat new <claude|chatgpt|antigravity> [--cwd 資料夾] [--name 名字]\n";
+    /// orbit sat new：寫請求給 Orbit42（SatRequest），等它開好回報；Orbit42 沒在跑就說沒開成。write／wait 測試換掉
+    public static (int Code, string Out, string Err) SatCli(List<string> a, string cwdNow, Action<SatRequest> write, Func<string, (bool Ok, string Message)?> wait)
+    {
+        if (a.Count < 2 || a[0] != "new" || SatRequest.BrainOf(a[1]) is not { } brain) return (2, "", SatUsage);
+        string? cwd = null, name = null;
+        for (int i = 2; i < a.Count; i += 2)
+        {
+            var v = i + 1 < a.Count ? a[i + 1] : null;
+            if (a[i] == "--cwd" && v != null) cwd = v;
+            else if (a[i] == "--name" && v != null) name = v;
+            else return (2, "", $"看不懂的參數：{a[i]}\n" + SatUsage);
+        }
+        if (cwd != null)
+        {
+            var full = Path.GetFullPath(cwd.StartsWith('~') ? HookPaths.Home + cwd[1..] : cwd, cwdNow);
+            if (!Directory.Exists(full)) return (1, "", $"沒有這個資料夾：{full}\n");
+            cwd = full;
+        }
+        var r = new SatRequest { Brain = brain, Cwd = cwd, Name = SatRequest.CleanName(name) };
+        try { write(r); } catch (Exception e) { return (1, "", $"寫不進請求：{e.Message}\n"); }
+        if (wait(r.Id) is not { } got) return (1, "沒開成：Orbit42 沒在跑，或還是不會這個指令的舊版（8 秒內沒回應）\n", "");
+        return (got.Ok ? 0 : 1, got.Message + "\n", "");
+    }
 
     static JsonObject? HookInput(string? stdin) => HookJson.Parse(stdin) as JsonObject;
 
@@ -233,6 +262,16 @@ static class HookCli
         var sid = o.Str("session_id");
         var cwd = o.Str("cwd") ?? Directory.GetCurrentDirectory();
         var captain = CaptainStore.Captain();
+        // T1201223327：orbit sat（開新衛星）只有秘書能用；讀不到是哪個 session 叫的 ⇒ 直接擋（下面整段要有 session_id 才會檢查）
+        if (!IsReviewer && CaptainLink.SatGateOf(cmd, sid, captain) == CaptainLink.SatGate.Deny)
+            return HookJson.Text(new JsonObject
+            {
+                ["hookSpecificOutput"] = new JsonObject
+                {
+                    ["hookEventName"] = "PreToolUse", ["permissionDecision"] = "deny",
+                    ["permissionDecisionReason"] = "⛔️ orbit sat（開新衛星）只有秘書能用；這次讀不到是哪個 session 在叫，所以擋下。要開新組員請交給秘書。",
+                },
+            });
         if (!IsReviewer && sid != null && captain != sid)     // 秘書自己不擋不預告（秘書只審不做）
         {
             var hs = CaptainLink.Hits(cmd, CaptainLink.LoadRules());
@@ -381,7 +420,9 @@ static class HookCli
         if (sid == null || CaptainStore.Captain() != sid)
             return (1, "", "只有現任秘書能放行。使用者要放行，請在被擋的那個 session 打「放行！單號」。\n");
         if (CaptainInbox.Release(id, null, sid, Nicknames.CaptainTitle, "release 指令", now) is not { } i)
-            return (1, "", $"找不到等放行的單號 {id}（打錯、已放行過、或超過 24 小時）\n");
+            return ReleaseWithdraw.AlreadyReleased(id, now) is { } done
+                ? (0, done + "（這次沒有再放行）\n", "")                      // T1130205236
+                : (1, "", $"找不到等放行的單號 {id}（打錯、或超過 24 小時）\n");
         if (Peer.Find(i.Sid) is { } r)
             Peer.Send(r, $"【已放行 {i.Id}】秘書轉述使用者的決定放行了：{i.Text}。現在可以再跑一次剛才被擋下的同一個指令（30 分鐘內、只能用一次）。", "Orbit42（動作預告）");
         return (0, $"已放行 {i.Id}：{CaptainLink.Label(i.Name, i.Project)}・{i.Text}（30 分鐘內、限一次）\n", "");

@@ -18,6 +18,7 @@
     <Compile Include="..\..\Orbit42.Engine.Win\Log.cs" Link="Log.cs" />
     <Compile Include="..\..\Orbit42.Engine.Win\WorkState.cs" Link="WorkState.cs" />
     <Compile Include="..\..\Shared\Wire.cs" Link="Wire.cs" />
+    <Compile Include="..\..\Shared\SatRequest.cs" Link="SatRequest.cs" />
     <!-- W5 hook 端（orbit card／title／guard-push）：純邏輯都在 orbit\Core，HookCli 只讀寫 stdin／stdout -->
     <Compile Include="..\..\orbit\Core\*.cs" LinkBase="Hooks" />
     <Compile Include="..\..\orbit\HookCli.cs" Link="Hooks\HookCli.cs" />

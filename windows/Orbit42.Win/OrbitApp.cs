@@ -72,7 +72,7 @@ sealed class OrbitApp
             poll.Tick += (_, _) => { if (login.Visible) CheckAccounts(); };
             poll.Start();
             flushTimer.Tick += (_, _) => Flush(); flushTimer.Start();
-            tick.Tick += (_, _) => { PushSats(); MarkSecretary(); QuitRequested(); }; tick.Start();
+            tick.Tick += (_, _) => { PushSats(); MarkSecretary(); QuitRequested(); ServeSatRequests(); }; tick.Start();
             askTimer.Tick += async (_, _) => await WatchAskCard(); askTimer.Start();
             form.Resize += (_, _) => { foreach (var x in wins.Values.Where(x => x.Visible)) x.Bounds = SatWindow.Fit(x.Bounds, form.ClientRectangle); };
             Log($"attach ok web={OrbitPaths.WebDir} test={Test}");
@@ -180,6 +180,7 @@ sealed class OrbitApp
     void Command(string cmd)
     {
         if (cmd == "fullscreen") ToggleFullscreen();
+        else if (cmd == "hideSats") HideAllSats();          // 點球體空白處（c0d3bb8／e334bd1 移植）
         else if (cmd.StartsWith("theme:")) ApplyTheme(cmd[6..]);
         else if (cmd.StartsWith("arrangeSats"))
         {
@@ -187,6 +188,30 @@ sealed class OrbitApp
             ArrangeSats(v.Length == 4 && v.All(double.IsFinite) ? Web(v) : null);
         }
     }
+
+    /// 點球體空白處（Mac e334bd1，Keng 11-30 選的簡單規則）：有收起的就一律全叫回來（位置大小原樣放回），不管中間誰打開過；
+    /// 沒有收起的 ⇒ 把開著的全部收下去、記住位置。每一下寫 blank.log
+    readonly List<string> tucked = new();
+    readonly Dictionary<string, Rectangle> tuckedBounds = new();
+    void HideAllSats()
+    {
+        var back = tucked.Where(wins.ContainsKey).ToList();
+        if (back.Count > 0)
+        {
+            var open = wins.Count(kv => kv.Value.Visible);
+            tucked.Clear();
+            BlankLog($"點空白：叫回 {back.Count} 顆" + (open > 0 ? $"（中間開著的 {open} 顆照留）" : ""));
+            foreach (var id in back) { ShowSat(id); if (tuckedBounds.TryGetValue(id, out var b) && wins.TryGetValue(id, out var w)) w.Place(b); }
+            tuckedBounds.Clear();
+            return;
+        }
+        var shown = wins.Where(kv => kv.Value.Visible).Select(kv => kv.Key).ToList();
+        tucked.AddRange(shown);
+        foreach (var id in shown) tuckedBounds[id] = wins[id].Bounds;
+        BlankLog($"點空白：收起 {shown.Count} 顆");
+        foreach (var id in shown) Animate(wins[id], false);
+    }
+    static void BlankLog(string s) { try { File.AppendAllText(Path.Combine(OrbitPaths.Support, "blank.log"), $"{DateTime.Now:MM-dd HH:mm:ss.fff} {s}\r\n"); } catch { } }
 
     /// 點到球上的衛星：Orbit42 開的（終端機是我們的）就打開它的小視窗；其他回 false（照舊跳到那個視窗）
     bool OpenSession(OrbitEmbed.SessionRef r)
@@ -196,10 +221,32 @@ sealed class OrbitApp
         return false;
     }
 
-    void NewSatellite(Brain b)
+    /// cwd／name：orbit sat new 帶來的（T1202124757，Mac 11-29 sat new 的移植）；Claude 的名字也交給 claude -n，看板上就叫這個名字
+    string NewSatellite(Brain b, string? cwd = null, string? name = null)
     {
         int n = counter.GetValueOrDefault(b) + 1; counter[b] = n;
-        Add(new Satellite(NewId(), $"{b.Label()} {n}", b, OrbitPaths.Home, b.Command()));
+        var label = name ?? $"{b.Label()} {n}";
+        var cmd = b.Command() + (b == Brain.Claude && name != null ? $" -n \"{name.Replace("\"", "")}\"" : "");
+        Add(new Satellite(NewId(), label, b, cwd ?? OrbitPaths.Home, cmd));
+        return label;
+    }
+
+    /// orbit sat new 的請求（sat-requests\<id>.json，每秒看一次）：照「＋ 新衛星」開，開好寫 <id>.done 回報。
+    /// 螢幕外測試只在指定了 ORBIT_SATREQ_DIR 時才收（不搶真的 Orbit42 的請求）
+    static bool ServesSatRequests => !Test || Env.ContainsKey("ORBIT_SATREQ_DIR");
+    void ServeSatRequests()
+    {
+        if (!ServesSatRequests || form == null || login?.Visible == true) return;     // 還在登入畫面：請求留著（60 秒內進來還會開）
+        foreach (var r in SatRequest.TakeAll())
+        {
+            var brain = r.Brain switch { "claude" => Brain.Claude, "codex" => Brain.Codex, "gemini" => Brain.Gemini, _ => (Brain?)null };
+            if (brain == null) { SatRequest.Reply(r.Id, false, $"沒開：不認得「{r.Brain}」"); continue; }
+            if (r.Cwd != null && !Directory.Exists(r.Cwd)) { SatRequest.Reply(r.Id, false, $"沒開：沒有這個資料夾 {r.Cwd}"); continue; }
+            var name = NewSatellite(brain.Value, r.Cwd, r.Name);
+            Log($"sat request {r.Id} → {brain.Value.Id()} {name}");
+            Console.WriteLine($"sat request {r.Id} → {brain.Value.Id()} {name}");
+            SatRequest.Reply(r.Id, true, $"已在 Orbit42 開一顆 {brain.Value.Label()} 衛星：{name}（{r.Cwd ?? OrbitPaths.Home}）");
+        }
     }
 
     /// 登入／安裝：開一個終端機小視窗跑那一家的官方指令（結束後登入畫面重查）
@@ -223,6 +270,8 @@ sealed class OrbitApp
         {
             case "ready":
                 if (from == null) return;
+                // 3649f67：網頁還在載入時切深淺色，那次 orbitTheme 打不到 ⇒ 載好時照現在的再對一次（一樣就不動）
+                Call(v, "window.orbitTheme", theme);
                 Call(v, "window.orbitSats", SatList());
                 Call(v, "window.orbitOpened", from);
                 break;
@@ -545,6 +594,12 @@ sealed class OrbitApp
 
     void TestHooks()
     {
+        // 314d104：測試實例一律有存活上限（ORBIT_TEST_MAX_SEC，預設 600 秒；0＝不限），忘了結束不會把視窗留在使用者螢幕
+        if (Test)
+        {
+            var max = int.TryParse(Env.GetValueOrDefault("ORBIT_TEST_MAX_SEC"), out var sec) ? sec : 600;
+            if (max > 0) After(max * 1000, () => { Console.WriteLine($"test instance: {max}s limit reached, quitting"); Quit(); });
+        }
         if (Env.GetValueOrDefault("ORBIT_TEST_LOGIN_SHOT") is { Length: > 0 } shot)
             After(8000, async () =>
             {
