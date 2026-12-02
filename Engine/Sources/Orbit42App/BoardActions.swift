@@ -450,6 +450,7 @@ enum BoardActions {
     }
 
     static func focus(pid: Int32) -> Bool {
+        FrontLog.note("看板：叫出終端機 pid \(pid)")      // T1202160349
         guard let p = Engine.current?.placement(forPID: pid),
               let el = AXQuery.element(pid: p.pid, wid: p.wid) else { return false }
         NSRunningApplication(processIdentifier: p.pid)?.activateCompat()

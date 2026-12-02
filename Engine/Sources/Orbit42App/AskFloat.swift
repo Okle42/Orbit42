@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import Orbit42Core
 
 // 11-25 Keng：答案卡浮在 Orbit42 主視窗最上層（所有衛星終端機、3D／網頁面板都蓋不住）。失敗點清單：docs/ask-float.md
 // 衛星是主視窗的 subview ⇒ 這裡也是一個 subview（ask.html），宿主放在最上面、命中測試優先問它。不另開視窗、不設系統置頂。
@@ -127,6 +128,7 @@ public final class AskFloat: NSObject, WKScriptMessageHandler, WKNavigationDeleg
         guard mayExpand(now: t ?? now) else {
             wantTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.tryExpand() } }; return
         }
+        FrontLog.note("答案卡自動跳出")      // T1202160349
         autoAt = now; js("window.askGo && window.askGo()")
     }
     private var seen: [String] = []
@@ -389,6 +391,7 @@ public final class AskFloat: NSObject, WKScriptMessageHandler, WKNavigationDeleg
     private weak var backWindow: NSWindow?
     func takeKeys() {
         guard let w = webView.window, !webView.isHidden, mode == "card", now - webView.clickAt < Self.clickWindow || (now - autoAt < Self.clickWindow && mayExpand(now: now)) else { return }
+        FrontLog.note(now - webView.clickAt < Self.clickWindow ? "答案卡：點羅盤展開拿鍵盤" : "答案卡：自動展開拿鍵盤")      // T1202160349
         if !w.isKeyWindow { if let k = NSApp?.keyWindow, k !== w { backWindow = k }; w.makeKey() }
         guard w.firstResponder !== webView else { return }
         webView.granted = true; defer { webView.granted = false }

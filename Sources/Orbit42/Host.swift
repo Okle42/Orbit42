@@ -861,6 +861,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             var m: [String: Any] = ["action": "new", "brain": brain.rawValue]
             if let cwd { m["cwd"] = cwd }
             if let n = r.name { m["name"] = n }
+            FrontLog.note("orbit sat new \(brain.rawValue)", who: r.name)      // T1202160349
             lastNew = nil
             userContentController(WKUserContentController(), didReceive: FakeMessage(m))
             let name = lastNew?.1 ?? brain.label

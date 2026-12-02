@@ -907,6 +907,7 @@ extension OrbitWindow {
     /// scripts/orbit3d 送來的一筆（測試直接呼叫這裡，不走系統廣播）
     /// kind：file／web 開；close 關（path＝檔案或 all）。replace：先關掉同一系列的舊版（ViewFiles.family）再開（T1130215434）
     func openFromScript(_ path: String, sat: String, job: String, kind: String, replace: Bool = false) {
+        FrontLog.note("orbit 3d（\(kind)）", who: frontWho(sat: sat, job: job))      // T1202160349 搶前景紀錄
         if kind == "close" { closeFromScript(path, sat: sat, job: job); return }
         autoOpen {                     // 背景 AI 叫出來的：不算使用者動過（點空白收起後照樣叫得回來，T1130004147）
             if kind == "web" { if let u = WebPane.parse(path) { openWeb(u, sat: sat, job: job) } }
