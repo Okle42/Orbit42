@@ -33,7 +33,9 @@ static class Accounts
         new() { Id = "codex", Name = "ChatGPT", Company = "OpenAI", Cli = "codex", Login = "codex login", Install = "npm install -g @openai/codex" },
         // Antigravity CLI（2026-05 取代 Gemini CLI）沒有獨立的登入指令：第一次開就用 Google 登入
         new() { Id = "gemini", Name = "Antigravity", Company = "Google", Cli = "agy", Login = "agy" },
-        new() { Id = "grok", Name = "Grok", Company = "xAI", Cli = "grok", Available = false },
+        // 12-03（Mac d84138d）：xAI 官方 Grok Build。Windows 用 PowerShell 安裝程式（grok.exe 放 %USERPROFILE%\.grok\bin）；登入後存 ~\.grok\auth.json
+        new() { Id = "grok", Name = "Grok", Company = "xAI", Cli = "grok", Login = "grok login",
+                Install = "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://x.ai/cli/install.ps1 | iex\"" },
     };
 
     /// 背景跑：幾個查詢，什麼都不改
@@ -44,7 +46,8 @@ static class Accounts
         foreach (var p in list)
         {
             if (!p.Available) continue;
-            p.Installed = Run($"where {p.Cli}").Length > 0;
+            p.Installed = Run($"where {p.Cli}").Length > 0 || (p.Id == "grok" && File.Exists(Brains.GrokBin));
+            if (p.Id == "grok" && File.Exists(Brains.GrokBin)) p.Login = $"\"{Brains.GrokBin}\" login";      // 剛裝好、PATH 還沒更新也登入得了
             if (!p.Installed) continue;
             switch (p.Id)
             {
@@ -69,6 +72,9 @@ static class Accounts
                     break;
                 case "codex":
                     p.SignedIn = File.Exists(Path.Combine(home, ".codex", "auth.json"));
+                    break;
+                case "grok":
+                    p.SignedIn = File.Exists(Path.Combine(home, ".grok", "auth.json")) || Environment.GetEnvironmentVariable("XAI_API_KEY") is { Length: > 0 };
                     break;
             }
         }

@@ -25,6 +25,7 @@ sealed class SatRequest
         "claude" => "claude",
         "chatgpt" or "codex" or "gpt" or "openai" => "codex",
         "antigravity" or "agy" or "gemini" or "google" => "gemini",
+        "grok" or "xai" or "x.ai" => "grok",                 // 12-03（Mac d84138d）
         _ => null,
     };
     /// 名字只留一行、去掉引號，最多 40 字

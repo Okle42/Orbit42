@@ -317,7 +317,7 @@ sealed partial class OrbitApp
         if (!ServesSatRequests || form == null || login?.Visible == true) return;     // 還在登入畫面：請求留著（60 秒內進來還會開）
         foreach (var r in SatRequest.TakeAll())
         {
-            var brain = r.Brain switch { "claude" => Brain.Claude, "codex" => Brain.Codex, "gemini" => Brain.Gemini, _ => (Brain?)null };
+            var brain = r.Brain switch { "claude" => Brain.Claude, "codex" => Brain.Codex, "gemini" => Brain.Gemini, "grok" => Brain.Grok, _ => (Brain?)null };
             if (brain == null) { SatRequest.Reply(r.Id, false, $"沒開：不認得「{r.Brain}」"); continue; }
             if (r.Cwd != null && !Directory.Exists(r.Cwd)) { SatRequest.Reply(r.Id, false, $"沒開：沒有這個資料夾 {r.Cwd}"); continue; }
             FrontLog.Note($"orbit sat new {brain.Value.Id()}");          // 98e2bf2 搶前景紀錄
@@ -633,6 +633,7 @@ sealed partial class OrbitApp
     /// 12-02 T1202141419 Surface 實測：停在登入畫面（還沒按進入、衛星還沒接回）就被關掉，會把上次的衛星清單存成 0 顆、下次全部接不回
     /// ⇒ 還沒接回過就不動上次的清單
     bool restoredOnce;
+    readonly Dictionary<string, string> grokConv = new();          // 衛星 id → Grok 對話 id（認到就不換）
     void SaveForRestore()
     {
         if (RestoreBlocked) return;
@@ -645,6 +646,11 @@ sealed partial class OrbitApp
             var e = new JsonObject { ["brain"] = s.Brain.Id(), ["name"] = s.Name, ["cwd"] = s.Cwd };
             SavePane(id, e);                   // ⑥ 重開 App 開回面板
             if (s.Brain == Brain.Claude && recs.FirstOrDefault(r => r.Pid == p.Pid || ProcTree.IsAncestor(p.Pid, r.Pid)) is { } r) { e["sid"] = r.SessionId; e["cwd"] = r.Cwd; }
+            if (s.Brain == Brain.Grok)            // 12-03（Mac d84138d）：Grok 認衛星開了之後新建的那段對話，重開用 grok -r 接回
+            {
+                var taken = grokConv.Where(kv => kv.Key != id).Select(kv => kv.Value).ToHashSet();
+                if (grokConv.GetValueOrDefault(id) ?? GrokSessions.Conversation(OrbitPaths.Home, s.Cwd, s.StartedAt, taken) is { } conv) { grokConv[id] = conv; e["sid"] = conv; }
+            }
             out_.Add(e);
         }
         try { File.WriteAllText(RestorePath, out_.ToJsonString()); } catch { }
@@ -664,7 +670,9 @@ sealed partial class OrbitApp
             var name = (string?)e["name"] ?? b.Label();
             if (int.TryParse(name.Split(' ').Last(), out var n) && n > counter.GetValueOrDefault(b)) counter[b] = n;
             // 11-24：衛星開了還沒講話就關掉，Claude Code 不會留對話紀錄，--resume 會「No conversation found」直接結束 ⇒ 有紀錄才接回，沒有就開新的
-            var cmd = b == Brain.Claude && (string?)e["sid"] is { } sid && HasTranscript(sid) ? b.Command() + " --resume " + sid : b.Command();
+            var cmd = b == Brain.Claude && (string?)e["sid"] is { } sid && HasTranscript(sid) ? b.Command() + " --resume " + sid
+                    : b == Brain.Grok && (string?)e["sid"] is { } gid && GrokSessions.Exists(OrbitPaths.Home, gid) ? b.Command() + " -r " + gid      // 對話還在才接
+                    : b.Command();
             var ns = new Satellite(NewId(), name, b, (string?)e["cwd"] ?? OrbitPaths.Home, cmd);
             Add(ns);
             RestorePane(ns.Id, e);

@@ -140,7 +140,7 @@ static class HookCli
 
     // MARK: sat（T1202124757：Mac orbit sat new 的移植）
 
-    const string SatUsage = "用法：orbit sat new <claude|chatgpt|antigravity> [--cwd 資料夾] [--name 名字]\n";
+    const string SatUsage = "用法：orbit sat new <claude|chatgpt|antigravity|grok> [--cwd 資料夾] [--name 名字]\n";
     /// orbit sat new：寫請求給 Orbit42（SatRequest），等它開好回報；Orbit42 沒在跑就說沒開成。write／wait 測試換掉
     public static (int Code, string Out, string Err) SatCli(List<string> a, string cwdNow, Action<SatRequest> write, Func<string, (bool Ok, string Message)?> wait)
     {

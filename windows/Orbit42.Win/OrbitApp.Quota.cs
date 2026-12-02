@@ -25,6 +25,7 @@ sealed partial class OrbitApp
             if (agyQuota is not { } a || (now - a.at).TotalSeconds > 10) agyQuota = (BrainQuota.AgyLatest(Path.Combine(OrbitPaths.Support, "quota")), now);
             rows.Add(BrainQuota.AntigravityRow(agyQuota?.q, now));
         }
+        if (live.Contains(Brain.Grok)) rows.Add(new BrainQuotaRow("Grok", null, "不支援：Grok 不把額度存在本機（在 Grok 衛星裡打 /usage 看）"));   // Mac d84138d
         if (test) Log("quota rows " + string.Join(" | ", rows.Select(r => r.Json().ToJsonString())));
         return rows;
     }
