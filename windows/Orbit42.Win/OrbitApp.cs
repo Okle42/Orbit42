@@ -46,6 +46,9 @@ sealed class OrbitApp
         OrbitEmbed.NewSatellite = b => { if (b == "accounts") ShowLogin(); else NewSatellite(Brains.Parse(b)); };
         OrbitEmbed.Command = Command;
         OrbitEmbed.OpenSession = OpenSession;
+        // 12-02 T1202141419 Surface 實測：答案卡作答走 TermSend（掛上對方主控台打字），Orbit42 自己開的衛星是 ConPTY、掛不上去（AccessDenied）
+        // ⇒ 那個 session 是自己的衛星就直接寫進它的 ConPTY 輸入（跟 Mac 打進自己的終端機一樣：字、停 0.15 秒、Enter）；不是才走原本的
+        BoardActions.TypeInto = (sid, text, enter) => TypeIntoSat(sid, text, enter) ?? TermSend.Send(sid, text, enter);
         var size = new Size(int.TryParse(Env.GetValueOrDefault("ORBIT_TEST_W"), out var w) ? w : 1440, int.TryParse(Env.GetValueOrDefault("ORBIT_TEST_H"), out var h) ? h : 900);
         // ORBIT_BOARD_DEMO=1：看板用示範資料（實測答案卡浮層用；示範卡作答一律不送出）
         var f = new BoardForm(new BoardForm.Options(Orbit: true, Size: size, Demo: Env.GetValueOrDefault("ORBIT_BOARD_DEMO") == "1"));
@@ -214,6 +217,23 @@ sealed class OrbitApp
         foreach (var id in shown) Animate(wins[id], false);
     }
     static void BlankLog(string s) { try { File.AppendAllText(Path.Combine(OrbitPaths.Support, "blank.log"), $"{DateTime.Now:MM-dd HH:mm:ss.fff} {s}\r\n"); } catch { } }
+
+    TermSend.Result? TypeIntoSat(string sid, string text, bool enter)
+    {
+        try
+        {
+            var recs = SessionFile.All().Where(r => r.SessionId == sid).ToList();
+            if (recs.Count == 0) return null;
+            var list = form is { IsHandleCreated: true } f && f.InvokeRequired ? (List<Satellite>)f.Invoke(() => sats.Values.ToList()) : sats.Values.ToList();
+            if (list.FirstOrDefault(x => x.Pty is { } p && recs.Any(r => r.Pid == p.Pid || ProcTree.IsAncestor(p.Pid, r.Pid))) is not { Pty: { } pty } sat) return null;
+            var line = TermSend.Normalize(text);
+            if (line.Length > 0) pty.Write(Encoding.UTF8.GetBytes(line));
+            if (enter) _ = Task.Run(async () => { await Task.Delay(TermSend.EnterDelayMs); pty.Write(new byte[] { (byte)'\r' }); });
+            Log($"typed into sat {sat.Id} ({sid[..Math.Min(8, sid.Length)]}) {line.Length} 字 enter={enter}");
+            return new TermSend.Result(TermSend.Outcome.Sent, pty.Pid, $"已寫進衛星「{sat.Name}」");
+        }
+        catch (Exception x) { Log($"typed into sat failed: {x.Message}"); return null; }
+    }
 
     /// 點到球上的衛星：Orbit42 開的（終端機是我們的）就打開它的小視窗；其他回 false（照舊跳到那個視窗）
     bool OpenSession(OrbitEmbed.SessionRef r)

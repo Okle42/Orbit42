@@ -63,7 +63,7 @@ sealed class AskFloatHost : IDisposable
             core.ProcessFailed += (_, _) => Down("WebView2 程序當掉");
             core.NavigationCompleted += (_, e) => { if (!e.IsSuccess && !ready) Down($"ask.html 載不起來：{e.WebErrorStatus}"); };
             form.Resize += (_, _) => Layout();
-            keepTop.Tick += (_, _) => { if (view.Visible && view.Parent is { } p && p.Controls.GetChildIndex(view) != 0) { Log.Note($"ASK keepTop BringToFront mode={mode}"); view.BringToFront(); } };
+            keepTop.Tick += (_, _) => { NoteOther(); if (view.Visible && view.Parent is { } p && p.Controls.GetChildIndex(view) != 0) { Log.Note($"ASK keepTop BringToFront mode={mode}"); view.BringToFront(); } };
             keepTop.Start();
             view.GotFocus += (_, _) => Log.Note("ASK view GotFocus");
             view.LostFocus += (_, _) => Log.Note($"ASK view LostFocus → {form.ActiveControl?.GetType().Name}");
@@ -151,7 +151,7 @@ sealed class AskFloatHost : IDisposable
         var show = Ready && !suppressed && mode != "hidden" && size.Width > 0 && size.Height > 0;
         if (!show)
         {
-            if (view.Visible && view.ContainsFocus) FocusBack();
+            if (view.Visible && AskHasFocus()) FocusBack();
             view.Visible = false;
             return;
         }
@@ -209,10 +209,11 @@ sealed class AskFloatHost : IDisposable
     /// 從羅盤點開、或沒在用時自動跳出：直接拿鍵盤（← → ↑ ↓、數字、Enter 不用再點卡片）
     void TakeKeys()
     {
-        if (!view.Visible || mode != "card" || view.ContainsFocus) return;
-        var cur = form.ActiveControl;
-        while (cur is ContainerControl cc && cc.ActiveControl != null) cur = cc.ActiveControl;
-        if (cur != null && cur != view) back = cur;
+        if (!view.Visible || mode != "card") return;
+        // 12-02 Surface 實測：點羅盤那一下焦點已經進答案卡（form.ActiveControl 就是答案卡自己）⇒ 用點之前最後記到的那個
+        NoteOther();
+        back = lastOther;
+        Log.Note($"ASK takeKeys back={Describe(back)}");
         // Surface 用 DevTools 實測（12-02）：Windows 點羅盤／卡片那一下網頁就已經拿到焦點、方向鍵照收；這裡再 Focus()／MoveFocus
         // 反而把焦點搶到 WebView2 外殼、網頁 blur（[focus][focus][blur]，之後方向鍵全沒進來）⇒ 只記下原本的焦點給答完還回去，不動焦點。
         // 沒點過就自己跳出（askGo）時 Windows 也不搶（Mac 會在沒在用時搶）：搶不到網頁裡，只會把正在打字的終端機焦點弄丟
@@ -229,8 +230,9 @@ sealed class AskFloatHost : IDisposable
     struct GUITHREADINFO { public int cbSize, flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public Rectangle rcCaret; }
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
     /// WinForms WebView2 沒公開控制器（MoveFocus、焦點事件要用）
-    CoreWebView2Controller? Controller =>
-        typeof(WebView2).GetField("_coreWebView2Controller", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(view) as CoreWebView2Controller;
+    CoreWebView2Controller? Controller => ControllerOf(view);
+    static CoreWebView2Controller? ControllerOf(WebView2 w) =>
+        typeof(WebView2).GetField("_coreWebView2Controller", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(w) as CoreWebView2Controller;
     void BeginRefocus()
     {
         void Go()
@@ -251,13 +253,36 @@ sealed class AskFloatHost : IDisposable
             t.Start();
         }
     }
-    /// 答完最後一題、收起、整張收掉：焦點還給原本的視窗
+    /// 答完最後一題、收起、整張收掉：焦點還給原本的視窗。
+    /// 只在鍵盤還在答案卡裡才還（他已經點去別處就不搶）；直接點卡片作答（沒經過羅盤）也還給最後用的那個
     void FocusBack()
     {
-        var b = back; back = null;
-        if (b is { IsDisposed: false, Visible: true, CanFocus: true }) b.Focus();
-        else if (view.ContainsFocus) form.ActiveControl = null;
+        var b = back ?? lastOther; back = null;
+        var inAsk = AskHasFocus();
+        Log.Note($"ASK focusBack → {Describe(b)} inAsk={inAsk}");
+        if (!inAsk) return;
+        if (b is not { IsDisposed: false, Visible: true, CanFocus: true }) { form.ActiveControl = null; return; }
+        b.Focus();
+        // 衛星終端機也是 WebView2：Focus() 只到外殼，要叫它的控制器把焦點轉進網頁（xterm 才收得到字）
+        if (b is WebView2 wv && ControllerOf(wv) is { } c) try { c.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); } catch (Exception x) { Log.Note($"ASK focusBack MoveFocus failed: {x.Message}"); }
     }
+
+    /// 答案卡以外最後拿到鍵盤的控制項（衛星終端機等）：keepTop 每 300ms 記一次
+    Control? lastOther;
+    void NoteOther()
+    {
+        var h = FocusHwnd();
+        if (h == IntPtr.Zero || view.IsDisposed || IsChild(view.Handle, h) || h == view.Handle) return;
+        if (Control.FromChildHandle(h) is { } c && c != view && c.FindForm() == form) lastOther = c;
+    }
+    bool AskHasFocus() { var h = FocusHwnd(); return h != IntPtr.Zero && view.IsHandleCreated && (h == view.Handle || IsChild(view.Handle, h)); }
+    static IntPtr FocusHwnd()
+    {
+        var g = new GUITHREADINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<GUITHREADINFO>() };
+        return GetGUIThreadInfo(0, ref g) ? g.hwndFocus : IntPtr.Zero;
+    }
+    static string Describe(Control? c) => c == null ? "（沒有）" : $"{c.GetType().Name}「{c.Parent?.Text ?? c.Name}」";
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr child);
 
     // MARK: 小工具
 
