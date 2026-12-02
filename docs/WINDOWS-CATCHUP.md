@@ -70,6 +70,11 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 - 分支 `win/catch-up-a405b15`（從 main a405b15），在 worktree `~/github-repos/Orbit42/.claude/worktrees/fix-card-satellite-session`（沒 push；新 context 用 EnterWorktree path 進來接著做）。
 - 第 1 批、信任資料夾插單、**第 2 批（答案卡浮層）都已完成、已在 Surface 實測**（見下）。**第 3 批大部分完成**（見「第 3 批」節的還沒做清單）；**下一步：第 4 批**（背景 session），再第 5 批。
 - Keng 12-02 決定：5 批全部做完再一次併；收尾時 rebase 到當時最新 main、補追新 commit、Surface 全套實測一次再交總件。
+- **第 5 批收尾時一起追的 Mac main 新 commit**（秘書 12-02 交代，不插單）：
+  ① e9884e8 進入畫面只在第一次出現（Web/login.html 加 `window.loginNotice`、`orbit.enteredOnce` 記號；細節看 commit）
+  ② 98e2bf2 搶前景紀錄 front.log＋`orbit front`
+  ③ 9fe5562 單檔 ‹ › 不穿透（對照 Windows 面板：只有一張時 ‹ › 灰掉）
+  ④ 635529f 在等不算卡住
 - Mac 上跑 C# 測試：`cd Engine/windows/tests/Orbit42.Engine.Tests && DOTNET_ROLL_FORWARD=Major dotnet test`（Mac 只有 .NET 9／10，測試專案是 net8.0）。
   Win App（WinForms／WebView2）Mac 上編不了，要到 Surface 編。
 - 同步到 Surface：`git archive --format=zip -o <暫存>/catchup.zip HEAD windows Engine/windows Web` → `scp` 到 Surface 的 `%TEMP%` → 解到 `C:\Users\An Kang\orbit-catchup`（已存在；改單檔可直接 scp 覆蓋）。
