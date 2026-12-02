@@ -414,7 +414,7 @@ final class Menu: NSObject, NSMenuDelegate {
     @objc private func focusWindow(_ sender: NSMenuItem) {
         guard let v = sender.representedObject as? [Int], v.count == 2,
               let el = AXQuery.element(pid: pid_t(v[0]), wid: CGWindowID(v[1])) else { return }
-        NSRunningApplication(processIdentifier: pid_t(v[0]))?.activate()
+        NSRunningApplication(processIdentifier: pid_t(v[0]))?.activateCompat()
         AXUIElementPerformAction(el, kAXRaiseAction as CFString)
         AXUIElementSetAttributeValue(el, kAXMainAttribute as CFString, kCFBooleanTrue)
     }

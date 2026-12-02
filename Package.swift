@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Orbit42",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v13)],
     products: [
         .executable(name: "Orbit42", targets: ["Orbit42"]),
     ],

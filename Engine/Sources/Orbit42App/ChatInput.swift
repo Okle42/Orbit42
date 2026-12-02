@@ -196,7 +196,7 @@ final class DropTextView: NSTextView {
     /// 焦點拉回來：App 叫到前面、視窗變主視窗、框成為第一回應者（從 Finder 拖檔時Orbit42不在前景）
     func focus() {
         guard let w = window else { return }
-        if NSApp.activationPolicy() != .prohibited { NSApp.activate() }
+        if NSApp.activationPolicy() != .prohibited { NSApp.activateCompat() }
         w.makeKey()
         w.makeFirstResponder(self)
     }

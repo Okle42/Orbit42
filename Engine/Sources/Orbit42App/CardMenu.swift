@@ -114,7 +114,7 @@ enum FormPanel {
             return
         }
         p.center()
-        NSApp.activate()
+        NSApp.activateCompat()
         p.makeKeyAndOrderFront(nil)
     }
 }

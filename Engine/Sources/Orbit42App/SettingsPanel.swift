@@ -193,14 +193,14 @@ struct WorkPage: View {
     var body: some View {
         Form {
             Section {
-                Toggle("AI審核", isOn: $review).onChange(of: review) { _, v in Reviewer.shared.enabled = v }
+                Toggle("AI審核", isOn: $review).onChange(of: review) { v in Reviewer.shared.enabled = v }
             } footer: { Text("卡片進「待審」時，請AI獨立審一次，會用訂閱額度。").foregroundStyle(.secondary) }
             Section {
-                Toggle("自動收尾", isOn: $wrap).onChange(of: wrap) { _, v in CtxGuard.shared.autoWrapUp = v }
+                Toggle("自動收尾", isOn: $wrap).onChange(of: wrap) { v in CtxGuard.shared.autoWrapUp = v }
                 Picker("記憶量門檻", selection: $ctx) {
                     ForEach(Array(Set([250, 400, 600, 750, 800, 1000].map { $0 * 1000 } + [ctx])).sorted(), id: \.self) { Text("\($0 / 1000)k").tag($0) }
                 }
-                .onChange(of: ctx) { _, v in ContextGuard.tokenLimit = v }
+                .onChange(of: ctx) { v in ContextGuard.tokenLimit = v }
             } footer: { Text("用到門檻會通知；開著自動收尾時，等那個AI停下來就請它交接。").foregroundStyle(.secondary) }
             Section {
                 Toggle("定時巡邏Wi-Fi", isOn: $patrol)

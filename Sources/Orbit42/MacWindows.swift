@@ -139,6 +139,19 @@ final class MacWindows: NSObject, NSMenuItemValidation {
         }
     }
     nonisolated private static func capture(_ w: Win, front: Bool) async throws -> CGImage {
+        guard #available(macOS 14, *) else { return try captureLegacy(w, front: front) }
+        return try await captureSC(w, front: front)
+    }
+    /// macOS 13：還沒有 SCScreenshotManager，改用 CGWindowList（13 上可用，14 起才標為過時）
+    nonisolated private static func captureLegacy(_ w: Win, front: Bool) throws -> CGImage {
+        let img = front && w.on
+            ? CGWindowListCreateImage(w.frame, .optionOnScreenOnly, kCGNullWindowID, [.bestResolution])
+            : CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(w.id), [.boundsIgnoreFraming, .bestResolution])
+        guard let img else { throw NSError(domain: "Orbit42", code: 2, userInfo: [NSLocalizedDescriptionKey: "拍不到畫面（可能沒開螢幕錄影權限）"]) }
+        return img
+    }
+    @available(macOS 14, *)
+    nonisolated private static func captureSC(_ w: Win, front: Bool) async throws -> CGImage {
         let c = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         guard let sw = c.windows.first(where: { $0.windowID == w.id }) else { throw NSError(domain: "Orbit42", code: 1, userInfo: [NSLocalizedDescriptionKey: "視窗不見了"]) }
         let cfg = SCStreamConfiguration()

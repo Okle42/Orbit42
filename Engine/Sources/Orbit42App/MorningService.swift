@@ -86,8 +86,14 @@ final class MorningService {
     nonisolated static func syncCalendar() async {
         let store = EKEventStore()
         let ok: Bool
-        if EKEventStore.authorizationStatus(for: .event) == .fullAccess { ok = true }
-        else { ok = (try? await store.requestFullAccessToEvents()) ?? false }
+        if #available(macOS 14, *) {
+            if EKEventStore.authorizationStatus(for: .event) == .fullAccess { ok = true }
+            else { ok = (try? await store.requestFullAccessToEvents()) ?? false }
+        } else {
+            // macOS 13：還沒有「完整取用」，用舊的 authorized／requestAccess
+            if EKEventStore.authorizationStatus(for: .event) == .authorized { ok = true }
+            else { ok = (try? await store.requestAccess(to: .event)) ?? false }
+        }
         guard ok else { return }
         let now = Date(), cal = Calendar.current
         let from = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now))!, to = cal.date(byAdding: .day, value: 14, to: now)!

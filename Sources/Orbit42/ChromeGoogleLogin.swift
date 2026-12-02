@@ -51,7 +51,7 @@ final class ChromeGoogleLogin: NSObject {
     /// url：正常 Chrome 視窗一開就停在哪一頁（網站的登入頁）；then：視窗關掉、登入記好之後要做的事（例如面板重新載入原頁）
     func open(url: String, then: (() -> Void)? = nil) {
         if let then { after = then }
-        if let p = proc, p.isRunning { NSRunningApplication(processIdentifier: p.processIdentifier)?.activate(); return }
+        if let p = proc, p.isRunning { NSRunningApplication(processIdentifier: p.processIdentifier)?.activateCompat(); return }
         guard let app = ChromeBrowser.appURL else { return OrbitWindow.shared.toast("這台 Mac 沒有裝 Google Chrome") }
         // 同一個設定檔同時只能給一支 Chrome 用：先關掉衛星背後的無頭 Chrome（衛星網頁之後重新載入時會自己再開）
         ChromeBrowser.shared.quit()
