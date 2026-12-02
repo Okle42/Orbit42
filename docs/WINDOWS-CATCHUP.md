@@ -67,6 +67,9 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 
 ## 交接（接手的人從這裡開始）
 
+> **12-02 Keng 改決定：已做好的部分先併進 main 裝上，剩下的另開一件。** 這個分支到此為止交秘書併；
+> 「另開一件」的範圍＝下面「下一步照順序」那串（D 別家額度、front.log、9fe5562 驗證、A 統計、B 當機回報、E 晨報、⑤ 3d34ca4、⑥ 第 3 批剩下），從 main 開新分支接著做。
+
 - 分支 `win/catch-up-a405b15`，**12-02 晚已 rebase 到 main 0959f8c**（沒衝突），在 worktree `~/github-repos/Orbit42/.claude/worktrees/fix-card-satellite-session`（沒 push；新 context 用 EnterWorktree path 進來接著做）。
 - 第 1～4 批完成並在 Surface 實測（見下各節）。第 5 批進行中（規格 `docs/WINDOWS-BATCH5-SPEC.md`）：
   - ✓ 635529f＋waiting（c08dd3a）、✓ orbit downloads（2afa56b）、✓ 網頁面板（待追⑥的一項）。
