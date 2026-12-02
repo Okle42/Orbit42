@@ -649,7 +649,7 @@ sealed partial class OrbitApp
             if (s.Brain == Brain.Grok)            // 12-03（Mac d84138d）：Grok 認衛星開了之後新建的那段對話，重開用 grok -r 接回
             {
                 var taken = grokConv.Where(kv => kv.Key != id).Select(kv => kv.Value).ToHashSet();
-                if (grokConv.GetValueOrDefault(id) ?? GrokSessions.Conversation(OrbitPaths.Home, s.Cwd, s.StartedAt, taken) is { } conv) { grokConv[id] = conv; e["sid"] = conv; }
+                if ((grokConv.GetValueOrDefault(id) ?? GrokSessions.Conversation(OrbitPaths.Home, s.Cwd, s.StartedAt, taken)) is { } conv) { grokConv[id] = conv; e["sid"] = conv; }
             }
             out_.Add(e);
         }
