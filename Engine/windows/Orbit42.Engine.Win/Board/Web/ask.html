@@ -423,6 +423,7 @@ function step(d) { const l = visible(), i = l.indexOf(cur), j = i + d; if (i < 0
 /* ---- 鍵盤：只有點過卡片、焦點還在這裡才有效（答案卡沒被點過就不拿焦點，終端機的 ← → 不會被搶） ---- */
 document.addEventListener("compositionend", () => { compEnd = now(); });
 document.addEventListener("keydown", e => {
+  dbg("key " + e.key + " armed=" + armed);
   if (!armed || e.isComposing || e.keyCode === 229 || now() - compEnd < 150 || e.repeat || e.altKey || e.shiftKey) return;
   if (e.key === "Escape") { e.preventDefault(); return collapse(true); }
   if (e.target.tagName === "TEXTAREA") { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendFree(false); } return; }

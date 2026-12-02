@@ -67,7 +67,7 @@ sealed class AskFloatHost : IDisposable
             keepTop.Start();
             view.GotFocus += (_, _) => Log.Note("ASK view GotFocus");
             view.LostFocus += (_, _) => Log.Note($"ASK view LostFocus → {form.ActiveControl?.GetType().Name}");
-            if (Controller is { } ctl) { ctl.LostFocus += (_, _) => Log.Note("ASK controller LostFocus"); ctl.GotFocus += (_, _) => Log.Note("ASK controller GotFocus"); }
+            if (Controller is { } ctl) { ctl.LostFocus += (_, _) => Log.Note($"ASK controller LostFocus → {FocusOwner()}"); ctl.GotFocus += (_, _) => Log.Note("ASK controller GotFocus"); }
             core.Navigate($"https://{Host}/ask.html");
             Log.Note($"ASK start folder={folder}");
         }
@@ -218,6 +218,16 @@ sealed class AskFloatHost : IDisposable
         // 沒點過就自己跳出（askGo）時 Windows 也不搶（Mac 會在沒在用時搶）：搶不到網頁裡，只會把正在打字的終端機焦點弄丟
     }
     DateTime openedAt = DateTime.MinValue;
+    /// 偵錯：現在 Win32 鍵盤焦點在哪個視窗（前景執行緒的焦點 HWND 類別＋標題）
+    static string FocusOwner()
+    {
+        var g = new GUITHREADINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<GUITHREADINFO>() };
+        if (!GetGUIThreadInfo(0, ref g)) return "?";
+        return $"{Native.ClassOf(g.hwndFocus)}「{Native.TitleOf(g.hwndFocus)}」 active={Native.ClassOf(g.hwndActive)}";
+    }
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct GUITHREADINFO { public int cbSize, flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public Rectangle rcCaret; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
     /// WinForms WebView2 沒公開控制器（MoveFocus、焦點事件要用）
     CoreWebView2Controller? Controller =>
         typeof(WebView2).GetField("_coreWebView2Controller", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(view) as CoreWebView2Controller;
