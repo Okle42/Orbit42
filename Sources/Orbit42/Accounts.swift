@@ -77,6 +77,7 @@ enum Accounts {
         p.arguments = ["-lc", cmd]
         var env = ProcessInfo.processInfo.environment
         for k in env.keys where k == "CLAUDECODE" || k.hasPrefix("CLAUDE_CODE_") { env[k] = nil }
+        ShellEnv.apply(&env)            // 12-03：PATH 寫在 .zshrc 的人（nvm、~/.local/bin）也看得到
         p.environment = env
         p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return "" }

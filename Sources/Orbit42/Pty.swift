@@ -28,6 +28,7 @@ final class Pty: @unchecked Sendable {
         env["COLORTERM"] = "truecolor"
         env["TERM_PROGRAM"] = "Orbit42"
         for (k, v) in Utf8Locale.fix(env: env, preferred: Locale.preferredLanguages, available: Utf8Locale.installed()) { env[k] = v }     // 11-28：不寫死英文，照偏好語言的 UTF-8
+        ShellEnv.apply(&env)            // 12-03 T1203042955：衛星裡的 zsh -l 也帶平常終端機的 PATH
         for (k, v) in extra { env[k] = v }
         let shell = "/bin/zsh"
         let argv: [UnsafeMutablePointer<CChar>?] = [strdup(shell), strdup("-l"), strdup("-c"), strdup(command), nil]

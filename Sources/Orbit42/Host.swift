@@ -148,6 +148,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let env = ProcessInfo.processInfo.environment
         let stop = env["ORBIT_TEST_STOP_CMD"] ?? "claude stop", rm = env["ORBIT_TEST_RM_CMD"] ?? "claude rm"
         p.arguments = ["-l", "-c", "\(stop) \"$1\"; s=$?; \(rm) \"$1\"; echo \"stop=$s rm=$?\"", "orbit-stop", job]
+        var pe = env; ShellEnv.apply(&pe); p.environment = pe
         let out = Pipe(); p.standardOutput = out; p.standardError = out
         p.terminationHandler = { _ in
             let s = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
@@ -482,6 +483,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
         p.arguments = ["-l", "-c", "claude --bg \(flags) < /dev/null > \"$1\" 2>&1", "orbit-bg", out.path]
+        var pe = ProcessInfo.processInfo.environment; ShellEnv.apply(&pe); p.environment = pe
         p.currentDirectoryURL = URL(fileURLWithPath: cwd)
         p.terminationHandler = { _ in
             let s = (try? String(contentsOf: out, encoding: .utf8)) ?? ""
