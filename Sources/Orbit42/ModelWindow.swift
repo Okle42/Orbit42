@@ -343,6 +343,14 @@ final class ModelView: NSView {
     private var process: Process?
     private(set) var url: URL?
     var onTitle: (String) -> Void = { _ in }
+    /// 12-02 Keng（T1202155133）「沒有上一個或下一個檔案，是不是就會點到後面那一個衛星終端機？」：
+    /// 只開一個檔時 ‹ › 灰掉，灰掉的按鈕不吃點擊、工具列空白也沒人接 ⇒ 按下沿著 responder 往外傳，
+    /// 連點兩下被後面那顆的標題列當成「雙擊＝放大」（螢幕外 ORBIT_TEST_ARROWS_ONE 重現）。
+    /// 工具列那一條（上面 toolbarHeight）的按下／放開一律在這裡吃掉；按鈕、選單、滑桿自己會先接，不受影響
+    static let toolbarHeight: CGFloat = 36
+    private func inToolbar(_ e: NSEvent) -> Bool { convert(e.locationInWindow, from: nil).y >= bounds.height - Self.toolbarHeight }
+    override func mouseDown(with e: NSEvent) { if inToolbar(e) { return }; super.mouseDown(with: e) }
+    override func mouseUp(with e: NSEvent) { if inToolbar(e) { return }; super.mouseUp(with: e) }
     var onOpenPanel: () -> Void = {}
     var onLoaded: (Bool) -> Void = { _ in }
     /// 11-26 D：自動重新載入（輪詢間隔、穩定秒數給測試調）
