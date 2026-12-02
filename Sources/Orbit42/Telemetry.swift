@@ -84,7 +84,7 @@ final class Telemetry: NSObject, NSMenuItemValidation {
 
     /// 開了一顆衛星（Satellite.init 呼叫；背景 session 拉進來的也算 Claude）
     nonisolated static func opened(_ brain: Brain) {
-        let key = ["claude": "claude", "codex": "chatgpt", "gemini": "antigravity"][brain.rawValue] ?? brain.rawValue
+        let key = ["claude": "claude", "codex": "chatgpt", "gemini": "antigravity", "grok": "grok"][brain.rawValue] ?? brain.rawValue
         DispatchQueue.main.async { MainActor.assumeIsolated { Telemetry.shared.count(key) } }
     }
 

@@ -46,11 +46,12 @@ extension OrbitWindow {
                 after(1) {
                     guard let s = self.host.satForTest(brain) else { check("開衛星", false, "沒有 \(b) 衛星"); exit(1) }
                     check("指令是官方 CLI", s.command == brain.command, s.command)
+                    self.nudgeOpenForTest(s.id)      // 12-02：測試視窗預設在螢幕外（T1202163806），終端機網頁不會自己來 open
                     after(14) {        // 等登入、開機畫面
                         let r0 = row(s)
                         check("戰情列有這顆", r0 != nil, "\(r0 ?? [:])")
                         check("還沒交代＝待辦", r0?["status"] as? String == "待辦", "\(r0?["status"] ?? "-")")
-                        ask(s, "reply with exactly the word PONG42 and nothing else", want: "PONG42", timeout: 60) { ok, seen in
+                        ask(s, "reply with exactly the word PONG42 and nothing else", want: "PONG42", timeout: Double(env["ORBIT_TEST_BRAIN_TIMEOUT"] ?? "") ?? 60) { ok, seen in
                             check("真的回覆 PONG42", ok, String(screen(s).suffix(400)))
                             check("狀態走過進行中再停在待審", seen.contains("進行中") && seen.last == "待審", seen.joined(separator: "→"))
                             after(6) {        // brainTick 每 5 秒認一次對話
@@ -79,8 +80,9 @@ extension OrbitWindow {
             after(5) {
                 guard let s = self.host.satForTest(brain) else { check("開回衛星", false, "沒有 \(b) 衛星"); exit(1) }
                 check("用官方參數接回對話", s.command.contains(s.conv ?? "--") && s.command != brain.command, s.command)
+                self.nudgeOpenForTest(s.id)
                 after(12) {
-                    ask(s, "what exact word did you reply in your previous message? answer as RESUMED-<word>", want: "RESUMED-PONG42", timeout: 60) { ok, seen in
+                    ask(s, "what exact word did you reply in your previous message? answer as RESUMED-<word>", want: "RESUMED-PONG42", timeout: Double(env["ORBIT_TEST_BRAIN_TIMEOUT"] ?? "") ?? 60) { ok, seen in
                         check("接回後記得上一句", ok, String(screen(s).suffix(400)))
                         check("狀態停在待審", seen.last == "待審", seen.joined(separator: "→"))
                         self.host.shutdownForTest()
@@ -90,5 +92,19 @@ extension OrbitWindow {
                 }
             }
         }
+    }
+}
+
+extension OrbitWindow {
+    /// 螢幕外的終端機網頁 WebKit 當成被遮住、不跑動畫，也不會自己送「open」⇒ 關掉遮蔽偵測、照網頁那條路叫一次（跟 README 截圖同一招）
+    func nudgeOpenForTest(_ id: String) {
+        let sel = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+        if let v = host.viewForTest(id), v.responds(to: sel) {
+            typealias F = @convention(c) (AnyObject, Selector, Bool) -> Void
+            unsafeBitCast(v.method(for: sel), to: F.self)(v, sel, false)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated {
+            if !self.host.ptyForTest(id) { self.host.userContentController(WKUserContentController(), didReceive: FakeMessage(["action": "open", "id": id])) }
+        } }
     }
 }

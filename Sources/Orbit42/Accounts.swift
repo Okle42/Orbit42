@@ -34,7 +34,9 @@ enum Accounts {
                  install: "npm install -g @openai/codex"),
         // Antigravity CLI (replaced Gemini CLI in 2026-05) has no separate login command: the first run signs in with Google
         Provider(id: "gemini", name: "Antigravity", company: "Google", cli: "agy", login: "agy", install: nil),
-        Provider(id: "grok", name: "Grok", company: "xAI", cli: "grok", login: nil, install: nil, available: false),
+        // 12-02 T1202131111：xAI 官方 Grok Build（docs.grok.com/build）。登入後存 ~/.grok/auth.json；免費帳號實測可用
+        Provider(id: "grok", name: "Grok", company: "xAI", cli: "grok", login: "grok login",
+                 install: "curl -fsSL https://x.ai/cli/install.sh | bash"),
     ]
 
     /// Runs in the background; a few login-shell lookups, nothing is changed.
@@ -60,6 +62,8 @@ enum Accounts {
                 }
             case "codex":
                 p.signedIn = FileManager.default.fileExists(atPath: home + "/.codex/auth.json")
+            case "grok":                                   // 12-02：grok login 成功後存 ~/.grok/auth.json（或用 XAI_API_KEY）
+                p.signedIn = FileManager.default.fileExists(atPath: home + "/.grok/auth.json")
             default: break
             }
             return p

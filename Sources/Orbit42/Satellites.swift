@@ -4,12 +4,12 @@ import Orbit42Core
 /// Which AI runs inside a satellite. Each brain is the vendor's own official CLI agent,
 /// so login, tools and updates stay theirs (S2 turns this into a full adapter: status, resume, usage).
 enum Brain: String, CaseIterable, Sendable {
-    case claude, codex, gemini
-    var label: String { ["claude": "Claude", "codex": "ChatGPT", "gemini": "Antigravity"][rawValue]! }
+    case claude, codex, gemini, grok
+    var label: String { ["claude": "Claude", "codex": "ChatGPT", "gemini": "Antigravity", "grok": "Grok"][rawValue]! }
     /// T1129212158 #5：重開紀錄裡舊名字的預設衛星名（「Gemini 1」「Codex 2」）⇒ 換成現在畫面上的叫法（「Antigravity 1」）。
     /// 只換「舊家名」或「舊家名＋空白＋編號」；自己取的名字（例如「Gemini 研究」）不動
     func currentName(_ saved: String) -> String {
-        let old: [String] = switch self { case .gemini: ["Gemini"]; case .codex: ["Codex"]; case .claude: [] }
+        let old: [String] = switch self { case .gemini: ["Gemini"]; case .codex: ["Codex"]; case .claude, .grok: [] }
         for o in old {
             if saved == o { return label }
             if saved.hasPrefix(o + " "), Int(saved.dropFirst(o.count + 1)) != nil { return label + saved.dropFirst(o.count) }
@@ -23,7 +23,9 @@ enum Brain: String, CaseIterable, Sendable {
         // 11-23 Keng「衛星終端機只要 Context」：球體已經顯示額度／溫度／風扇 ⇒ 這個衛星關掉 flightdeck 面板（狀態列腳本看 TERM_PROGRAM=Orbit42 只畫 Context）
         ["claude": "claude --dangerously-skip-permissions --settings '{\"enabledPlugins\":{\"flightdeck@claude-flightdeck\":false}}'",
          "gemini": "agy --dangerously-skip-permissions" + BrainQuota.agySettingsFlag,     // 11-29：掛狀態列腳本記額度（只對這顆衛星有效）
-         "codex": "codex --dangerously-bypass-approvals-and-sandbox"][rawValue]!
+         "codex": "codex --dangerously-bypass-approvals-and-sandbox",
+         // 12-02 T1202131111：xAI 官方 Grok Build（grok），--always-approve＝全自動（`grok --help`）
+         "grok": "grok --always-approve"][rawValue]!
     }
 }
 

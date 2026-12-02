@@ -7,7 +7,7 @@ final class SatRequestTests: XCTestCase {
         XCTAssertEqual(SatRequest.brain("Claude"), "claude")
         for s in ["chatgpt", "ChatGPT", "codex", "gpt"] { XCTAssertEqual(SatRequest.brain(s), "codex", s) }
         for s in ["antigravity", "Antigravity", "agy", "gemini"] { XCTAssertEqual(SatRequest.brain(s), "gemini", s) }
-        XCTAssertNil(SatRequest.brain("grok"))
+        for s in ["grok", "Grok", "xai", "x.ai"] { XCTAssertEqual(SatRequest.brain(s), "grok", s) }      // 12-02 T1202131111：Grok 衛星做好了
     }
 
     func testCleanName() {

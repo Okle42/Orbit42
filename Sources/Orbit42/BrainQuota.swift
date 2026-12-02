@@ -12,6 +12,8 @@ struct BrainQuota: Equatable {
     /// ChatGPT：codex 每次回覆後在對話紀錄（~/.codex/sessions/年/月/日/rollout-*.jsonl）寫一筆 token_count，
     /// 裡面的 rate_limits 是帳號的額度（11-29 實測 0.172.0：primary.used_percent、window_minutes、resets_at、plan_type）。
     /// 額度是整個帳號共用 ⇒ 看最近的幾份紀錄、取時間最新的一筆
+    /// 12-02 T1202131111：Grok Build 的額度（credit）只在對話裡打 /usage 才看得到，本機紀錄沒有 ⇒ 照實寫「不支援」
+    static func grokRow() -> BrainQuota { BrainQuota(name: "Grok", note: "不支援：Grok 不把額度存在本機（在 Grok 衛星裡打 /usage 看）") }
     struct Codex: Equatable { let used: Double; let windowMin: Int?; let resetsAt: Date?; let plan: String?; let at: Date; let secondary: Double? }
     static func codexLatest(home: String = NSHomeDirectory(), files: Int = 6) -> Codex? {
         let fm = FileManager.default, root = home + "/.codex/sessions"

@@ -812,6 +812,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             if codexQuota.map({ now.timeIntervalSince($0.1) > 30 }) ?? true { codexQuota = (BrainQuota.codexLatest(), now) }
             out.append(BrainQuota.codexRow(codexQuota?.0, now: now).json)
         }
+        if live.contains(.grok) { out.append(BrainQuota.grokRow().json) }      // 12-02：Grok 不把額度存在本機
         if live.contains(.gemini) {            // 11-29：agy 狀態列存下的額度（BrainQuota.agyLatest）；檔案小，10 秒讀一次
             if agyQuota.map({ now.timeIntervalSince($0.1) > 10 }) ?? true { agyQuota = (BrainQuota.agyLatest(), now) }
             out.append(BrainQuota.antigravityRow(agyQuota?.0, now: now).json)
@@ -825,7 +826,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         // 測試：ORBIT_TEST_QUOTA=1 ⇒ 不用真的開 ChatGPT／Antigravity 衛星，額度卡照兩家都開著畫（ChatGPT 讀本機真的紀錄）
         if ProcessInfo.processInfo.environment["ORBIT_TEST_QUOTA"] != nil {
             SphereEmbed.extraQuota = {
-                let rows = [BrainQuota.codexRow(BrainQuota.codexLatest()).json, BrainQuota.antigravityRow(BrainQuota.agyLatest()).json]
+                let rows = [BrainQuota.codexRow(BrainQuota.codexLatest()).json, BrainQuota.antigravityRow(BrainQuota.agyLatest()).json, BrainQuota.grokRow().json]
                 print("quota rows \(rows)"); fflush(stdout); return rows
             }
         }
@@ -845,6 +846,11 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             if let c = s.conv { return c }
             let taken = Set(sats.values.filter { $0 !== s && $0.brain == .codex }.compactMap(\.conv))
             return Brain.codexConversation(cwd: s.cwd, since: s.startedAt, taken: taken)
+        case .grok:            // 12-02：先看開著的檔；沒開著就認這顆開了之後新建的那段（同 ChatGPT，認到就不換）
+            if let c = s.brain.conversation(openFiles: ProcFiles.treePaths(pid)) { return c }
+            if let c = s.conv { return c }
+            let taken = Set(sats.values.filter { $0 !== s && $0.brain == .grok }.compactMap(\.conv))
+            return Brain.grokConversation(cwd: s.cwd, since: s.startedAt, taken: taken)
         }
     }
     // MARK: 11-29 orbit sat new：AI 替 Keng 開衛星（SatRequest）。跟按「＋ 新衛星」走同一條路
@@ -879,6 +885,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             // 有新輸出才重看提示列；這段看不到提示列就沿用上一次的（11-29：agy 產生回答時「esc to cancel」只印一次、之後只重畫轉圈圈，
             // 轉圈圈超過 4KB 就看不到了，請求卡住、轉圈圈停住時會誤判成做完）
             if s.lastOutput != s.hintAt { s.hintAt = s.lastOutput; if let h = s.brain.busyHint(Brain.plainTail(s.snapshot())) { s.hint = h } }
+            if s.brain == .grok, let c = s.conv, let h = Brain.grokBusy(conv: c) { s.hint = h }     // 12-02：Grok 照它自己的事件紀錄
             let st = SatStatus.of(lastOutput: s.lastOutput, lastKey: key, worked: s.workedKey != nil && s.workedKey == key, hint: s.hint)
             if st.busy, key != nil { s.workedKey = key }
             if st.status != s.shownStatus { s.shownStatus = st.status; changed = true }

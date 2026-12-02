@@ -2584,7 +2584,7 @@ if (ORBIT) {
   $("bFull").hidden = false; $("bFull").onclick = () => post({ action: "orbit", cmd: "fullscreen" });
   const b = $("bNewSat"); b.hidden = false;
   const m = document.createElement("div"); m.id = "satMenu"; m.setAttribute("role", "menu");
-  m.innerHTML = [["claude", "Claude", "Claude Code"], ["gemini", "Antigravity", "Google Gemini"], ["codex", "ChatGPT", "Codex CLI"]]
+  m.innerHTML = [["claude", "Claude", "Claude Code"], ["gemini", "Antigravity", "Google Gemini"], ["codex", "ChatGPT", "Codex CLI"], ["grok", "Grok", "xAI Grok Build"]]
     .map(([k, n, d]) => `<div class="mi" data-brain="${k}"><span>${n}</span><small>${d}</small></div>`).join("")
     + `<div class="mi" data-brain="task" style="border-top:1px solid var(--line);margin-top:4px"><span>新任務⋯</span><small>選資料夾、交代要做什麼</small></div>`
     + `<div class="mi" data-brain="accounts"><span>帳號⋯</span><small>登入／換帳號</small></div>`;

@@ -41,10 +41,10 @@ nonisolated(unsafe) var permitReqPath: UnsafePointer<CChar>?   // SIGTERM 時刪
 // 11-26 改名相容：舊名環境變數照讀；舊設定 suite 一次性複製（做過就不再做）
 Legacy.adoptEnv()
 Legacy.migrateDefaults()
-// 11-29 Keng「加 orbit 指令，讓 AI 能替我開衛星」：orbit sat new <claude|chatgpt|antigravity> [--cwd 資料夾] [--name 名字]
+// 11-29 Keng「加 orbit 指令，讓 AI 能替我開衛星」：orbit sat new <claude|chatgpt|antigravity|grok> [--cwd 資料夾] [--name 名字]
 // 寫請求給 Orbit42（SatRequest），等它開好回報；Orbit42 沒在跑就說沒開成
 if args.first == "sat" {
-    let usage = "用法：orbit sat new <claude|chatgpt|antigravity> [--cwd 資料夾] [--name 名字]\n"
+    let usage = "用法：orbit sat new <claude|chatgpt|antigravity|grok> [--cwd 資料夾] [--name 名字]\n"
     guard args.count >= 3, args[1] == "new", let brain = SatRequest.brain(args[2]) else { FileHandle.standardError.write(Data(usage.utf8)); exit(2) }
     var cwd: String?, name: String?, i = 3
     while i < args.count {

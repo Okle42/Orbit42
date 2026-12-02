@@ -27,6 +27,7 @@ public struct SatRequest: Codable, Equatable, Sendable {
         case "claude": return "claude"
         case "chatgpt", "codex", "gpt", "openai": return "codex"
         case "antigravity", "agy", "gemini", "google": return "gemini"
+        case "grok", "xai", "x.ai": return "grok"          // 12-02 T1202131111
         default: return nil
         }
     }

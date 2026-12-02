@@ -23,7 +23,67 @@ extension Brain {
                 guard p.contains("/.codex/sessions/"), p.hasSuffix(".jsonl") else { return nil }
                 return Self.uuid(in: (p as NSString).lastPathComponent)
             }.first
+        case .grok:
+            // ~/.grok/sessions/<編碼後的資料夾>/<對話 id>/chat_history.jsonl…：路徑裡那一層就是對話 id
+            return paths.lazy.compactMap { p -> String? in
+                guard let r = p.range(of: "/.grok/sessions/") else { return nil }
+                let rest = p[r.upperBound...].split(separator: "/")
+                return rest.count >= 2 ? Self.uuid(in: String(rest[1])) : nil
+            }.first
         }
+    }
+
+    // MARK: Grok（12-02 T1202131111，Grok Build 1.0.98 實測）
+    /// 對話放在 ~/.grok/sessions/<工作資料夾，/ 編成 %2F>/<對話 id>/，summary.json 有 info.cwd、created_at
+    static func grokDir(cwd: String, home: String = NSHomeDirectory()) -> String {
+        let keep = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        let c = URL(fileURLWithPath: cwd).standardized.path
+        return home + "/.grok/sessions/" + (c.addingPercentEncoding(withAllowedCharacters: keep) ?? c)
+    }
+    /// 衛星開了之後才建立、別顆還沒認走的那段對話（同資料夾好幾顆時取最早的）
+    static func grokConversation(cwd: String, since: Date, taken: Set<String>, home: String = NSHomeDirectory()) -> String? {
+        let dir = grokDir(cwd: cwd, home: home), fm = FileManager.default
+        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var best: (Date, String)?
+        for name in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] {
+            guard let id = uuid(in: name), id == name.lowercased(), !taken.contains(id),
+                  let d = fm.contents(atPath: "\(dir)/\(name)/summary.json"),
+                  let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                  let ts = (j["created_at"] as? String).flatMap({ iso.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }),
+                  ts >= since.addingTimeInterval(-2) else { continue }
+            if best.map({ ts < $0.0 }) ?? true { best = (ts, id) }
+        }
+        return best?.1
+    }
+    /// 從 events.jsonl 最後幾筆看它在不在工作：turn_ended ⇒ 停了；loop_started／first_token／tool_* ⇒ 在做；看不出來 nil
+    static func grokBusy(conv: String, home: String = NSHomeDirectory()) -> Bool? {
+        guard uuid(in: conv) == conv, let dir = grokSession(conv, home: home), let h = FileHandle(forReadingAtPath: dir + "/events.jsonl") else { return nil }
+        defer { try? h.close() }
+        let size = (try? h.seekToEnd()) ?? 0
+        try? h.seek(toOffset: size > 8192 ? size - 8192 : 0)
+        let tail = String(decoding: h.readDataToEndOfFile(), as: UTF8.self)
+        return grokBusy(events: tail)
+    }
+    static func grokBusy(events tail: String) -> Bool? {
+        for line in tail.split(separator: "\n").reversed() {
+            guard let j = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any], let t = j["type"] as? String else { continue }
+            switch t {
+            case "turn_ended": return false
+            case "loop_started", "first_token", "tool_started", "tool_completed", "permission_resolved": return true
+            case "phase_changed": if let ph = j["phase"] as? String { return ph != "idle" }
+            default: continue
+            }
+        }
+        return nil
+    }
+    /// 這個對話 id 的資料夾（不知道是哪個工作資料夾 ⇒ 每個資料夾找一層）
+    static func grokSession(_ conv: String, home: String = NSHomeDirectory()) -> String? {
+        let root = home + "/.grok/sessions", fm = FileManager.default
+        for d in (try? fm.contentsOfDirectory(atPath: root)) ?? [] {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: "\(root)/\(d)/\(conv)", isDirectory: &isDir), isDir.boolValue { return "\(root)/\(d)/\(conv)" }
+        }
+        return nil
     }
     /// ChatGPT：~/.codex/sessions/年/月/日/rollout-<本地時間>-<對話 id>.jsonl，第一行 session_meta 有 id、cwd、timestamp（11-29 實測 0.172.0）
     /// ⇒ 同一個資料夾、衛星開了之後才建立的那個；同資料夾有好幾顆 ChatGPT 衛星時，別顆已經認走的不算，取最早的
@@ -54,6 +114,7 @@ extension Brain {
         case .claude: return command + " --resume " + conv
         case .gemini: return command + " --conversation " + conv          // agy --conversation（11-29 實測：接回後記得上一句）
         case .codex: return "codex resume " + conv + " --dangerously-bypass-approvals-and-sandbox"    // `codex resume --help` 有這兩個參數
+        case .grok: return command + " -r " + conv                          // grok -r <id>（`grok --help`：Resume a session by ID）
         }
     }
     /// 對話紀錄還在才接回（不然官方程式會說找不到、直接結束）
@@ -70,6 +131,7 @@ extension Brain {
             guard let e = fm.enumerator(atPath: root) else { return false }
             for case let f as String in e where f.hasSuffix(conv + ".jsonl") { return true }
             return false
+        case .grok: return Self.grokSession(conv, home: home) != nil
         }
     }
 
@@ -79,6 +141,7 @@ extension Brain {
         let (busy, idle): (String, String) = switch self {
         case .claude: ("", "")
         case .gemini: ("esc to cancel", "? for shortcuts")
+        case .grok: ("", "")           // 12-02：Grok 看 events.jsonl（grokBusy），比看畫面準
         case .codex: ("", "")          // 11-29 實測：codex 做完是把「esc to interrupt」那行擦掉、不印閒置提示 ⇒ 不能用提示列；它工作時每秒更新計時，看輸出就準
         }
         guard !busy.isEmpty else { return nil }
