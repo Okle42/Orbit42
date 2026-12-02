@@ -67,4 +67,34 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 
 ## 實測紀錄
 
-（每批做完補）
+### 第 1 批（12-02，Surface-YF，分支 win/catch-up-a405b15）
+
+順手修掉的舊問題：**Windows 版從 11-26 改名（7fdeb0c）起就編不過**——Win App 自己的 `Program` 跟引擎的 `Orbit42.Program` 同名（CS0436），
+`Orbit42.Program.RunEmbedded` 找不到。Win App 那個類別改名 `Launcher`，Surface 上 `pack.ps1` 編譯、安裝都過了。
+
+Mac 上：`dotnet test`（DOTNET_ROLL_FORWARD=Major）395 項，394 過；唯一失敗的 `BoardReaderTests.IncrementalCwds` 在 `main` 上本來就失敗（跟這批無關）。新加 `CatchUpTests` 5 項全過。
+
+Surface 上（用這個分支編出來的 orbit.exe，ORBIT_HOME 指暫存資料夾，不碰真的看板）：
+
+| # | 實測 | 結果 |
+|---|---|---|
+| 1 | 秘書跑 `orbit sat new` 經 guard-push | 不擋 ✓ |
+| 2 | 組員跑同一條 | 擋、開放行單 ✓ |
+| 3 | 沒有 session_id 跑同一條 | 直接擋（「只有秘書能用」）✓ |
+| 4 | 組員被擋的說明 | 寫「卡片 --ask 不要放「放行！單號」選項」✓ |
+| 5 | 秘書 `orbit release <單號>` | 放行成功 ✓ |
+| 6 | 組員卡上「放行！同一張單」那題 | 當下撤掉（ask／options 清掉、history 記 release-withdraw）✓ |
+| 7 | 再按一次同一張單 | 「已在 12:58 由秘書放行過（release 指令），不用再按」✓ |
+| 8 | `orbit sat` 用法 | 印用法 ✓ |
+
+Surface 螢幕上（pack.ps1 安裝這個分支的 App，視窗用排程彈到桌面逐步顯示）：
+
+| # | 實測 | 結果 |
+|---|---|---|
+| 9 | 安裝、打開 | 開起來，上次的「Claude 1」衛星接回 ✓ |
+| 10 | 從 ssh 跑安裝版 `orbit.exe sat new claude --cwd …\orbit-catchup --name SatTest` | 回「已在 Orbit42 開一顆 Claude 衛星：SatTest（C:\Users\An Kang\orbit-catchup）」，畫面多一顆叫 SatTest 的衛星、資料夾正確 ✓ |
+| 11 | 點球體空白處 | 兩顆衛星收起，blank.log「收起 2 顆」✓ |
+| 12 | 再點一次 | 兩顆叫回、位置大小跟收起前一樣，blank.log「叫回 2 顆」✓ |
+
+沒有在 Surface 上實測的：網頁載好重套深淺色（只改一行呼叫）、測試實例存活上限（只對 ORBIT_OFFSCREEN 測試實例）。
+留在 Surface 上的：裝好的 Orbit42 是這個分支版；SatTest、Claude 1 兩顆衛星停在 Claude Code 的「信任這個資料夾？」提示（沒替 Keng 按）；原始碼在 `C:\Users\An Kang\orbit-catchup`。臨時排程、腳本、截圖都已清掉。

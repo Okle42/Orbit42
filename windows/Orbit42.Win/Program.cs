@@ -4,7 +4,7 @@ namespace Orbit42;
 
 /// Orbit42.exe：整個 Orbit42 引擎（光暈、pipe、Orbit42、球體）跑在這裡面，主視窗＝球體＋衛星終端機。
 /// Orbit42 取代 Orbit42Agent（兩個同時跑會播報兩次、pipe 打架）：開的時候先關掉 Orbit42Agent，結束時再把它開回來（Mac AgentSwap）。
-static class Program
+static class Launcher      // T1202124757：11-26 改名後跟引擎的 Orbit42.Program 同名（CS0436），Orbit42.Program.RunEmbedded 找不到 ⇒ 換名字
 {
     [STAThread]
     static int Main(string[] args)
