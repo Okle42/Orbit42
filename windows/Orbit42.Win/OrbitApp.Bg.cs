@@ -58,7 +58,11 @@ sealed partial class OrbitApp
     static bool BgLive(int pid)
     {
         if (pid <= 0) return true;                  // 還沒寫進 sessions 的（剛轉成背景）照舊直接接
-        try { using var p = Process.GetProcessById(pid); return !p.HasExited; } catch { return false; }
+        // 12-02 Surface 實測：系統管理員權限開的 session（例如從 ssh 開的）一般權限查不了 ⇒ 查詢被拒＝還活著（跟看板 BoardReader 的 Denied 一樣），沒這個 pid 才算結束
+        try { using var p = Process.GetProcessById(pid); return !p.HasExited; }
+        catch (System.ComponentModel.Win32Exception) { return true; }
+        catch (InvalidOperationException) { return true; }
+        catch { return false; }
     }
 
     /// 背景 job 的 id＝session id 的前 8 碼：在對話紀錄裡找完整 id
