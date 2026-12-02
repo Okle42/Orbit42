@@ -9,6 +9,7 @@ static class Launcher      // T1202124757：11-26 改名後跟引擎的 Orbit42.
     [STAThread]
     static int Main(string[] args)
     {
+        OrbitApp.InstallCrashHandlers();      // T1202175425 B：沒接住的例外寫 crash\*.json，下次開 App 整理送出
         var test = OrbitApp.Test;
         var agents = test ? new List<string>() : StopAgents();
         var app = new OrbitApp();

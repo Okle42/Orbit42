@@ -217,6 +217,7 @@ static class BoardActions
                 // 卡片打的只記事先放行（放行！種類），不當場放單號（跟 Mac 一樣：答案卡不提早放行）
                 if (ReleaseWord.Parse(text).Kind == "kind") CaptainInbox.RecordAnswer(c.SessionId, text, c.Report?.Ask, t);
                 BoardHistory.Append(new Dictionary<string, string> { ["ev"] = "sendback", ["id"] = c.SessionId, ["project"] = c.Project, ["text"] = line });
+                Usage.Event("card.answer.win");          // 匿名統計：只記次數（Mac card.answer.mac）
                 return $"已送進「{c.Title}」";
             }
             if (FindPeer(c.SessionId) is { } peer)
@@ -225,7 +226,7 @@ static class BoardActions
                 // 沒打進終端機（打進去由 hook 判）：這裡判放行暗號（CaptainInbox.Decide）
                 if (CaptainInbox.Decide(c.SessionId, text, "Orbit42", "使用者（Orbit42回答）", "Orbit42回答", c.Report?.Ask, t).Missed is { } miss) line += $"（Orbit42：{miss}）";
                 var (id, err) = SendPeer(peer, CaptainThread.AnswerPrefix + line, "Orbit42（使用者）", null);
-                if (id != null) return $"已送給「{c.Title}」";
+                if (id != null) { Usage.Event("card.answer.win"); return $"已送給「{c.Title}」"; }
                 Log.Note($"BOARD answer peer failed: {err}");
             }
             return SendBack(c, line).Message;

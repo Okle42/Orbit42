@@ -44,6 +44,8 @@ sealed class Tray : IDisposable
         var arrange = new ToolStripMenuItem("立即排版 (Ctrl+Alt+L)", null, (_, _) => TrayHooks.ArrangeNow?.Invoke());
         var auto = new ToolStripMenuItem("自動排版", null, (_, _) => TrayHooks.SetAutoArrange?.Invoke(!(TrayHooks.GetAutoArrange?.Invoke() ?? false)));
         menu.Items.AddRange(new ToolStripItem[] { board, settings, arrange, auto, new ToolStripSeparator() });
+        var extra = TrayHooks.Extra.Select(x => (x, item: new ToolStripMenuItem(x.Title, null, (_, _) => x.Run()))).ToList();
+        if (extra.Count > 0) { menu.Items.AddRange(extra.Select(e => (ToolStripItem)e.item).ToArray()); menu.Items.Add(new ToolStripSeparator()); }
         menu.Items.Add("重新載入", null, (_, _) => reload());
         menu.Items.Add("結束", null, (_, _) => quit());
         // hooks are wired by other parts of the agent; read them each time so late wiring shows up
@@ -54,6 +56,7 @@ sealed class Tray : IDisposable
             arrange.Enabled = TrayHooks.ArrangeNow != null;
             auto.Enabled = TrayHooks.GetAutoArrange != null && TrayHooks.SetAutoArrange != null;
             auto.Checked = TrayHooks.GetAutoArrange?.Invoke() ?? false;
+            foreach (var (x, item) in extra) item.Checked = x.Checked?.Invoke() ?? false;
         };
         return menu;
     }

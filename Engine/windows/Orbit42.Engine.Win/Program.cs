@@ -173,6 +173,7 @@ static class Program
             var st = e.Exception.StackTrace ?? "";
             bool board = boardOnly || new[] { "BoardForm", "IslandCardView", "IslandArt", "KuboArt", "UsageBar", "ViewSwitch", "OfficeHost", "WebView2" }.Any(st.Contains);
             Log.Note($"UI exception board={board}: {e.Exception}");
+            OrbitEmbed.UiError?.Invoke(e.Exception);          // T1202175425 B：Orbit42 記成當機回報
             if (board) BoardForm.CloseAfterError();
         };
     }

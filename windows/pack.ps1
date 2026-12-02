@@ -2,7 +2,7 @@
 #   pwsh windows\pack.ps1            發佈 Release → %LOCALAPPDATA%\Programs\Orbit42，桌面與開始選單放捷徑
 #   pwsh windows\pack.ps1 -NoInstall 只發佈到 windows\out\Orbit42
 # 需要 .NET 8 Desktop Runtime 與 WebView2 Runtime（Windows 11 內建）
-param([switch]$NoInstall, [string]$Orbit42Dir = "")
+param([switch]$NoInstall, [string]$Orbit42Dir = "", [string]$TelemetryUrl = "")
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $proj = Join-Path $here 'Orbit42.Win\Orbit42.Win.csproj'
@@ -17,6 +17,8 @@ if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 & dotnet publish $proj -c Release -r win-x64 --self-contained false -o $out -nologo -v q "-p:Orbit42Dir=$Orbit42Dir" "-p:PackOrbit=$cli\orbit.exe"
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失敗" }
 Copy-Item "$cli\orbit.exe" $out
+# 匿名統計收件網址只放進下載版（Mac release_dmg.sh 寫 Info.plist OrbitTelemetryURL）：沒給就沒有這個檔＝完全不送
+if ($TelemetryUrl) { Set-Content -NoNewline -Encoding utf8 (Join-Path $out 'telemetry.url') $TelemetryUrl }
 if ($NoInstall) { "published $out"; return }
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\Orbit42'
 # 正在跑的 Orbit42 先關掉才換得掉檔案（它結束時會把 Orbit42Agent 開回來）

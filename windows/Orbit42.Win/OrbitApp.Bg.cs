@@ -25,6 +25,7 @@ sealed partial class OrbitApp
 
     void Follow(BgPlan plan, string job, string sid, string name, string cwd)
     {
+        Usage.Event(plan switch { BgPlan.Attach => "bg.attach", BgPlan.Resume => "bg.resume", _ => "bg.ended" });      // 匿名統計（Mac Host.open）
         switch (plan)
         {
             case BgPlan.Attach:
@@ -46,6 +47,7 @@ sealed partial class OrbitApp
     void AttachFailed(Satellite s, string job, int code)
     {
         var tail = Plain(s.Snapshot());
+        Usage.Event("err.attach");
         BgLog($"接不上 {s.Name}（job {job}）：結束碼 {code}，最後輸出：{(tail.Length > 200 ? tail[^200..] : tail)}");
         End(s.Id);
         var sid = SessionFile.All().FirstOrDefault(x => x.SessionId.StartsWith(job, StringComparison.OrdinalIgnoreCase))?.SessionId ?? SessionOfJob(job);
