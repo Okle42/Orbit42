@@ -229,7 +229,15 @@ sealed class OrbitApp
         int n = counter.GetValueOrDefault(b) + 1; counter[b] = n;
         var label = name ?? $"{b.Label()} {n}";
         var cmd = b.Command() + (b == Brain.Claude && name != null ? $" -n \"{name.Replace("\"", "")}\"" : "");
-        Add(new Satellite(NewId(), label, b, cwd ?? OrbitPaths.Home, cmd));
+        // T1202124757（Keng 12-02 選 A）：沒指定資料夾的新衛星開在專用資料夾 %USERPROFILE%\Orbit42，開之前替它標記信任，
+        // 不再卡在 Claude Code 的「信任這個資料夾？」（家目錄 Claude 規定每次都問，所以不開在家目錄）。指定了資料夾的照舊（會問）
+        if (cwd == null)
+        {
+            cwd = ClaudeTrust.WorkDir;
+            if (b == Brain.Claude) try { Log("trust " + ClaudeTrust.Ensure(cwd, DateTime.UtcNow)); } catch (Exception x) { Log($"trust failed {x.Message}"); }
+            else Directory.CreateDirectory(cwd);
+        }
+        Add(new Satellite(NewId(), label, b, cwd, cmd));
         return label;
     }
 
