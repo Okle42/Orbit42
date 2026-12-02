@@ -65,6 +65,18 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 
 每批做完：Mac 上 `dotnet test`＋`swift test`（共用網頁有動時），再到 Surface 用 pack.ps1 打包安裝、實際點過一次，結果寫在本檔下面。
 
+## 交接（接手的人從這裡開始）
+
+- 分支 `win/catch-up-a405b15`（從 main a405b15）。第 1 批已完成、已實測（見下）。下一步：第 2 批浮動答案卡。
+- Mac 上跑 C# 測試：`cd Engine/windows/tests/Orbit42.Engine.Tests && DOTNET_ROLL_FORWARD=Major dotnet test`（Mac 只有 .NET 9／10，測試專案是 net8.0）。
+  Win App（WinForms／WebView2）Mac 上編不了，要到 Surface 編。
+- 同步到 Surface：`git archive --format=zip -o <暫存>/catchup.zip HEAD windows Engine/windows Web` → `scp` 到 Surface 的 `%TEMP%` → 解到 `C:\Users\An Kang\orbit-catchup`（已存在；改單檔可直接 scp 覆蓋）。
+  scp 前後各算一次 SHA-256 對照。
+- Surface 上編譯（不安裝、不動螢幕）：`pwsh -NoProfile -File windows\pack.ps1 -NoInstall`。安裝實測：同一支不帶 -NoInstall，要放在彈到桌面的排程視窗裡跑（見 feedback_遠端操作要在對方螢幕可見）。
+- Keng 的 SID：`S-1-5-21-2211063637-1876050913-1992100990-1001`。截圖要 `SetProcessDpiAwarenessContext(-4)`，不然 150% 縮放只截到左上角；螢幕 2256×1504。
+- 遠端 PowerShell 有中文輸出：腳本開頭 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`，用 `-EncodedCommand`（UTF-16LE base64）送。
+- 第 3 批要先查：Mac 的 STEP 怎麼載（`ModelLoader`），Surface 有沒有對應的轉檔工具。第 4 批要先在 Surface 實測 Windows 版 Claude Code 有沒有 `--bg`／`attach`／`agents`。
+
 ## 實測紀錄
 
 ### 第 1 批（12-02，Surface-YF，分支 win/catch-up-a405b15）
