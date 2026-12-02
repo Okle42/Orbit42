@@ -2,6 +2,7 @@
 //   orbit emit <working|done|input|clear> [--agent claude] [--pid N]
 //   orbit console <pid> [<pid>…]      (for the agent) print "pid<TAB>console hwnd<TAB>console title" per pid
 //   orbit brief|card|title|guard-push|preview-check|names|captain|release   Orbit42的 hook 端（W5，見 HookCli.cs）
+//   orbit front [--last N] [--json]  最近幾次換前景（front.log；T1202175425）
 //   orbit permit|ctx-wrapup|statusline|roster|task|tasks|b1|tick              11-02 補齊 Mac 的其餘子指令（見 HookCli.cs）
 //
 // Contract with the AI tools that call us (hooks): this must NEVER slow them down or fail them.

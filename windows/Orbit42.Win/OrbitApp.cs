@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using Orbit42;
+using Orbit42.Hooks;
 
 namespace Orbit42;
 
@@ -47,6 +48,7 @@ sealed partial class OrbitApp
         OrbitEmbed.Command = Command;
         OrbitEmbed.OpenSession = OpenSession;
         OrbitEmbed.ExtraQuota = ExtraQuota;
+        if (!Test || Env.ContainsKey("ORBIT_TEST_FRONT")) FrontWatch.Shared.Start();      // 98e2bf2 搶前景紀錄（測試實例預設不記，免得混進 Keng 的 front.log）
         // 12-02 T1202141419 Surface 實測：答案卡作答走 TermSend（掛上對方主控台打字），Orbit42 自己開的衛星是 ConPTY、掛不上去（AccessDenied）
         // ⇒ 那個 session 是自己的衛星就直接寫進它的 ConPTY 輸入（跟 Mac 打進自己的終端機一樣：字、停 0.15 秒、Enter）；不是才走原本的
         BoardActions.TypeInto = (sid, text, enter) => TypeIntoSat(sid, text, enter) ?? TermSend.Send(sid, text, enter);
@@ -316,6 +318,7 @@ sealed partial class OrbitApp
             var brain = r.Brain switch { "claude" => Brain.Claude, "codex" => Brain.Codex, "gemini" => Brain.Gemini, _ => (Brain?)null };
             if (brain == null) { SatRequest.Reply(r.Id, false, $"沒開：不認得「{r.Brain}」"); continue; }
             if (r.Cwd != null && !Directory.Exists(r.Cwd)) { SatRequest.Reply(r.Id, false, $"沒開：沒有這個資料夾 {r.Cwd}"); continue; }
+            FrontLog.Note($"orbit sat new {brain.Value.Id()}");          // 98e2bf2 搶前景紀錄
             var name = NewSatellite(brain.Value, r.Cwd, r.Name);
             Log($"sat request {r.Id} → {brain.Value.Id()} {name}");
             Console.WriteLine($"sat request {r.Id} → {brain.Value.Id()} {name}");
@@ -679,6 +682,7 @@ sealed partial class OrbitApp
     {
         if (shutDown) return;
         shutDown = true;
+        FrontWatch.Shared.Stop();
         SaveForRestore();
         Log($"shutdown sats={sats.Count}");
         foreach (var s in sats.Values) s.Pty?.Hangup();

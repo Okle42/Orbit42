@@ -269,8 +269,11 @@ static class BoardActions
     }
 
     /// 跳到那個 AI 的終端機視窗；找不到回給 toast 的一句話（找到回 null）
-    public static string? Focus(BoardCard c) =>
-        FocusWindow(c) ? null : c.Kind == "bg" ? "這是背景 session，沒有視窗；用 claude attach 打開" : "找不到這個 session 的視窗";
+    public static string? Focus(BoardCard c)
+    {
+        FrontLog.Note($"看板：叫出終端機 pid {c.Pid}", c.Name);          // 98e2bf2 搶前景紀錄
+        return FocusWindow(c) ? null : c.Kind == "bg" ? "這是背景 session，沒有視窗；用 claude attach 打開" : "找不到這個 session 的視窗";
+    }
 
     /// 新任務：在指定資料夾開官方背景 session（`claude --bg`）；回傳背景 id 或錯誤訊息
     public static (string? Id, string? Error) NewTask(string folder, string prompt, bool fullAuto)

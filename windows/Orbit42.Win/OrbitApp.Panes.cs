@@ -1,3 +1,4 @@
+using Orbit42.Hooks;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -40,6 +41,14 @@ sealed partial class OrbitApp
 
     // MARK: 收請求、選衛星
 
+    /// orbit 3d 是哪顆衛星叫的：衛星名字（查不到用 id）＋job（Mac frontWho）
+    string? FrontWho(string? sat, string? job)
+    {
+        var j = string.IsNullOrEmpty(job) ? "" : $"（job {job}）";
+        if (string.IsNullOrEmpty(sat)) return j.Length == 0 ? null : $"job {job}";
+        return (sats.TryGetValue(sat, out var s) ? s.Name : sat) + j;
+    }
+
     void ServeViewRequests()
     {
         if (!ServesSatRequests || form == null || login?.Visible == true) return;
@@ -49,6 +58,7 @@ sealed partial class OrbitApp
             {
                 Log($"view request {r.Kind} {r.Mode} sat={r.Sat} job={r.Job} {r.Target}");
                 if (r.Kind == "close") { CloseInPanes(r); continue; }
+                FrontLog.Note($"orbit 3d（{r.Kind}）", FrontWho(r.Sat, r.Job));          // 98e2bf2 搶前景紀錄
                 if (TargetSat(r.Sat, r.Job) is not { } id) { Log("view request：沒有開著的衛星可以放"); if (r.Kind == "web") Toast("沒有開著的衛星可以放網頁"); continue; }
                 if (r.Kind == "web") { OpenWeb(id, r.Target); continue; }
                 OpenInPane(id, r.Target, r.Mode == "replace");

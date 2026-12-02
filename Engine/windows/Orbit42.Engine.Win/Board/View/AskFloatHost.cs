@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using Orbit42.Hooks;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Web.WebView2.Core;
@@ -174,7 +175,7 @@ sealed class AskFloatHost : IDisposable
             Log.Note($"ASK region shapes mode={mode}");
         }
         else if (view.Region != null) { view.Region = null; Log.Note($"ASK region cleared mode={mode}"); }
-        if (!view.Visible) { view.Visible = true; view.BringToFront(); moved = true; Log.Note($"ASK shown mode={mode}"); }
+        if (!view.Visible) { FrontLog.Note("答案卡自動跳出"); view.Visible = true; view.BringToFront(); moved = true; Log.Note($"ASK shown mode={mode}"); }
         // Surface DevTools 實測：羅盤展開成卡片（改大小、拿掉 Region）那一下網頁會 blur，點羅盤拿到的焦點就丟了、方向鍵沒進來
         // ⇒ 剛從羅盤展開時只叫控制器 MoveFocus 把焦點轉回網頁（不可 view.Focus()／設 ActiveControl：那兩個會把焦點留在外殼）
         if (moved && mode == "card" && DateTime.UtcNow - openedAt < TimeSpan.FromSeconds(2)) BeginRefocus();
