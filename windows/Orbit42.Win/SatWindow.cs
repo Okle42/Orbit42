@@ -12,7 +12,10 @@ sealed class SatWindow : Control
     public string Title { get => title; set { title = value; Invalidate(); } }
     public Action? OnClose, OnMinimize;
     public Action<Size>? OnResized;
+    /// 拖進來的檔（原始路徑，沒加引號）
     public Action<string[]>? OnDropPaths;
+    /// 標題列「面板」鈕收起／叫回面板
+    public Action<bool>? OnPaneToggled;
     static int seqN;
     public int Seq { get; } = ++seqN;                // 打開的先後（斜對角排的順序）
     public bool WantShown;                           // 收起動畫跑到一半又被打開時用
@@ -47,7 +50,7 @@ sealed class SatWindow : Control
         anim.Tick += (_, _) => { Invalidate(new Rectangle(0, 0, Width, BarHeight + 3)); InvalidateEdges(); if (!Animating) anim.Stop(); };
         DragEnter += (_, e) => { if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true) { e.Effect = DragDropEffects.Copy; dropHover = true; Invalidate(); } };
         DragLeave += (_, _) => { dropHover = false; Invalidate(); };
-        DragDrop += (_, e) => { dropHover = false; Invalidate(); if (e.Data?.GetData(DataFormats.FileDrop) is string[] f) OnDropPaths?.Invoke(f.Select(Quote).ToArray()); };
+        DragDrop += (_, e) => { dropHover = false; Invalidate(); if (e.Data?.GetData(DataFormats.FileDrop) is string[] f) OnDropPaths?.Invoke(f); };
     }
     bool dropHover;
 
@@ -57,11 +60,53 @@ sealed class SatWindow : Control
     bool Animating => breathing || DateTime.UtcNow - flashAt < TimeSpan.FromSeconds(0.9);
     void InvalidateEdges() { Invalidate(new Rectangle(0, 0, 3, Height)); Invalidate(new Rectangle(Width - 3, 0, 3, Height)); Invalidate(new Rectangle(0, Height - 3, Width, 3)); }
 
+    // MARK: 面板（3D／看圖，T1202141419 第 3 批；Mac TermWindow 的 pane）
+    /// 衛星裡的面板：寬 ≥ 900 點左終端機右面板，窄的上面板下終端機；佔 55%，中間 6 點分隔線可拖（0.25–0.75，不存檔）
+    Control? pane;
+    bool paneShown;
+    double paneShare = 0.55;
+    const int SplitW = 6;
+    Rectangle split = Rectangle.Empty;
+    bool splitDrag;
+    public Control? Pane => pane;
+    public bool PaneShown { get => pane != null && paneShown; set { if (paneShown == value) return; paneShown = value; if (pane != null) pane.Visible = value; PerformLayout(); Invalidate(); } }
+    public void SetPane(Control? c)
+    {
+        if (pane == c) return;
+        if (pane != null) Controls.Remove(pane);
+        pane = c;
+        if (c != null) { c.Visible = paneShown; Controls.Add(c); }
+        else paneShown = false;
+        PerformLayout(); Invalidate();
+    }
+    bool SideBySide => Width >= 900 * DeviceDpi / 96;
+    /// 標題列右邊的「面板」鈕：有面板就出現，點了收起／叫回（Mac 是球上的小衛星）
+    Rectangle PaneTab => pane == null ? Rectangle.Empty : new Rectangle(Width - 64, 8, 52, 18);
+
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
         int m = secretary ? 8 : 2;
-        Content.Bounds = new Rectangle(m, BarHeight, Math.Max(0, Width - m * 2), Math.Max(0, Height - BarHeight - m));
+        var inner = new Rectangle(m, BarHeight, Math.Max(0, Width - m * 2), Math.Max(0, Height - BarHeight - m));
+        split = Rectangle.Empty;
+        if (pane != null && paneShown && inner.Width > 40 && inner.Height > 40)
+        {
+            if (SideBySide)
+            {
+                int pw = (int)Math.Round((inner.Width - SplitW) * paneShare);
+                Content.Bounds = new Rectangle(inner.X, inner.Y, inner.Width - SplitW - pw, inner.Height);
+                split = new Rectangle(Content.Right, inner.Y, SplitW, inner.Height);
+                pane.Bounds = new Rectangle(split.Right, inner.Y, pw, inner.Height);
+            }
+            else
+            {
+                int ph = (int)Math.Round((inner.Height - SplitW) * paneShare);
+                pane.Bounds = new Rectangle(inner.X, inner.Y, inner.Width, ph);
+                split = new Rectangle(inner.X, pane.Bottom, inner.Width, SplitW);
+                Content.Bounds = new Rectangle(inner.X, split.Bottom, inner.Width, inner.Height - SplitW - ph);
+            }
+        }
+        else Content.Bounds = inner;
         using var path = Round(new Rectangle(0, 0, Width, Height), Radius);
         Region = new Region(path);
     }
@@ -191,6 +236,21 @@ sealed class SatWindow : Control
             TextRenderer.DrawText(g, "秘書", bf, new Rectangle(80, 8, 38, 18), dark ? Color.FromArgb(13, 13, 13) : Color.White,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
+        if (!split.IsEmpty)
+        {
+            using var sp = new Pen(dark ? Color.FromArgb(89, 255, 255, 255) : Color.FromArgb(89, 0, 0, 0));
+            if (split.Height > split.Width) g.DrawLine(sp, split.X + SplitW / 2, split.Y, split.X + SplitW / 2, split.Bottom);
+            else g.DrawLine(sp, split.X, split.Y + SplitW / 2, split.Right, split.Y + SplitW / 2);
+        }
+        if (pane != null)
+        {
+            var r = PaneTab;
+            using var tp = Round(r, 9);
+            using (var tb = new SolidBrush(paneShown ? Accent : (dark ? Color.FromArgb(0x2a, 0x2a, 0x2e) : Color.FromArgb(0xdd, 0xdd, 0xda)))) g.FillPath(tb, tp);
+            using var tf = new Font("Microsoft JhengHei UI", 8.25f, FontStyle.Bold);
+            TextRenderer.DrawText(g, "面板", tf, r, paneShown ? (dark ? Color.FromArgb(13, 13, 13) : Color.White) : (dark ? Color.FromArgb(220, 220, 220) : Color.FromArgb(40, 40, 40)),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
         var (bc, bw) = Border();
         using var pen = new Pen(bc, bw);
         int ins = secretary ? (int)(bw / 2) : 0;
@@ -232,7 +292,18 @@ sealed class SatWindow : Control
         // 三顆燈的說明（同 Mac toolTip）
         int on = -1; for (int i = 0; i < 3; i++) if (Rectangle.Inflate(LightRect(i), 3, 3).Contains(e.Location)) on = i;
         if (on != tipOn) { tipOn = on; tips.SetToolTip(this, on < 0 ? null : LightTips[on]); }
-        Cursor = InGrip(e.Location) || gripMouse != null ? Cursors.SizeNWSE : Cursors.Default;
+        if (splitDrag)
+        {
+            var inner = new Rectangle(0, BarHeight, Width, Height - BarHeight);
+            paneShare = split.Height > split.Width
+                ? Math.Clamp(1 - (e.X - inner.X - SplitW / 2.0) / Math.Max(1, inner.Width - SplitW), 0.25, 0.75)
+                : Math.Clamp((e.Y - inner.Y - SplitW / 2.0) / Math.Max(1, inner.Height - SplitW), 0.25, 0.75);
+            PerformLayout(); Invalidate();
+            return;
+        }
+        Cursor = InGrip(e.Location) || gripMouse != null ? Cursors.SizeNWSE
+            : Rectangle.Inflate(split, 2, 2).Contains(e.Location) ? (split.Height > split.Width ? Cursors.SizeWE : Cursors.SizeNS)
+            : PaneTab.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
         if (dragMouse is { } d && Parent is { } sup)
         {
             var m = Cursor.Position;
@@ -258,6 +329,8 @@ sealed class SatWindow : Control
         if (e.Button != MouseButtons.Left) return;
         Raise?.Invoke(this);
         if (InGrip(e.Location)) { gripMouse = Cursor.Position; gripSize = Size; Capture = true; return; }
+        if (Rectangle.Inflate(split, 2, 2).Contains(e.Location)) { splitDrag = true; Capture = true; return; }
+        if (PaneTab.Contains(e.Location)) { PaneShown = !PaneShown; OnPaneToggled?.Invoke(PaneShown); return; }
         if (e.Y >= BarHeight) return;
         for (int i = 0; i < 3; i++)
             if (Rectangle.Inflate(LightRect(i), 3, 3).Contains(e.Location))
@@ -271,6 +344,7 @@ sealed class SatWindow : Control
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        if (splitDrag) { splitDrag = false; Capture = false; return; }
         if (dragMouse != null || gripMouse != null) { dragMouse = null; gripMouse = null; Capture = false; Save(); }
     }
 

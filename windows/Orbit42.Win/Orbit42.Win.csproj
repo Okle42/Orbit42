@@ -34,5 +34,7 @@
   <!-- 登入畫面、衛星終端機網頁（跟 Mac 共用 Orbit42\Web） -->
   <ItemGroup>
     <Content Include="..\..\Web\**" Link="OrbitWeb\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- CAD 轉檔腳本（FreeCAD，T1202141419；跟 Mac Support/convert 同一份） -->
+    <Content Include="..\..\Support\convert\cad_to_mesh.py" Link="convert\cad_to_mesh.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

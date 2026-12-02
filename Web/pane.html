@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>面板</title>
+<!-- 衛星面板（Windows 第 3 批，T1202141419）：Mac ModelWindow.swift 的網頁版。3D（three.js r170）＋看圖，history ‹ ›、檔案選單。
+     原生 → 網頁：paneTheme(name)、paneItems(list, curPath)；網頁 → 原生：paneReady、paneCur{path}、paneClose{path}、paneHide、paneOpen、paneInstall{tool}、paneCopy{path}、paneReveal{path}
+     item：{path, name, label, url, as: stl|obj|ply|glb|gltf|o42m|image, state: ok|busy|error|closed, msg, tool, unit}　規格見 docs/WINDOWS-3D-SPEC.md -->
+<style>
+  :root { --bg:#161618; --bar:#1d1d20; --line:#2a2a2d; --ink:#e8e8e8; --dim:#8a8a8f; --acc:#4fc36a; --btn:#26262a; --btnOn:#2f4a35; }
+  :root[data-theme="light"] { --bg:#f6f6f4; --bar:#ececea; --line:#d8d8d4; --ink:#141414; --dim:#6e6e6e; --acc:#d7261b; --btn:#e2e2df; --btnOn:#f3d2cf; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 12px "Segoe UI", "Microsoft JhengHei UI", -apple-system, "PingFang TC", sans-serif; overflow: hidden; user-select: none; }
+  #top { position: absolute; left: 0; right: 0; top: 0; height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 12px; box-sizing: border-box; background: var(--bar); border-bottom: 1px solid var(--line); }
+  #bar { display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+  #nav { display: flex; gap: 6px; flex: 0 0 auto; align-items: center; }
+  button { height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--btn); color: var(--ink); font: inherit; cursor: pointer; white-space: nowrap; flex: 0 0 auto; }
+  button:hover { border-color: var(--dim); }
+  button.on { background: var(--btnOn); border-color: var(--acc); }
+  button:disabled { opacity: .35; cursor: default; }
+  button.sq { width: 26px; padding: 0; }
+  select { height: 22px; width: 200px; min-width: 120px; border: 1px solid var(--line); border-radius: 5px; background: var(--btn); color: var(--ink); font: inherit; }
+  #view { position: absolute; left: 0; right: 0; top: 30px; bottom: 22px; overflow: hidden; }
+  #view canvas { display: block; }
+  #img { position: absolute; left: 0; top: 0; transform-origin: 0 0; image-rendering: auto; cursor: grab; display: none; }
+  #img.drag { cursor: grabbing; }
+  #msg { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; color: var(--dim); font-size: 13px; text-align: center; padding: 24px; pointer-events: none; }
+  #msg button { pointer-events: auto; height: 26px; padding: 0 14px; }
+  #info { position: absolute; left: 12px; right: 12px; bottom: 3px; height: 16px; color: var(--dim); font: 11px Consolas, "Cascadia Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #menu { position: absolute; display: none; min-width: 160px; background: var(--bar); border: 1px solid var(--line); border-radius: 6px; padding: 4px 0; box-shadow: 0 6px 20px rgba(0,0,0,.35); z-index: 5; }
+  #menu div { padding: 4px 14px; cursor: pointer; white-space: nowrap; }
+  #menu div:hover { background: var(--btn); }
+  #menu .t { color: var(--acc); font-weight: 600; cursor: default; }
+  #menu .t:hover { background: none; }
+  #menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+</style>
+</head>
+<body>
+<div id="top">
+  <div id="bar">
+    <button data-v="0">等角</button><button data-v="1">前</button><button data-v="2">右</button><button data-v="3">上</button>
+    <button data-t="wire">線框</button><button data-t="xray">透視</button>
+    <button id="open">開啟⋯</button>
+  </div>
+  <div id="nav">
+    <button class="sq" id="hide" title="收起（面板先藏起來，檔案還在）">－</button>
+    <button class="sq" id="close" title="關掉這個檔（最後一個關掉，面板就收掉）">✕</button>
+    <button class="sq" id="prev" title="上一個（←）">‹</button>
+    <select id="files"></select>
+    <button class="sq" id="next" title="下一個（→）">›</button>
+  </div>
+</div>
+<div id="view"><img id="img" alt=""><div id="msg"></div></div>
+<div id="info"></div>
+<div id="menu"></div>
+<script type="importmap">{ "imports": { "three": "./vendor/three-r170/three.module.min.js" } }</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "./vendor/three-r170/OrbitControls.js";
+import { STLLoader } from "./vendor/three-r170/loaders/STLLoader.js";
+import { OBJLoader } from "./vendor/three-r170/loaders/OBJLoader.js";
+import { PLYLoader } from "./vendor/three-r170/loaders/PLYLoader.js";
+import { GLTFLoader } from "./vendor/three-r170/loaders/GLTFLoader.js";
+
+const $ = id => document.getElementById(id);
+const post = o => { try { if (window.webkit?.messageHandlers?.orbit) window.webkit.messageHandlers.orbit.postMessage(o); else window.chrome?.webview?.postMessage(o); } catch {} };
+let items = [], cur = null, theme = "dark";
+const opts = { wire: false, xray: false };
+
+/* ---- 3D 場景 ---- */
+const view = $("view");
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio || 1);
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 100);
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const head = new THREE.DirectionalLight(0xffffff, 1.6); head.position.set(0.3, 0.4, 1); camera.add(head); scene.add(camera);   // 頭燈：跟著鏡頭（SceneKit 預設燈）
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: null };       // Mac：左旋轉、中鍵平移、右鍵選單
+controls.enableZoom = false; controls.enableDamping = false; controls.screenSpacePanning = true;
+controls.addEventListener("change", draw);
+let model = null, radius = 1, orthoScale = 1, shown = null;        // shown：現在畫面上的 path（＋url）
+const VIEWS = [[new THREE.Vector3(0.62, 0.45, 0.64), new THREE.Vector3(0, 1, 0)], [new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)],
+               [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)], [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1)]];
+
+function size() {
+  const w = view.clientWidth, h = view.clientHeight; if (!w || !h) return;
+  renderer.setSize(w, h, true);
+  const a = w / h; camera.left = -orthoScale * a; camera.right = orthoScale * a; camera.top = orthoScale; camera.bottom = -orthoScale;
+  camera.updateProjectionMatrix(); draw();
+  if (imgOn && !userMoved) fitImg();
+}
+new ResizeObserver(size).observe(view);
+let pending = false;
+function draw() { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; if (model) renderer.render(scene, camera); else renderer.clear(); }); }
+
+function look(i) {
+  if (!model) return;
+  const [dir, up] = VIEWS[i], a = Math.max(1e-6, view.clientWidth / Math.max(1, view.clientHeight));
+  orthoScale = radius * 1.05 / Math.min(1, a);
+  camera.zoom = 1; camera.near = radius * 0.01; camera.far = radius * 100;
+  camera.up.copy(up); camera.position.copy(dir).normalize().multiplyScalar(radius * 10);
+  controls.target.set(0, 0, 0); camera.lookAt(0, 0, 0); controls.update(); size();
+}
+renderer.domElement.addEventListener("wheel", e => {             // 滾輪縮放（Mac：scale *= exp(−d)，限 1e-5～1e7）
+  if (!model) return; e.preventDefault();
+  const d = -e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015);
+  camera.zoom = Math.min(1e7, Math.max(1e-5, camera.zoom * Math.exp(d))); camera.updateProjectionMatrix(); draw();
+}, { passive: false });
+
+const GREYS = [0.74, 0.66, 0.80, 0.60];
+const partMat = i => new THREE.MeshPhongMaterial({ color: new THREE.Color().setScalar(GREYS[i % 4]), specular: new THREE.Color().setScalar(0.25), shininess: 30, side: THREE.DoubleSide });
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x141414 });
+
+/* o42m：第一行 JSON [{name,nv,ni,ns}]\n，之後每零件 pos f32×nv×3、nor f32×nv×3、idx u32×ni、seg f32×ns×3（小端） */
+function readO42M(buf) {
+  const u8 = new Uint8Array(buf), nl = u8.indexOf(10);
+  if (nl < 0) throw new Error("轉檔結果壞掉");
+  const head = JSON.parse(new TextDecoder().decode(u8.subarray(0, nl)));
+  const g = new THREE.Group(); let off = nl + 1;
+  const take = (n, T) => { const bytes = n * T.BYTES_PER_ELEMENT; if (off + bytes > buf.byteLength) throw new Error("轉檔結果不完整"); const a = new T(buf.slice(off, off + bytes)); off += bytes; return a; };
+  head.forEach((p, i) => {
+    const pos = take(p.nv * 3, Float32Array), nor = take(p.nv * 3, Float32Array), idx = take(p.ni, Uint32Array), seg = take(p.ns * 3, Float32Array);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    const m = new THREE.Mesh(geo, partMat(i)); m.name = p.name || `零件 ${i + 1}`;
+    if (p.ns > 0) { const eg = new THREE.BufferGeometry(); eg.setAttribute("position", new THREE.BufferAttribute(seg, 3)); const l = new THREE.LineSegments(eg, edgeMat); l.name = "edges"; l.renderOrder = 10; m.add(l); }
+    g.add(m);
+  });
+  return g;
+}
+
+async function build(it, buf) {
+  const zUp = it.as === "stl" || it.as === "ply" || it.as === "o42m";
+  let obj;
+  switch (it.as) {
+    case "stl": { const geo = new STLLoader().parse(buf); if (!geo.attributes.normal) geo.computeVertexNormals(); obj = new THREE.Mesh(geo, partMat(0)); break; }
+    case "ply": { const geo = new PLYLoader().parse(buf); if (!geo.attributes.normal) geo.computeVertexNormals(); obj = new THREE.Mesh(geo, partMat(0)); break; }
+    case "obj": obj = new OBJLoader().parse(new TextDecoder().decode(buf)); obj.traverse(o => { if (o.isMesh) o.material = partMat(0); }); break;
+    case "glb": case "gltf": { const base = it.url.slice(0, it.url.lastIndexOf("/") + 1); const g = await new GLTFLoader().parseAsync(buf, base); obj = g.scene; break; }
+    case "o42m": obj = readO42M(buf); break;
+    default: throw new Error(`不支援 .${it.ext}`);
+  }
+  obj.traverse(o => { if (o.isCamera || o.isLight) o.parent?.remove(o); if (o.material) for (const m of [].concat(o.material)) m.side = THREE.DoubleSide; });
+  const root = new THREE.Group(); root.add(obj);
+  if (zUp) obj.rotation.x = -Math.PI / 2;                          // Z 朝上的檔（CAD、STL、PLY）轉成 Y 朝上
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  if (box.isEmpty()) throw new Error("檔案裡沒有可以顯示的 3D 形狀");
+  obj.position.copy(box.getCenter(new THREE.Vector3()).negate()); root.updateMatrixWorld(true);      // 包圍盒中心移到原點
+  return root;
+}
+
+function stats(root, it) {
+  const box = new THREE.Box3().setFromObject(root), s = box.getSize(new THREE.Vector3());
+  let parts = 0, faces = 0;
+  root.traverse(o => { if (o.isMesh) { parts++; const g = o.geometry; faces += g.index ? g.index.count / 3 : (g.attributes.position?.count || 0) / 3; } });
+  if (it.as !== "o42m") parts = Math.max(1, parts);
+  const f = v => v >= 100 ? v.toFixed(1) : String(Number(v.toPrecision(3)));
+  // 顯示的 X × Y × Z 照原檔的軸（zUp 轉過來的換回去）
+  const zUp = it.as === "stl" || it.as === "ply" || it.as === "o42m", dims = zUp ? [s.x, s.z, s.y] : [s.x, s.y, s.z];
+  return `${dims.map(f).join(" × ")} ${it.unit || "（檔案單位）"}   ${parts} 個零件   ${Math.round(faces)} 面`;
+}
+
+function apply() {
+  if (!model) return;
+  renderer.domElement.style.display = "";
+  model.traverse(o => {
+    if (!o.isMesh || !o.material) return;
+    for (const m of [].concat(o.material)) { m.wireframe = opts.wire; m.transparent = opts.xray; m.opacity = opts.xray ? 0.3 : 1; m.depthWrite = !opts.xray; m.needsUpdate = true; }
+  });
+  for (const b of document.querySelectorAll("[data-t]")) b.classList.toggle("on", opts[b.dataset.t]);
+  draw();
+}
+
+/* ---- 看圖 ---- */
+const img = $("img"); let imgOn = false, userMoved = false, iz = 1, ix = 0, iy = 0;
+function placeImg() { img.style.transform = `translate(${ix}px, ${iy}px) scale(${iz})`; }
+function fitImg() {
+  const w = view.clientWidth, h = view.clientHeight, nw = img.naturalWidth, nh = img.naturalHeight; if (!nw || !nh) return;
+  iz = Math.min(20, Math.max(0.02, Math.min(w / nw, h / nh) * 0.998)); ix = (w - nw * iz) / 2; iy = (h - nh * iz) / 2; userMoved = false; placeImg();
+}
+let drag = null;
+img.addEventListener("pointerdown", e => { if (e.button !== 0) return; drag = { x: e.clientX - ix, y: e.clientY - iy }; img.setPointerCapture(e.pointerId); img.classList.add("drag"); e.preventDefault(); });
+img.addEventListener("pointermove", e => { if (!drag) return; ix = e.clientX - drag.x; iy = e.clientY - drag.y; userMoved = true; placeImg(); });
+img.addEventListener("pointerup", () => { drag = null; img.classList.remove("drag"); });
+img.addEventListener("dblclick", fitImg);
+view.addEventListener("wheel", e => {
+  if (!imgOn) return; e.preventDefault();
+  const r = view.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+  const nz = Math.min(20, Math.max(0.02, iz * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015))));
+  ix = px - (px - ix) * nz / iz; iy = py - (py - iy) * nz / iz; iz = nz; userMoved = true; placeImg();
+}, { passive: false });
+
+/* ---- 顯示目前這個 ---- */
+function say(text, install) {
+  const m = $("msg"); m.textContent = "";
+  if (text) { const d = document.createElement("div"); d.textContent = text; m.append(d); }
+  if (install) { const b = document.createElement("button"); b.textContent = `安裝 ${install === "freecad" ? "FreeCAD" : install}`; b.onclick = () => post({ action: "paneInstall", tool: install }); m.append(b); }
+}
+function clearModel() { if (model) { scene.remove(model); model.traverse(o => { o.geometry?.dispose?.(); }); model = null; } renderer.domElement.style.display = "none"; draw(); }
+let loadSeq = 0;
+async function show() {
+  const it = items.find(x => x.path === cur);
+  const key = it ? `${it.path}|${it.url}|${it.state}|${it.msg}` : "";
+  bar(it); menuFiles();
+  if (key === shown) return; shown = key;
+  const seq = ++loadSeq;
+  imgOn = false; img.style.display = "none"; $("info").textContent = "";
+  if (!it) { clearModel(); say("把 3D 檔案拖進來，或按「開啟⋯」"); return; }
+  if (it.state === "busy") { clearModel(); say(it.msg || `正在開啟 ${it.name}⋯`); return; }
+  if (it.state === "error" || it.state === "closed") { clearModel(); say(it.msg, it.tool); return; }
+  if (it.as === "image") {
+    clearModel(); say("");
+    img.onload = () => { if (seq !== loadSeq) return; imgOn = true; img.style.display = "block"; fitImg(); $("info").textContent = `${img.naturalWidth} × ${img.naturalHeight}   ${it.ext.toUpperCase()}`; };
+    img.onerror = () => { if (seq === loadSeq) say("這張圖打不開（讀不到或檔案壞掉）"); };
+    img.src = it.url; return;
+  }
+  say(`正在開啟 ${it.name}⋯`);
+  try {
+    const r = await fetch(it.url); if (!r.ok) throw new Error("讀不到這個檔案");
+    const buf = await r.arrayBuffer(); if (!buf.byteLength) throw new Error("檔案是空的或格式不對");
+    const root = await build(it, buf);
+    if (seq !== loadSeq) return;
+    const keep = model && it.path === modelPath ? { pos: camera.position.clone(), up: camera.up.clone(), zoom: camera.zoom, target: controls.target.clone() } : null;   // 同一個檔重新載入（新版）：鏡頭留著
+    clearModel(); model = root; modelPath = it.path; scene.add(model);
+    radius = Math.max(1e-6, new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()).length() / 2);
+    say(""); $("info").textContent = stats(model, it); apply();
+    if (keep) { camera.position.copy(keep.pos); camera.up.copy(keep.up); camera.zoom = keep.zoom; controls.target.copy(keep.target); controls.update(); size(); }
+    else look(0);
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    clearModel(); say(e.message && /[^\x00-\x7f]/.test(e.message) ? e.message : "檔案是空的或格式不對");
+    console.warn(e);
+  }
+}
+let modelPath = null;
+
+function bar(it) {
+  const is3d = it && it.as !== "image" && it.state === "ok";
+  for (const b of document.querySelectorAll("#bar [data-v], #bar [data-t]")) b.style.display = it && it.as === "image" ? "none" : "";
+  for (const b of document.querySelectorAll("#bar [data-v], #bar [data-t]")) b.disabled = !is3d;
+  const one = items.length < 2; $("prev").disabled = one; $("next").disabled = one;
+  $("close").disabled = !it;
+}
+function menuFiles() {
+  const s = $("files"); s.textContent = "";
+  for (const x of items) { const o = document.createElement("option"); o.value = x.path; o.textContent = x.label || x.name; o.title = x.path; s.append(o); }
+  s.value = cur ?? ""; s.title = cur ?? "";
+  s.style.display = items.length ? "" : "none";
+}
+function step(d) {
+  if (items.length < 2) return;
+  const i = items.findIndex(x => x.path === cur), j = ((i < 0 ? 0 : i) + d + items.length) % items.length;   // 頭尾相接
+  cur = items[j].path; post({ action: "paneCur", path: cur }); show();
+}
+
+/* ---- 工具列、鍵盤、右鍵選單 ---- */
+for (const b of document.querySelectorAll("[data-v]")) b.onclick = () => look(+b.dataset.v);
+for (const b of document.querySelectorAll("[data-t]")) b.onclick = () => { opts[b.dataset.t] = !opts[b.dataset.t]; apply(); };
+$("open").onclick = () => post({ action: "paneOpen" });
+$("hide").onclick = () => post({ action: "paneHide" });
+$("close").onclick = () => { if (cur) post({ action: "paneClose", path: cur }); };
+$("prev").onclick = () => step(-1);
+$("next").onclick = () => step(1);
+$("files").onchange = e => { cur = e.target.value; post({ action: "paneCur", path: cur }); show(); };
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT") return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); step(e.key === "ArrowLeft" ? -1 : 1); }
+  if (e.key === "Escape") hideMenu();
+});
+const menu = $("menu");
+function hideMenu() { menu.style.display = "none"; }
+document.addEventListener("pointerdown", e => { if (!menu.contains(e.target)) hideMenu(); });
+renderer.domElement.addEventListener("contextmenu", e => {
+  e.preventDefault(); if (!model) return;
+  const it = items.find(x => x.path === cur); if (!it) return;
+  const rows = [["t", it.name], ["等角", () => look(0)], ["前", () => look(1)], ["右", () => look(2)], ["上", () => look(3)], null,
+    [(opts.wire ? "✓ " : "　") + "線框", () => { opts.wire = !opts.wire; apply(); }], [(opts.xray ? "✓ " : "　") + "透視", () => { opts.xray = !opts.xray; apply(); }], null,
+    ["在檔案總管中顯示", () => post({ action: "paneReveal", path: it.path })], ["拷貝檔案路徑", () => post({ action: "paneCopy", path: it.path })], ["開啟其他檔案⋯", () => post({ action: "paneOpen" })]];
+  menu.textContent = "";
+  for (const r of rows) {
+    if (!r) { menu.append(document.createElement("hr")); continue; }
+    const d = document.createElement("div");
+    if (r[0] === "t") { d.className = "t"; d.textContent = r[1]; } else { d.textContent = r[0]; d.onclick = () => { hideMenu(); r[1](); }; }
+    menu.append(d);
+  }
+  menu.style.display = "block";
+  const W = innerWidth, H = innerHeight, mw = menu.offsetWidth, mh = menu.offsetHeight;
+  menu.style.left = Math.min(e.clientX, W - mw - 4) + "px"; menu.style.top = Math.min(e.clientY, H - mh - 4) + "px";
+});
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+/* ---- 原生端 ---- */
+window.paneTheme = name => { theme = name === "light" ? "light" : "dark"; document.documentElement.dataset.theme = theme; draw(); };
+window.paneItems = (list, curPath) => { items = Array.isArray(list) ? list : []; cur = curPath && items.some(x => x.path === curPath) ? curPath : items[0]?.path ?? null; show(); };
+window.paneTest = { state: () => JSON.stringify({ cur, n: items.length, model: !!model, img: imgOn, info: $("info").textContent, msg: $("msg").textContent, zoom: camera.zoom, iz, ix, iy, wire: opts.wire }) };
+renderer.domElement.style.display = "none";
+say("把 3D 檔案拖進來，或按「開啟⋯」");
+post({ action: "paneReady" });
+if (location.hash.startsWith("#test=")) try { const t = JSON.parse(decodeURIComponent(location.hash.slice(6))); window.paneTheme(t.theme); window.paneItems(t.items, t.cur); } catch (e) { console.warn(e); }      // 開發用：不經原生端直接看
+</script>
+</body>
+</html>

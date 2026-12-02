@@ -12,7 +12,7 @@ namespace Orbit42;
 /// Orbit42 Windows 版主體（Mac main.swift 的 Host＋LoginPanel＋OrbitWindow）：
 /// 主視窗＝Orbit42的球體鋪滿（BoardForm Orbit 模式）；上面蓋登入畫面（WebView2），再上面是衛星終端機小視窗（SatWindow＋WebView2＋ConPTY）。
 /// 測試（螢幕外，不碰使用者畫面）：ORBIT_OFFSCREEN=1、ORBIT_TEST_LOGIN_SHOT=<png>、ORBIT_TEST_TERM="<指令>@<輸出txt>"、ORBIT_TEST_QUIT=1
-sealed class OrbitApp
+sealed partial class OrbitApp
 {
     public const string HostName = "orbit.okle42.invalid";
     static readonly Dictionary<string, string?> Env = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
@@ -76,7 +76,7 @@ sealed class OrbitApp
             poll.Tick += (_, _) => { if (login.Visible) CheckAccounts(); };
             poll.Start();
             flushTimer.Tick += (_, _) => Flush(); flushTimer.Start();
-            tick.Tick += (_, _) => { PushSats(); MarkSecretary(); QuitRequested(); ServeSatRequests(); SyncAskFloat(); }; tick.Start();
+            tick.Tick += (_, _) => { PushSats(); MarkSecretary(); QuitRequested(); ServeSatRequests(); ServeViewRequests(); SyncAskFloat(); }; tick.Start();
             login.VisibleChanged += (_, _) => SyncAskFloat();      // 登入畫面開著：答案卡浮層先藏（Mac f.suppressed）
             askTimer.Tick += async (_, _) => await WatchAskCard(); askTimer.Start();
             form.Resize += (_, _) => { foreach (var x in wins.Values.Where(x => x.Visible)) x.Bounds = SatWindow.Fit(x.Bounds, form.ClientRectangle); };
@@ -331,7 +331,7 @@ sealed class OrbitApp
     void Start(Satellite s, int cols, int rows)
     {
         s.Exited = null;
-        var env = new Dictionary<string, string> { ["COLORFGBG"] = theme != "light" ? "15;0" : "0;15", ["TERM_PROGRAM"] = "Orbit42", ["COLORTERM"] = "truecolor" };
+        var env = new Dictionary<string, string> { ["COLORFGBG"] = theme != "light" ? "15;0" : "0;15", ["TERM_PROGRAM"] = "Orbit42", ["COLORTERM"] = "truecolor", ["ORBIT_SAT"] = s.Id };      // ORBIT_SAT：orbit 3d 從這顆衛星叫就開在這顆的面板（Mac 同名）
         var p = ConPty.Start(s.Command, s.Cwd, cols, rows, env);
         if (p == null)
         {
@@ -427,7 +427,14 @@ sealed class OrbitApp
             w.Bounds = SatWindow.Fit(f, form.ClientRectangle);
             w.OnClose = () => ConfirmEnd(id);                  // 11-23 Keng：綠燈＝完全關閉（先確認 → 結束程式、清內容 → 關視窗），同 Mac
             w.OnMinimize = () => Animate(w, false, AutoArrange);
-            w.OnDropPaths = paths => s.Pty?.Write(Encoding.UTF8.GetBytes(string.Join(" ", paths) + " "));
+            // 拖檔（Mac DropTest）：3D 檔／圖片在這顆的面板開（第一個收得下的），其他照舊貼路徑進終端機
+            w.OnDropPaths = paths =>
+            {
+                var take = paths.FirstOrDefault(PaneTakes);
+                DropLog($"{s.Name}：從視窗框拖進 {paths.Length} 個檔，" + (take != null ? $"面板開 {take}" : $"貼上 {Cut(string.Join(" ", paths.Select(SatWindow.Quote)), 200)}"));
+                if (take != null) { OpenInPane(id, take, false); return; }
+                s.Pty?.Write(Encoding.UTF8.GetBytes(string.Join(" ", paths.Select(SatWindow.Quote)) + " "));
+            };
             w.OnResized = size => { foreach (var o in wins.Values) if (o != w && o.Visible) o.MatchSize(size); };
             w.Raise = Raise;
             form.Controls.Add(w);
@@ -538,6 +545,7 @@ sealed class OrbitApp
         // 終端機網頁的底色是半透明（Mac 透出毛玻璃）⇒ Windows 透出的是 WebView2 的預設底色，換深淺要跟著換（不然淺色字疊在深灰上）
         foreach (var v in views.Values) { v.DefaultBackgroundColor = ViewBg; if (v.CoreWebView2 != null) v.CoreWebView2.Profile.PreferredColorScheme = scheme; Call(v, "window.orbitTheme", theme); }
         if (login != null) login.DefaultBackgroundColor = ViewBg;
+        PaneTheme();
     }
 
     /// 全螢幕桌面模式（F11 或球體的全螢幕鈕）：無邊框蓋滿整個螢幕（含工作列），像 Mac 的全螢幕
