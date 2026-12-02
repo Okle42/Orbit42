@@ -612,7 +612,9 @@ sealed class BoardForm : Form
     void UpdateSphere()
     {
         if (sphere == null || sphere.Failed) return;
-        sphere.Push(SpherePayload.Build(lastCards, lastLimits, runs, captainThread));
+        var o = SpherePayload.Build(lastCards, lastLimits, runs, captainThread);
+        SpherePayload.AddBrainQuota(o, OrbitEmbed.ExtraQuota?.Invoke());       // 開著別家衛星才有（sphere.html renderBrainQuota）
+        sphere.Push(o);
     }
 
     /// 球體網頁要卡片資料的動作（ready／speak／setVoice／listen／mini 在 SphereHost 自己處理）。結果一律回 karaToast 一句話

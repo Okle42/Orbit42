@@ -20,6 +20,8 @@ public static class OrbitEmbed
     public static Action<string>? NewSatellite { get; set; }
     /// Orbit42 自己的按鈕：fullscreen、theme:dark|light、arrangeSats:x,y,w,h
     public static Action<string>? Command { get; set; }
+    /// 球體額度卡的別家大腦列（開著 ChatGPT／Antigravity 衛星才有；Mac SphereEmbed.extraQuota，T1202175425 D）
+    public static Func<IReadOnlyList<BrainQuotaRow>>? ExtraQuota { get; set; }
     /// Orbit42（Orbit 模式）建好了：Orbit42 把登入畫面、衛星小視窗加到這個視窗上
     public static Action<Form>? BoardReady { get; set; }
 

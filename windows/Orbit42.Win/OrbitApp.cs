@@ -46,6 +46,7 @@ sealed partial class OrbitApp
         OrbitEmbed.NewSatellite = b => { if (b == "accounts") ShowLogin(); else NewSatellite(Brains.Parse(b)); };
         OrbitEmbed.Command = Command;
         OrbitEmbed.OpenSession = OpenSession;
+        OrbitEmbed.ExtraQuota = ExtraQuota;
         // 12-02 T1202141419 Surface 實測：答案卡作答走 TermSend（掛上對方主控台打字），Orbit42 自己開的衛星是 ConPTY、掛不上去（AccessDenied）
         // ⇒ 那個 session 是自己的衛星就直接寫進它的 ConPTY 輸入（跟 Mac 打進自己的終端機一樣：字、停 0.15 秒、Enter）；不是才走原本的
         BoardActions.TypeInto = (sid, text, enter) => TypeIntoSat(sid, text, enter) ?? TermSend.Send(sid, text, enter);

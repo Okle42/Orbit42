@@ -28,9 +28,9 @@ namespace Orbit42.Hooks;
 // 邏輯都在可測的函式裡（輸入字串、回傳輸出字串），Run 只負責讀 stdin／環境變數、寫 stdout。
 static class HookCli
 {
-    static readonly string[] HookCommands = { "brief", "title", "guard-push", "permit", "ctx-wrapup", "statusline", "tick" };
+    static readonly string[] HookCommands = { "brief", "title", "guard-push", "permit", "ctx-wrapup", "statusline", "tick", "agy-quota" };
     public static bool Handles(string cmd) => cmd is "brief" or "card" or "title" or "guard-push" or "preview-check" or "names" or "captain" or "release"
-        or "permit" or "ctx-wrapup" or "statusline" or "roster" or "task" or "tasks" or "b1" or "tick" or "sat" or "3d" or "downloads";
+        or "permit" or "ctx-wrapup" or "statusline" or "roster" or "task" or "tasks" or "b1" or "tick" or "sat" or "3d" or "downloads" or "agy-quota";
 
     /// 叫這個 hook／CLI 的 claude 行程（往上找第一個有 ~/.claude/sessions/<pid>.json 的祖先；Mac 的 Handover.claudePID）。
     /// Win32 的行程樹在 Program.cs，Main 開頭接上；測試裡是 null
@@ -98,6 +98,9 @@ static class HookCli
                     return 0;
                 case "sat":
                     return Report(SatCli(args.Skip(1).ToList(), Directory.GetCurrentDirectory(), r => r.Write(), id => SatRequest.WaitReply(id)));
+                case "agy-quota":           // T1202175425 D：Antigravity 衛星的狀態列（stdin＝含額度的 JSON），不印東西
+                    if (Stdin(1 << 20) is { } aq) BrainQuota.AgySave(aq, Path.Combine(Wire.SupportDir, "quota"));
+                    return 0;
                 case "downloads":
                     return Report(Downloads.Run(args.Skip(1).ToList(), Downloads.Http, Path.Combine(Wire.SupportDir, "downloads.jsonl"), now));
                 case "3d":

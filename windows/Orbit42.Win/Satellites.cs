@@ -35,10 +35,18 @@ static class Brains
     /// 11-23 Keng：所有 AI 都用最高權限開（跟 ccc 一樣）；Claude 衛星關掉 flightdeck 面板（球體已經有額度／溫度）
     public static string Command(this Brain b) => b switch
     {
-        Brain.Gemini => "agy --dangerously-skip-permissions",
+        Brain.Gemini => $"agy --dangerously-skip-permissions --settings \"{AgySettings()}\"",     // T1202175425 D：狀態列掛 orbit agy-quota 記額度
         Brain.Codex => "codex --dangerously-bypass-approvals-and-sandbox",
         _ => $"claude --dangerously-skip-permissions --settings \"{SatSettings()}\"",
     };
+
+    /// Antigravity 衛星的 --settings 檔（只對這顆衛星有效、不改使用者的設定）：狀態列把含額度的 JSON 交給 orbit agy-quota 存起來
+    static string AgySettings()
+    {
+        var f = Path.Combine(OrbitPaths.Support, "agy-settings.json");
+        try { File.WriteAllText(f, BrainQuota.AgySettingsJson(BoardActions.Orbit)); } catch { }
+        return f;
+    }
 
     /// Windows 的 cmd 不認單引號：Claude 衛星的 --settings 改成一個 JSON 檔（Mac 是直接帶 JSON 字串）
     static string SatSettings()
