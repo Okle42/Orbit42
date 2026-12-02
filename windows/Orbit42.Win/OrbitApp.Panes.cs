@@ -49,8 +49,8 @@ sealed partial class OrbitApp
             {
                 Log($"view request {r.Kind} {r.Mode} sat={r.Sat} job={r.Job} {r.Target}");
                 if (r.Kind == "close") { CloseInPanes(r); continue; }
-                if (r.Kind == "web") { Log("view request web：Windows 面板還沒做網頁，略過"); continue; }
-                if (TargetSat(r.Sat, r.Job) is not { } id) { Log("view request：沒有開著的衛星可以放"); continue; }
+                if (TargetSat(r.Sat, r.Job) is not { } id) { Log("view request：沒有開著的衛星可以放"); if (r.Kind == "web") Toast("沒有開著的衛星可以放網頁"); continue; }
+                if (r.Kind == "web") { OpenWeb(id, r.Target); continue; }
                 OpenInPane(id, r.Target, r.Mode == "replace");
             }
             catch (Exception x) { Log($"view request failed {x.Message}"); }
@@ -83,7 +83,7 @@ sealed partial class OrbitApp
         if (replace) foreach (var old in ViewFiles.Replaced(path, p.History)) Remove(p, old);
         if (!p.History.Any(h => ViewFiles.Norm(h) == ViewFiles.Norm(path))) p.History.Add(path);
         p.Cur = p.History.First(h => ViewFiles.Norm(h) == ViewFiles.Norm(path));
-        WithWin(id, w => { _ = EnsurePaneView(id, w); w.PaneShown = true; Push(id); });
+        WithWin(id, w => { _ = EnsurePaneView(id, w); w.ShowPane("3d"); Push(id); });
     }
 
     void CloseInPanes(View3DRequest r)
@@ -110,7 +110,7 @@ sealed partial class OrbitApp
     void DropPane(string id)
     {
         if (!panes.Remove(id, out var p)) return;
-        if (wins.TryGetValue(id, out var w)) w.SetPane(null);
+        if (wins.TryGetValue(id, out var w)) w.SetPane("3d", null);
         p.View?.Dispose();
     }
 
@@ -128,7 +128,7 @@ sealed partial class OrbitApp
         var v = new WebView2 { DefaultBackgroundColor = ViewBg };
         p.View = v;
         w.SetPane(v);
-        w.OnPaneToggled = on => { if (on) Push(id); };
+        w.OnPaneToggled = (kind, on) => { if (on && kind == "3d") Push(id); };
         try
         {
             v.CreateControl();
@@ -163,7 +163,7 @@ sealed partial class OrbitApp
             case "paneReady": p.Ready = true; if (p.View != null) Call(p.View, "window.paneTheme", theme); Push(id); break;
             case "paneCur": if (path != null && p.History.Contains(path)) { p.Cur = path; Push(id); } break;
             case "paneClose": if (path != null) { Remove(p, path); AfterRemove(id); } break;
-            case "paneHide": if (wins.TryGetValue(id, out var w)) w.PaneShown = false; break;
+            case "paneHide": if (wins.TryGetValue(id, out var w) && w.PaneKind == "3d") w.PaneShown = false; break;
             case "paneOpen": PickFile(id); break;
             case "paneCopy": if (path != null) try { Clipboard.SetText(path); } catch { } break;
             case "paneReveal": if (path != null && File.Exists(path)) try { Process.Start("explorer.exe", $"/select,\"{path}\""); } catch { } break;

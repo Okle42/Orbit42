@@ -133,3 +133,23 @@ public sealed class View3DRequest
         return (0, o, "");
     }
 }
+
+/// 網頁面板的網址（Mac WebPane.parse）：絕對路徑的 .html／.htm ⇒ 本機檔；有 :// 的只收 http／https 而且要有 host；不能有空白；
+/// 沒寫協定：localhost 或 IPv4 開頭補 http://，其他補 https://（host 要有點）
+public static class WebUrl
+{
+    public static Uri? Parse(string raw)
+    {
+        var s = raw.Trim();
+        if (s.Length == 0) return null;
+        if (Path.IsPathFullyQualified(s) && (s.EndsWith(".html", StringComparison.OrdinalIgnoreCase) || s.EndsWith(".htm", StringComparison.OrdinalIgnoreCase)))
+            return File.Exists(s) ? new Uri(s) : null;
+        if (s.Any(char.IsWhiteSpace)) return null;
+        if (s.Contains("://"))
+            return Uri.TryCreate(s, UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https") && u.Host.Length > 0 ? u : null;
+        var host = s.Split('/', '?', '#')[0].Split(':')[0];
+        bool local = host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(host, @"^\d{1,3}(\.\d{1,3}){3}$");
+        if (!local && !host.Contains('.')) return null;
+        return Uri.TryCreate((local ? "http://" : "https://") + s, UriKind.Absolute, out var v) ? v : null;
+    }
+}

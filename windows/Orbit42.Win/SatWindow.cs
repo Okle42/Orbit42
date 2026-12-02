@@ -15,7 +15,7 @@ sealed class SatWindow : Control
     /// 拖進來的檔（原始路徑，沒加引號）
     public Action<string[]>? OnDropPaths;
     /// 標題列「面板」鈕收起／叫回面板
-    public Action<bool>? OnPaneToggled;
+    public Action<string, bool>? OnPaneToggled;
     static int seqN;
     public int Seq { get; } = ++seqN;                // 打開的先後（斜對角排的順序）
     public bool WantShown;                           // 收起動畫跑到一半又被打開時用
@@ -68,20 +68,41 @@ sealed class SatWindow : Control
     const int SplitW = 6;
     Rectangle split = Rectangle.Empty;
     bool splitDrag;
+    /// 每顆衛星可以有「3d」「web」兩塊面板（Mac moons[id]["3d"／"web"]），同時只顯示一塊
+    readonly List<(string Kind, Control View)> panes = new();
+    string? curKind;
     public Control? Pane => pane;
+    public string? PaneKind => pane == null ? null : curKind;
     public bool PaneShown { get => pane != null && paneShown; set { if (paneShown == value) return; paneShown = value; if (pane != null) pane.Visible = value; PerformLayout(); Invalidate(); } }
-    public void SetPane(Control? c)
+    /// 3D 面板（舊介面）
+    public void SetPane(Control? c) => SetPane("3d", c);
+    public void SetPane(string kind, Control? c)
     {
-        if (pane == c) return;
-        if (pane != null) Controls.Remove(pane);
-        pane = c;
-        if (c != null) { c.Visible = paneShown; Controls.Add(c); }
-        else paneShown = false;
+        var at = panes.FindIndex(p => p.Kind == kind);
+        if (at >= 0 && panes[at].View == c) return;
+        if (at >= 0) { Controls.Remove(panes[at].View); panes.RemoveAt(at); }
+        if (c != null) { c.Visible = false; Controls.Add(c); panes.Add((kind, c)); }
+        if (curKind == kind || pane == null)
+        {
+            var next = c != null ? (kind, c) : panes.Count > 0 ? panes[^1] : default;
+            pane = next.View; curKind = next.Kind;
+            if (pane == null) paneShown = false; else pane.Visible = paneShown;
+        }
+        PerformLayout(); Invalidate();
+    }
+    /// 切到這一塊並顯示
+    public void ShowPane(string kind)
+    {
+        if (panes.FirstOrDefault(p => p.Kind == kind).View is not { } v) return;
+        if (pane != null && pane != v) pane.Visible = false;
+        pane = v; curKind = kind; paneShown = true; v.Visible = true;
         PerformLayout(); Invalidate();
     }
     bool SideBySide => Width >= 900 * DeviceDpi / 96;
-    /// 標題列右邊的「面板」鈕：有面板就出現，點了收起／叫回（Mac 是球上的小衛星）
-    Rectangle PaneTab => pane == null ? Rectangle.Empty : new Rectangle(Width - 64, 8, 52, 18);
+    /// 標題列右邊的面板鈕（「3D」「網頁」）：有那塊面板就出現；點目前那塊＝收起／叫回，點另一塊＝切過去（Mac 是球上的小衛星）
+    IEnumerable<(string Kind, Rectangle R)> PaneTabs() { int x = Width - 12; foreach (var (k, _) in Enumerable.Reverse(panes)) { x -= 48; yield return (k, new Rectangle(x, 8, 44, 18)); x -= 6; } }
+    string? TabAt(Point p) => PaneTabs().FirstOrDefault(t => t.R.Contains(p)).Kind;
+    static string TabLabel(string k) => k == "web" ? "網頁" : "3D";
 
     protected override void OnLayout(LayoutEventArgs e)
     {
@@ -242,13 +263,13 @@ sealed class SatWindow : Control
             if (split.Height > split.Width) g.DrawLine(sp, split.X + SplitW / 2, split.Y, split.X + SplitW / 2, split.Bottom);
             else g.DrawLine(sp, split.X, split.Y + SplitW / 2, split.Right, split.Y + SplitW / 2);
         }
-        if (pane != null)
+        foreach (var (k, r) in PaneTabs())
         {
-            var r = PaneTab;
+            bool on = paneShown && curKind == k;
             using var tp = Round(r, 9);
-            using (var tb = new SolidBrush(paneShown ? Accent : (dark ? Color.FromArgb(0x2a, 0x2a, 0x2e) : Color.FromArgb(0xdd, 0xdd, 0xda)))) g.FillPath(tb, tp);
+            using (var tb = new SolidBrush(on ? Accent : (dark ? Color.FromArgb(0x2a, 0x2a, 0x2e) : Color.FromArgb(0xdd, 0xdd, 0xda)))) g.FillPath(tb, tp);
             using var tf = new Font("Microsoft JhengHei UI", 8.25f, FontStyle.Bold);
-            TextRenderer.DrawText(g, "面板", tf, r, paneShown ? (dark ? Color.FromArgb(13, 13, 13) : Color.White) : (dark ? Color.FromArgb(220, 220, 220) : Color.FromArgb(40, 40, 40)),
+            TextRenderer.DrawText(g, TabLabel(k), tf, r, on ? (dark ? Color.FromArgb(13, 13, 13) : Color.White) : (dark ? Color.FromArgb(220, 220, 220) : Color.FromArgb(40, 40, 40)),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
         var (bc, bw) = Border();
@@ -303,7 +324,7 @@ sealed class SatWindow : Control
         }
         Cursor = InGrip(e.Location) || gripMouse != null ? Cursors.SizeNWSE
             : Rectangle.Inflate(split, 2, 2).Contains(e.Location) ? (split.Height > split.Width ? Cursors.SizeWE : Cursors.SizeNS)
-            : PaneTab.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
+            : TabAt(e.Location) != null ? Cursors.Hand : Cursors.Default;
         if (dragMouse is { } d && Parent is { } sup)
         {
             var m = Cursor.Position;
@@ -330,7 +351,12 @@ sealed class SatWindow : Control
         Raise?.Invoke(this);
         if (InGrip(e.Location)) { gripMouse = Cursor.Position; gripSize = Size; Capture = true; return; }
         if (Rectangle.Inflate(split, 2, 2).Contains(e.Location)) { splitDrag = true; Capture = true; return; }
-        if (PaneTab.Contains(e.Location)) { PaneShown = !PaneShown; OnPaneToggled?.Invoke(PaneShown); return; }
+        if (TabAt(e.Location) is { } tab)
+        {
+            if (tab == curKind) PaneShown = !PaneShown; else ShowPane(tab);
+            OnPaneToggled?.Invoke(tab, PaneShown && curKind == tab);
+            return;
+        }
         if (e.Y >= BarHeight) return;
         for (int i = 0; i < 3; i++)
             if (Rectangle.Inflate(LightRect(i), 3, 3).Contains(e.Location))

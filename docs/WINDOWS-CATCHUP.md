@@ -70,6 +70,7 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 - 分支 `win/catch-up-a405b15`（從 main a405b15），在 worktree `~/github-repos/Orbit42/.claude/worktrees/fix-card-satellite-session`（沒 push；新 context 用 EnterWorktree path 進來接著做）。
 - 第 1 批、信任資料夾插單、**第 2 批（答案卡浮層）都已完成、已在 Surface 實測**（見下）。**第 3 批大部分完成**（見「第 3 批」節的還沒做清單）；**第 4 批也完成**（見「第 4 批」節）；**下一步：第 5 批**（晨報、匿名統計、回報問題、downloads、別家額度＋上面「收尾時一起追」那 4 顆），最後 rebase 最新 main、Surface 全套實測。
 - Keng 12-02 決定：5 批全部做完再一次併；收尾時 rebase 到當時最新 main、補追新 commit、Surface 全套實測一次再交總件。
+- Keng 12-02（秘書轉）：「照順序一路做到第 5 批，我不用盯」⇒ 批與批之間不再問下一步；只有要裝新軟體、要花錢、要動他的檔案才在卡片問。最後 rebase 到最新 main（12-02 晚是 0959f8c）、Surface 全套實測後交總件。
 - **第 5 批收尾時一起追的 Mac main 新 commit**（秘書 12-02 交代，不插單）：
   ① e9884e8 進入畫面只在第一次出現（Web/login.html 加 `window.loginNotice`、`orbit.enteredOnce` 記號；細節看 commit）
   ② 98e2bf2 搶前景紀錄 front.log＋`orbit front`

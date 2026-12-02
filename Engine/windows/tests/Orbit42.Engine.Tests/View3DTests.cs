@@ -2,6 +2,20 @@ using Xunit;
 
 namespace Orbit42.Engine.Tests;
 
+public sealed class WebUrlTests
+{
+    [Theory]
+    [InlineData("https://example.com/a?b=1", "https://example.com/a?b=1")]
+    [InlineData("example.com/x", "https://example.com/x")]
+    [InlineData("localhost:3000/app", "http://localhost:3000/app")]
+    [InlineData("192.168.1.5:8080", "http://192.168.1.5:8080/")]
+    [InlineData("ftp://example.com", null)]
+    [InlineData("not a url", null)]
+    [InlineData("intranet", null)]
+    [InlineData("http://", null)]
+    public void Parse(string raw, string? want) => Assert.Equal(want, WebUrl.Parse(raw)?.ToString());
+}
+
 /// T1202141419 Windows 第 3 批：orbit 3d 與面板看的檔（Mac ViewFilesTests、View3DCLI）
 public sealed class View3DTests : IDisposable
 {
