@@ -70,8 +70,11 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 - 分支 `win/catch-up-a405b15`，**12-02 晚已 rebase 到 main 0959f8c**（沒衝突），在 worktree `~/github-repos/Orbit42/.claude/worktrees/fix-card-satellite-session`（沒 push；新 context 用 EnterWorktree path 進來接著做）。
 - 第 1～4 批完成並在 Surface 實測（見下各節）。第 5 批進行中（規格 `docs/WINDOWS-BATCH5-SPEC.md`）：
   - ✓ 635529f＋waiting（c08dd3a）、✓ orbit downloads（2afa56b）、✓ 網頁面板（待追⑥的一項）。
-  - **下一步照順序**：e9884e8 進入畫面只出現一次（main 的 login.html 已有 `window.loginNotice`，Windows 在 OrbitApp.Attach 接）→ D 別家額度（ChatGPT 讀 `.codex\sessions`；Surface 沒裝 codex／agy，只能單元測試）→ 98e2bf2 front.log＋orbit front
-    → 9fe5562 實機點一次確認 → A 匿名統計（**等 Keng 在卡片選 OS／arch 欄位怎麼送**）→ B 當機回報＋回報問題… → E 晨報精簡版（Gmail＋待答題＋SAPI；行事曆／語音要 Keng 選）
+  - ✓ e9884e8 進入畫面只出現一次（b5a7c94）：Surface 17:19 重裝後 orbit.log「startup entry → Enter」，直接進球體、Pane3D 接回 ✓（「都沒登入 ⇒ 出進入畫面＋說明」那條沒實測，要登出 claude 才測得到，沒動 Keng 的帳號）。
+  - **Keng 12-02 決定（統計 OS／arch）**：不改伺服器；Windows 版本填進 `macos` 欄（例如 `win-10.0.26100`），`arch` 照實填 arm64／x86_64（用 RuntimeInformation.OSArchitecture，不要看 ProcessArchitecture）。
+  - Hana 12-02 17:25 前後 context 收尾，第 5 批從 D 別家額度接著做。
+  - **下一步照順序**：D 別家額度（ChatGPT 讀 `.codex\sessions`；Surface 沒裝 codex／agy，只能單元測試）→ 98e2bf2 front.log＋orbit front
+    → 9fe5562 實機點一次確認 → A 匿名統計（OS／arch 已定，見上）→ B 當機回報＋回報問題… → E 晨報精簡版（Gmail＋待答題＋SAPI；行事曆／語音要 Keng 選）
     → ⑤ 3d34ca4 → ⑥ 第 3 批剩下（爆炸圖、「⋯」收合、點選零件、自動重載、重開開回面板、獨立 3D 視窗）→ Surface 全套實測 → 交總件。
   - Mac 端共用網頁有動（ask.html 的 2 秒 blur 寬限、Web/pane.html 新檔、three.js loaders 新檔），交總件前要跑一次 `swift test`。
 - Keng 12-02 決定：5 批全部做完再一次併；收尾時 rebase 到當時最新 main、補追新 commit、Surface 全套實測一次再交總件。
