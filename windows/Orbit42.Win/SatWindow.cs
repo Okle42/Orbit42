@@ -84,7 +84,7 @@ sealed class SatWindow : Control
         if (c != null) { c.Visible = false; Controls.Add(c); panes.Add((kind, c)); }
         if (curKind == kind || pane == null)
         {
-            var next = c != null ? (kind, c) : panes.Count > 0 ? panes[^1] : default;
+            (string Kind, Control? View) next = c != null ? (kind, c) : panes.Count > 0 ? panes[^1] : (null!, null);
             pane = next.View; curKind = next.Kind;
             if (pane == null) paneShown = false; else pane.Visible = paneShown;
         }
