@@ -2221,7 +2221,8 @@ function renderCool() {
   }
   // 11-23 Keng：cool42 面板併進來——風扇（轉速＋模式鈕）、時脈／降頻、吃 CPU 前三名
   const cool = data.cool;
-  if (cool) {
+  if (cool?.platform === "windows") rows.push(...winCoolRows(cool, h));         // 12-03 T1203190503：Windows 讀不到的照實寫
+  else if (cool) {
     const f = cool.fan || {}, mode = cool.guardMode, fixedMax = mode === "fixed";
     const mb = (m, label, on) => `<button class="pill sm${on ? " on" : ""}" data-fan="${m}">${label}</button>`;
     const fanPct = f.max ? Math.round(f.rpm / f.max * 100) : 0;
@@ -2232,6 +2233,20 @@ function renderCool() {
   }
   $("coolRows").innerHTML = rows.join("");
   show("cardCool", rows.length > 0);
+  return rows;
+}
+/* 12-03 T1203190503：Windows 散熱卡——溫度、風扇讀不到就寫「讀不到」（原因放滑鼠提示）；不能調風扇 ⇒ 沒有模式鈕；
+   時脈列換成 CPU 使用率＋頻率，右邊是 Windows 的「效能上限」（低於 100% ＝被省電或溫度壓住） */
+function winCoolRows(cool, h) {
+  const rows = [], n = cool.notes || {};
+  if (h?.temp == null) rows.push(`<div class="row"><span class="t">TEMP</span><span title="${esc(n.temp || "")}">機器溫度 · 讀不到</span><span>—</span></div>`);
+  const f = cool.fan;
+  if (f?.rpm != null) rows.push(`<div class="row"><span class="t">FAN</span><span>風扇</span><span>${Math.round(f.rpm)} rpm</span>${f.max ? `<div class="meter ramp"><b style="--p:${Math.round(f.rpm / f.max * 100)}%"></b></div>` : ""}</div>`);
+  else rows.push(`<div class="row"><span class="t">FAN</span><span title="${esc(n.fan || "")}">風扇 · 讀不到</span><span>—</span></div>`);
+  const ghz = cool.cpuMHz ? ` · ${(cool.cpuMHz / 1000).toFixed(1)}GHz` : "", gpu = cool.gpuMax != null ? ` · GPU ${Math.round(cool.gpuMax)}°C` : "";
+  const lim = cool.perfLimit, limited = lim != null && lim < 100;
+  rows.push(`<div class="row"><span class="t">CLK</span><span>CPU ${cool.cpuPct ?? "--"}%${ghz}${gpu}</span><span title="Windows 效能上限 ${lim ?? "--"}%"${limited ? ' style="color:var(--warn)"' : ""}>${lim == null ? "讀不到" : limited ? `上限 ${lim}%` : "全速"}</span>${cool.cpuPct != null ? `<div class="meter ramp"><b style="--p:${Math.max(2, cool.cpuPct)}%"></b></div>` : ""}</div>`);
+  if ((cool.top || []).length) rows.push(`<div class="row atip"><span class="t">CPU</span><span>${cool.top.map(p => `${esc(clip(p.name, 18))} ${p.cpu}%`).join(" · ")}</span></div>`);
   return rows;
 }
 for (const id of ["sysRows", "sysWrap", "coolRows"]) $(id).addEventListener("click", e => {
