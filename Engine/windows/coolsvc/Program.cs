@@ -52,7 +52,7 @@ static class Program
         }
         else Say("   已經裝了");
         Say("2/3 複製服務程式到 " + InstallDir);
-        if (ServiceExists()) { Run("sc.exe", $"stop {ServiceName}", 30); WaitStopped(); }
+        if (ServiceExists()) StopHard();
         Directory.CreateDirectory(InstallDir);
         foreach (var f in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
         {
@@ -77,7 +77,8 @@ static class Program
         if (ServiceExists())
         {
             Say("停服務（處理器上限改回原本的值）");
-            Run("sc.exe", $"stop {ServiceName}", 30); WaitStopped();
+            Run("sc.exe", $"failure {ServiceName} reset= 0 actions= \"\"", 30);
+            StopHard();
             Run("sc.exe", $"delete {ServiceName}", 30);
         }
         Power.RestoreBackup(DataDir);          // 保險：服務沒正常收尾也改回
@@ -97,9 +98,28 @@ static class Program
     }
 
     static bool ServiceExists() => ServiceController.GetServices().Any(s => s.ServiceName.Equals(ServiceName, StringComparison.OrdinalIgnoreCase));
-    static void WaitStopped()
+    /// 正常停（等 20 秒）；停不下來（卡住、1061）就把服務程序強制結束
+    static void StopHard()
     {
-        try { using var sc = new ServiceController(ServiceName); sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30)); } catch { }
+        Run("sc.exe", $"stop {ServiceName}", 30);
+        try
+        {
+            using var sc = new ServiceController(ServiceName);
+            sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(20));
+            return;
+        }
+        catch { }
+        foreach (var p in Process.GetProcessesByName("Orbit42Cool"))
+        {
+            try
+            {
+                if (p.Id == Environment.ProcessId) continue;
+                if (p.MainModule?.FileName is { } f && f.StartsWith(InstallDir, StringComparison.OrdinalIgnoreCase)) { Say("服務停不下來，強制結束"); p.Kill(); p.WaitForExit(10000); }
+            }
+            catch { }
+            finally { p.Dispose(); }
+        }
+        Power.RestoreBackup(DataDir);
     }
 
     static int Run(string exe, string args, int timeoutSec)
@@ -146,6 +166,7 @@ sealed class CoolService : ServiceBase
     CoolGuard? guard;
     System.Threading.Timer? timer;
     readonly object gate = new();
+    volatile bool stopping;
 
     public CoolService() { ServiceName = Program.ServiceName; CanStop = true; CanShutdown = true; }
 
@@ -153,8 +174,9 @@ sealed class CoolService : ServiceBase
     {
         try { Program.LockDataDir(); } catch (Exception x) { Program.Note("lock dir failed: " + x.Message); }
         Power.RestoreBackup(Program.DataDir);          // 上次沒正常收尾（當機、斷電）⇒ 先改回
-        sensors = new Sensors();
-        try { sensors.Open(); } catch (Exception x) { Program.Note("sensors open failed: " + x.Message); }
+        var s = new Sensors();
+        sensors = s;
+        new Thread(() => { try { s.Open(); } catch (Exception x) { Program.Note("sensors open failed: " + x.Message); } }) { IsBackground = true }.Start();
         timer = new System.Threading.Timer(_ => Tick(), null, 2000, 5000);
         Program.Note("service start");
     }
@@ -164,6 +186,8 @@ sealed class CoolService : ServiceBase
         if (!Monitor.TryEnter(gate)) return;
         try
         {
+            if (stopping) return;
+            Directory.CreateDirectory(Program.DataDir);
             var r = sensors?.Read() ?? (null, null, new List<double>());
             var (ac, dc) = Power.ReadMax();
             if (guard == null && ac is { } a && dc is { } d)
@@ -191,14 +215,19 @@ sealed class CoolService : ServiceBase
 
     void Shutdown(string why)
     {
+        stopping = true;
         timer?.Dispose();
-        lock (gate)
+        var got = Monitor.TryEnter(gate, 5000);
+        try
         {
             Power.RestoreBackup(Program.DataDir);
             try { File.Delete(Path.Combine(Program.DataDir, "hw.json")); } catch { }
-            sensors?.Dispose();
         }
+        finally { if (got) Monitor.Exit(gate); }
+        var s = sensors;
+        if (s != null && !Task.Run(s.Dispose).Wait(5000)) Program.Note("sensors close timed out");
         Program.Note("service " + why);
+        ExitCode = 0;
     }
 }
 
@@ -206,7 +235,7 @@ sealed class CoolService : ServiceBase
 sealed class Sensors : IDisposable
 {
     readonly Computer pc = new() { IsCpuEnabled = true, IsGpuEnabled = true, IsMotherboardEnabled = true };
-    bool open;
+    volatile bool open;
 
     public void Open() { pc.Open(); open = true; }
 
