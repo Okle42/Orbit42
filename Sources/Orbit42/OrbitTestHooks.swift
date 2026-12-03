@@ -42,6 +42,7 @@ extension OrbitWindow {
         runMorningGapTest(env, test: test)    // MorningGapTest.swift：晨報句間空白（真的合成、音量 0）
         runToolbarFitTest(env, test: test)    // ToolbarFitTest.swift：面板窄時爆炸鈕不被截掉、放不下的收進「⋯」
         runArrowSwitchTest(env, test: test)   // ArrowSwitchTest.swift：3D 面板 ‹ › 和 ← → 只換檔，不放大別顆、不全部收起
+        runDocPaneTest(env, test: test)      // DocPaneTest.swift：衛星上半面板開 .md／.txt／.csv（T1203191436）
         runArrowSingleTest(env, test: test)   // ArrowSingleTest.swift：只開一個檔時灰掉的 ‹ › 和工具列空白不穿到後面的衛星
         runFrontWatchTest(env, test: test)    // FrontWatchTest.swift：搶前景紀錄（送通知、不真的換前景）
         runLoginOnceTest(env, test: test)     // LoginOnceTest.swift：進入畫面只出現一次（first／second／signedout）

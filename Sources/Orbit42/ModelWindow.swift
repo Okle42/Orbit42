@@ -11,7 +11,9 @@ enum ModelLoader {
     static let cad: Set<String> = ["step", "stp", "iges", "igs", "brep", "brp", "fcstd", "3mf", "off"]
     static let blender: Set<String> = ["glb", "gltf", "fbx", "blend"]
     static let image: Set<String> = ["png", "jpg", "jpeg", "heic", "webp", "gif", "tif", "tiff", "bmp", "svg", "pdf"]
-    static var all: [String] { native.union(cad).union(blender).union(image).sorted() }
+    /// T1203191436：文件（DocView）：副檔名 → md／txt／csv
+    static let doc: [String: String] = ["md": "md", "markdown": "md", "mdown": "md", "mkd": "md", "txt": "txt", "text": "txt", "log": "txt", "csv": "csv", "tsv": "csv"]
+    static var all: [String] { native.union(cad).union(blender).union(image).union(doc.keys).sorted() }
     /// 原廠封閉格式：講清楚要怎麼辦，不假裝打得開
     static let closed: [String: String] = ["f3d": "Fusion", "f3z": "Fusion", "sldprt": "SolidWorks", "sldasm": "SolidWorks",
                                            "ipt": "Inventor", "iam": "Inventor", "catpart": "CATIA", "prt": "NX／Creo",
@@ -316,6 +318,10 @@ final class ModelView: NSView {
     /// 11-30 Keng（T1130212443）：開了好幾個檔，下拉選單旁邊多左右箭頭；鍵盤 ← → 也能換（下拉選單保留）
     private let prevBtn = NSButton(title: "‹", target: nil, action: nil), nextBtn = NSButton(title: "›", target: nil, action: nil)
     private let flat = PictureScrollView(), picture = PassThroughImageView()
+    /// T1203191436：文件（.md／.txt／.csv）。開著文件時 3D 那幾顆鈕藏起來，換成字級 A− A+
+    let doc = DocView()
+    private(set) var docKind: DocView.Kind?
+    private var zoomButtons: [NSButton] = []
     private var viewButtons: [NSButton] = []
     private(set) var history: [URL] = []
     /// 長在衛星裡：多一顆關面板的鈕
@@ -324,7 +330,8 @@ final class ModelView: NSView {
     private let fold = NSButton(title: "－", target: nil, action: nil)
     /// 給 iPhone 的內容（PhonePane.swift）：換檔就換版本
     private(set) var phoneData: Data?, phoneVer = Int(Date().timeIntervalSince1970) % 1_000_000, baseInfo = ""
-    var isImage: Bool { !flat.isHidden }
+    var isImage: Bool { !flat.isHidden || isDoc }
+    var isDoc: Bool { docKind != nil }
     var hasPicture: Bool { picture.image != nil }
     private var root = SCNNode(), loaded: ModelLoader.Loaded?, wire = false
     /// 11-30 Keng（T1130005813）：「透視」＝X 光，零件半透明、不寫深度、雙面；外框邊線照常畫。跟「線框」可同時開
@@ -381,6 +388,11 @@ final class ModelView: NSView {
                 bar.addArrangedSubview(explodeSlider)
             }
         }
+        for (t, tag, tip) in [("A−", 20, "字小一點（⌘－）"), ("A+", 21, "字大一點（⌘＋；⌘0 回原大小）")] {
+            let b = NSButton(title: t, target: self, action: #selector(tap(_:)))
+            b.tag = tag; b.bezelStyle = .inline; b.font = .systemFont(ofSize: 11); b.toolTip = tip; b.isHidden = true
+            bar.insertArrangedSubview(b, at: max(0, bar.arrangedSubviews.count - 1)); zoomButtons.append(b)      // 放在「開啟⋯」前面
+        }
         scn.onMenu = { [weak self] in self?.contextMenu() }
         // 11-26 H：跟旁邊「等角／前／右⋯」同一風格（.inline 膠囊、11 點字、字色跟按鈕一樣），深淺色主題都跟著系統外觀
         files.bezelStyle = .inline; files.isBordered = true; files.font = .systemFont(ofSize: 11)
@@ -409,6 +421,8 @@ final class ModelView: NSView {
         flat.minMagnification = 0.02; flat.maxMagnification = 20; flat.hasVerticalScroller = true; flat.hasHorizontalScroller = true; flat.isHidden = true
         picture.imageScaling = .scaleNone; picture.unregisterDraggedTypes()
         addSubview(flat)
+        doc.isHidden = true; doc.onOpenDoc = { [weak self] u in self?.open(u) }
+        addSubview(doc)
         moreBtn.bezelStyle = .inline; moreBtn.font = .systemFont(ofSize: 11); moreBtn.target = self; moreBtn.action = #selector(more(_:))
         moreBtn.toolTip = "其他按鈕（面板太窄放不下的）"; moreBtn.isHidden = true
         bar.addArrangedSubview(moreBtn)
@@ -420,6 +434,17 @@ final class ModelView: NSView {
         addSubview(message)
         registerForDraggedTypes([.fileURL]); scn.unregisterDraggedTypes()
         message.stringValue = "把 3D 檔案拖進來，或按「開啟⋯」"
+    }
+    /// ⌘＋／⌘－／⌘0：開著文件時調字級
+    override func performKeyEquivalent(with e: NSEvent) -> Bool {
+        guard isDoc, !doc.isHidden, e.modifierFlags.intersection([.command, .shift, .control, .option]).subtracting(.shift) == .command,
+              let w = window, let r = w.firstResponder as? NSView, r === self || r.isDescendant(of: self) else { return super.performKeyEquivalent(with: e) }
+        switch e.charactersIgnoringModifiers {
+        case "=", "+": doc.zoom(1); return true
+        case "-", "_": doc.zoom(-1); return true
+        case "0": doc.zoom(0); return true
+        default: return super.performKeyEquivalent(with: e)
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
     override var acceptsFirstResponder: Bool { true }
@@ -456,7 +481,7 @@ final class ModelView: NSView {
         bar.frame = NSRect(x: 12, y: h - 30, width: min(bar.fittingSize.width, max(0, nav.frame.minX - 18 - 12)), height: 24)
         info.frame = NSRect(x: 12, y: 6, width: max(0, w - 40), height: 16)
         scn.frame = NSRect(x: 0, y: 26, width: w, height: max(0, h - 60))
-        flat.frame = scn.frame; fitPicture(force: false)
+        flat.frame = scn.frame; doc.frame = scn.frame; fitPicture(force: false)
         message.frame = NSRect(x: 30, y: h / 2 - 40, width: max(0, w - 60), height: 80)
     }
     @objc private func tap(_ b: NSButton) { act(b.tag) }
@@ -467,6 +492,7 @@ final class ModelView: NSView {
         let img = scn.isHidden
         var out: [NSView] = []
         for b in viewButtons where !img { out.append(b); if b.tag == 6, explode > 0 { out.append(explodeSlider) } }
+        if isDoc { out += zoomButtons }
         if let o = openBtn { out.append(o) }
         return out
     }
@@ -475,7 +501,9 @@ final class ModelView: NSView {
     private func w(_ v: NSView) -> CGFloat { v === explodeSlider ? 56 : v.fittingSize.width }
     /// 左邊最少要多寬：爆炸那顆（＋滑桿）＋「⋯」
     private func barMinimum() -> CGFloat {
-        guard !scn.isHidden, let ex = viewButtons.first(where: { $0.tag == 6 }) else { return (openBtn.map(w) ?? 0) }
+        guard !scn.isHidden, let ex = viewButtons.first(where: { $0.tag == 6 }) else {
+            return (openBtn.map(w) ?? 0) + (isDoc ? zoomButtons.map { w($0) + 6 }.reduce(0, +) : 0)
+        }
         return w(ex) + (explode > 0 ? 56 + 6 : 0) + 6 + w(moreBtn)
     }
     private func fitBar(_ avail: CGFloat) {
@@ -523,6 +551,9 @@ final class ModelView: NSView {
         case 5: setXray(!xray)
         case 6: setExplode(explode > 0 ? 0 : CGFloat(explodeSlider.doubleValue))
         case 7: onOpenPanel()
+        case 20: doc.zoom(-1)
+        case 21: doc.zoom(1)
+        case 22: doc.zoom(0)
         default: look(tag)
         }
     }
@@ -626,7 +657,7 @@ final class ModelView: NSView {
 
     // MARK: 右鍵選單（Orbit42 自己的：標題用強調色＝深色綠、淺色紅）
     func contextMenu() -> NSMenu? {
-        guard loaded != nil else { return nil }
+        guard loaded != nil || isDoc else { return nil }
         let m = NSMenu(); m.autoenablesItems = false; m.font = .systemFont(ofSize: 12)
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let head = NSMenuItem(title: "", action: nil, keyEquivalent: ""); head.isEnabled = false
@@ -638,9 +669,13 @@ final class ModelView: NSView {
             if let on { i.state = on ? .on : .off }
             m.addItem(i)
         }
-        add("等角", 0); add("前", 1); add("右", 2); add("上", 3)
-        m.addItem(.separator())
-        add("線框", 4, on: wire); add("透視", 5, on: xray); add("爆炸圖", 6, on: explode > 0)
+        if isDoc {
+            add("字大一點", 21); add("字小一點", 20); add("原本字級", 22)
+        } else {
+            add("等角", 0); add("前", 1); add("右", 2); add("上", 3)
+            m.addItem(.separator())
+            add("線框", 4, on: wire); add("透視", 5, on: xray); add("爆炸圖", 6, on: explode > 0)
+        }
         m.addItem(.separator())
         add("在 Finder 中顯示", 100); add("拷貝檔案路徑", 101); add("開啟其他檔案⋯", 7)
         return m
@@ -700,6 +735,30 @@ final class ModelView: NSView {
         onLoaded(true)
     }
 
+    /// 文件：讀檔交給 DocView 排版。keep＝自動重新載入（捲動位置留著；讀不了就留上一版）
+    private func openDoc(_ u: URL, kind: DocView.Kind, keep: Bool) {
+        let text: String
+        do { text = try DocView.read(u) } catch {
+            if keep { return reloadFail() }
+            message.stringValue = error.localizedDescription; message.isHidden = false; onLoaded(false); return
+        }
+        let t = token
+        doc.show(text, kind: kind, file: u, dark: effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua, keep: keep) { [weak self] ok in
+            guard let self, self.token == t, self.url == u else { return }
+            if !ok {
+                if keep { return self.reloadFail() }
+                self.message.stringValue = "文件顯示不出來（找不到 md.html）"; self.message.isHidden = false; self.onLoaded(false); return
+            }
+            self.message.isHidden = true
+            let lines = text.reduce(into: 1) { n, c in if c == "\n" { n += 1 } }
+            let size = (try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? Int) ?? text.utf8.count
+            self.baseInfo = "\(lines) 行   \(text.count) 字   \(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))   \(u.pathExtension.uppercased())"
+            self.info.stringValue = self.baseInfo
+            if keep { self.reloadFailed = false; self.reloads += 1; self.rebuildMenu() }
+            self.onLoaded(true)
+        }
+    }
+
     /// 下拉選單：每一項＝檔名＋修改時間（T1130215434：新舊一眼看得出；只開一個檔也顯示）
     func rebuildMenu() {
         files.removeAllItems()
@@ -721,7 +780,7 @@ final class ModelView: NSView {
         let at = url.flatMap { history.firstIndex(of: $0) } ?? 0
         let before = history.prefix(at).filter { gone.contains($0.standardizedFileURL) }.count
         history.removeAll { gone.contains($0.standardizedFileURL) }
-        if history.isEmpty { cancel(); url = nil; rebuildMenu(); return 0 }
+        if history.isEmpty { cancel(); url = nil; docKind = nil; rebuildMenu(); return 0 }
         if wasShown { open(history[min(at - before, history.count - 1)]) } else { rebuildMenu() }
         return history.count
     }
@@ -730,8 +789,10 @@ final class ModelView: NSView {
         url = u; phoneData = nil; phoneVer += 1; baseInfo = ""
         if !history.contains(u) { history.append(u) }
         rebuildMenu()
-        let img = ModelLoader.image.contains(u.pathExtension.lowercased())
+        docKind = DocView.kind(u)
+        let img = ModelLoader.image.contains(u.pathExtension.lowercased()) || docKind != nil
         viewButtons.forEach { $0.isHidden = img }; explodeSlider.isHidden = img || explode == 0; flat.isHidden = true; picture.image = nil; scn.isHidden = img
+        doc.isHidden = docKind == nil
         needsLayout = true
         let t = token
         root.childNodes.forEach { $0.removeFromParentNode() }
@@ -739,6 +800,7 @@ final class ModelView: NSView {
         info.stringValue = ""; message.stringValue = "正在開啟 \(u.lastPathComponent)⋯"; message.isHidden = false
         onTitle(u.lastPathComponent)
         startWatch(u)
+        if let k = docKind { openDoc(u, kind: k, keep: false); return }
         if img { openImage(u); return }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let r = Result { try ModelLoader.load(u) { p in
@@ -791,6 +853,7 @@ final class ModelView: NSView {
     private func reload(_ u: URL) {
         reloadToken += 1; if let p = reloadProcess, p.isRunning { p.terminate() }; reloadProcess = nil
         let t = reloadToken
+        if let k = docKind { openDoc(u, kind: k, keep: true); return }
         if ModelLoader.image.contains(u.pathExtension.lowercased()) {
             guard let d = try? Data(contentsOf: u), let img = NSImage(data: d), img.size.width > 0 else { return reloadFail() }
             _ = img; reloadFailed = false; reloads += 1; openImage(u); rebuildMenu(); return
@@ -843,6 +906,7 @@ final class ModelView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         if let (m, _) = picked { m.emission.contents = pickGlow() }   // 選著零件時切深淺色，標示色跟著換
+        if isDoc { doc.theme(dark: effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua) }
     }
     private func pick(_ node: SCNNode?) {
         if let (m, old) = picked { m.emission.contents = old; picked = nil }

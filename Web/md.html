@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<!-- 衛星上半面板看文件（T1203191436 Keng「我要衛星終端機的視窗中也能支援」.md）：Markdown／純文字／CSV。
+     原生端（ModelWindow.swift DocView）用 loadFileURL 開這頁，再呼叫 mdShow({kind, text, base, theme, keep})。
+     不連網：marked、mermaid 都是 vendor 裡固定版本；CSP 擋掉連線和文件裡夾帶的 script。 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src 'unsafe-inline' file:; img-src file: data: https: http:; font-src file: data:">
+<title>文件</title>
+<link rel="stylesheet" href="md.css">
+<script src="vendor/marked-15.0.12/marked.min.js"></script>
+<script src="vendor/mermaid-11.4.1/mermaid.min.js"></script>
+<script src="md.js"></script>
+</head>
+<body><main id="doc"></main></body>
+</html>

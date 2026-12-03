@@ -93,7 +93,7 @@ extension OrbitWindow {
             var out: [[String: Any]] = []
             if let v = m["3d"] as? ModelView {
                 out.append(["kind": "3d", "title": v.url?.lastPathComponent ?? "", "ver": v.phoneVer, "size": v.phoneData?.count ?? 0,
-                            "type": v.isImage ? "image" : "mesh", "info": v.baseInfo, "note": v.phoneData == nil ? (v.messageText.isEmpty ? "這個模型太大或轉不出來，請在 Mac 上看" : v.messageText) : ""])
+                            "type": v.isImage ? "image" : "mesh", "info": v.baseInfo, "note": v.phoneData == nil ? (v.isDoc ? "文件請在 Mac 上看" : v.messageText.isEmpty ? "這個模型太大或轉不出來，請在 Mac 上看" : v.messageText) : ""])
             }
             if let v = m["web"] as? WebPane { out.append(["kind": "web", "title": v.titleText, "url": v.currentURL]) }
             return ["panes": out]
