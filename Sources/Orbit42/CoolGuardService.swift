@@ -6,7 +6,7 @@ import Orbit42App
 /// - 執行檔：Orbit42.app/Contents/MacOS/orbit-cool（`orbit-cool guard`，root），plist：Contents/Library/LaunchDaemons/ai.okle42.orbit42.coolguard.plist
 /// - 設定、狀態、log 全部沿用 cool42 的路徑（/etc/cool42/config.json、/var/run/cool42、/var/log/cool42.log），
 ///   所以球體（CoolSource）、cool42 面板、Claude Code hook、MCP 都不用改
-/// - 入口：App 選單「風扇守門員」；`orbit-cool` 名字給「登入項目與延伸功能」看
+/// - 入口：App 選單「風扇守門員」。系統設定「登入項目與延伸功能 › 允許在背景執行」裡它併在「Orbit42」那一列（不是 orbit-cool）
 ///
 /// 接手舊 cool42（Keng 那台）的順序：先註冊新的 → 使用者在系統設定允許 → 新的起來後看到舊的還在跑會「只等不碰風扇」
 /// → 這時才用系統密碼視窗停掉舊的 com.cool42.guard、plist 移到 /var/db/cool42/old-launchdaemon/（不刪，可還原）。
@@ -41,6 +41,8 @@ final class CoolGuardService: NSObject, NSMenuItemValidation {
 
     @objc private func toggle() {
         switch service.status {
+        // 12-03 實測：允許之後舊 cool42 還沒停（等允許的計時已過）時再按選單＝把換手做完，不是關掉
+        case .enabled where FileManager.default.fileExists(atPath: Self.oldPlist): afterEnabled()
         case .enabled: disable()
         default: enable()
         }
@@ -64,7 +66,8 @@ final class CoolGuardService: NSObject, NSMenuItemValidation {
         case .enabled:
             afterEnabled()
         case .requiresApproval:
-            OrbitWindow.shared.toast("請在「系統設定 › 一般 › 登入項目與延伸功能」允許 orbit-cool（Orbit42 的風扇守門員）")
+            // 12-03 Keng 在系統設定找不到 orbit-cool：守門員是併在 App 底下，「允許在背景執行」清單裡顯示的是「Orbit42」那一列
+            OrbitWindow.shared.toast("請在剛打開的「登入項目與延伸功能」頁，於「允許在背景執行」清單找「Orbit42」那一列，把開關打開")
             SMAppService.openSystemSettingsLoginItems()
             waitForApproval()
         default:
@@ -72,15 +75,15 @@ final class CoolGuardService: NSObject, NSMenuItemValidation {
         }
     }
 
-    /// 等使用者在系統設定按允許（最多 5 分鐘），允許了就接著接手舊的 cool42
+    /// 等使用者在系統設定按允許（最多 30 分鐘；12-03 實測 Keng 找開關就超過 5 分鐘），允許了就接著接手舊的 cool42
     private func waitForApproval() {
         waitTimer?.invalidate()
-        let deadline = Date().addingTimeInterval(300)
+        let deadline = Date().addingTimeInterval(1800)
         waitTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { t in
             MainActor.assumeIsolated {
                 let s = CoolGuardService.shared.service.status
                 if s == .enabled { t.invalidate(); CoolGuardService.shared.afterEnabled() }
-                else if Date() > deadline { t.invalidate(); OrbitWindow.shared.toast("還沒允許風扇守門員；之後到選單再按一次「風扇守門員」就好") }
+                else if Date() > deadline { t.invalidate(); OrbitWindow.shared.toast("還沒允許風扇守門員；在「登入項目與延伸功能」打開「Orbit42」那一列後，到選單再按一次「風扇守門員」") }
             }
         }
     }
