@@ -229,6 +229,14 @@ public enum AskQueue {
         return "【Orbit42】使用者剛在終端機回了話，看板「等你回答」還掛著 \(xs.count) 題（\(list)）。這句話答到哪一題，就跑 \"\(orbit)\" asks withdraw <編號>（都答到就 withdraw all）；沒答到的留著，不用跟使用者提這件事。"
     }
 
+    /// 回話裡點名的擋單號（大寫 B＋4 碼、前後不接英數字、而且真的有這張單；「Build」這種一般字不算）
+    static func typedTicketIds(_ prompt: String) -> Set<String> {
+        guard let re = try? NSRegularExpression(pattern: "(?<![A-Za-z0-9])B[A-HJ-NP-Z2-9]{4}(?![A-Za-z0-9])") else { return [] }
+        let ns = prompt as NSString
+        return Set(re.matches(in: prompt, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
+            .filter { CaptainInbox.item($0) != nil })
+    }
+
     /// 打的字跟這題某個選項完全一樣（不管「（建議）」標記、空白與標點）
     public static func typedOption(_ prompt: String, of q: PendingAsk) -> Bool {
         let p = Answered.normal(prompt)
@@ -249,7 +257,12 @@ public enum AskQueue {
         let typed = prompt ?? ""
         let xs: [PendingAsk] = locked {
             let all = load(sid), open = all.filter { !$0.pickOnly }      // 勾選放行的題：終端機打什麼都不算答它
-            let hit = open.count == 1 ? open : open.filter { typedOption(typed, of: $0) }
+            var hit = open.count == 1 ? open : open.filter { typedOption(typed, of: $0) }
+            // T1203191409：好幾題在等、選項對不上，但回話點名了某張擋單、而且只有一題提到它 ⇒ 明顯在答那題；兩題以上都提到＝不確定，只提醒
+            if hit.isEmpty, open.count > 1 {
+                let named = open.filter { q in !ReleaseWithdraw.mentions(q, typedTicketIds(typed)).isEmpty }
+                if named.count == 1 { hit = named }
+            }
             if !hit.isEmpty { save(sid, all.filter { q in !hit.contains { $0.id == q.id } }) }
             return hit
         }
