@@ -95,27 +95,92 @@ public enum SMC {
         public let manual: Bool
     }
 
+    /// 12-03 cool42 併進 Orbit42（P2）：風扇控制分兩條路
+    /// - Apple 晶片：每顆風扇自己的模式 key F{i}Md（1＝手動、0＝自動）＋ F{i}Tg（flt）
+    /// - Intel：沒有 F{i}Md，改用「FS! 」（ui16 位元遮罩，第 i 位＝第 i 顆風扇強制）＋ F{i}Tg（多半是 fpe2）
+    /// 用硬體上有沒有 FS! 判斷，不看編譯架構（Rosetta、通用執行檔都不會判錯）
+    public enum FanControl: Equatable { case appleSilicon, intel }
+    public static var fanControl: FanControl { read("FS! ") != nil ? .intel : .appleSilicon }
+
     public static func fan(_ i: Int) -> Fan? {
         guard let a = readDouble("F\(i)Ac") else { return nil }
+        let manual: Bool
+        switch fanControl {
+        case .appleSilicon: manual = (readDouble("F\(i)Md") ?? 0) != 0
+        case .intel: manual = FanMask.isForced(UInt16(readDouble("FS! ") ?? 0), fan: i)
+        }
         return Fan(index: i,
                    actual: a,
                    min: readDouble("F\(i)Mn") ?? 0,
                    max: readDouble("F\(i)Mx") ?? 0,
                    target: readDouble("F\(i)Tg") ?? 0,
-                   manual: (readDouble("F\(i)Md") ?? 0) != 0)
+                   manual: manual)
     }
 
     public static func fans() -> [Fan] { (0..<fanCount).compactMap(fan) }
 
     /// 手動設定目標轉速（需 root）
     public static func setFan(_ i: Int, rpm: Double) throws {
-        try writeUInt8("F\(i)Md", 1)
-        try writeFloat("F\(i)Tg", Float32(rpm))
+        switch fanControl {
+        case .appleSilicon:
+            try writeUInt8("F\(i)Md", 1)
+            try writeFloat("F\(i)Tg", Float32(rpm))
+        case .intel:
+            let mask = UInt16(readDouble("FS! ") ?? 0)
+            let forced = FanMask.forcing(mask, fan: i)
+            if forced != mask { try write("FS! ", bytes: SMCEncode.ui16(forced)) }
+            try writeTyped("F\(i)Tg", rpm)
+        }
     }
 
     /// 交還 SMC 自動控制（需 root）
     public static func setFanAuto(_ i: Int) throws {
-        try writeUInt8("F\(i)Md", 0)
+        switch fanControl {
+        case .appleSilicon:
+            try writeUInt8("F\(i)Md", 0)
+        case .intel:
+            let mask = UInt16(readDouble("FS! ") ?? 0)
+            let freed = FanMask.releasing(mask, fan: i)
+            if freed != mask { try write("FS! ", bytes: SMCEncode.ui16(freed)) }
+        }
+    }
+
+    /// 照 key 自己的型別編碼後寫入（Intel 的 F{i}Tg 是 fpe2，Apple 晶片是 flt）
+    public static func writeTyped(_ key: String, _ v: Double) throws {
+        guard let cur = read(key) else { throw Cool42Error.smc("讀不到 \(key)，不知道型別，不寫") }
+        guard let b = SMCEncode.encode(v, type: cur.type, size: cur.size) else {
+            throw Cool42Error.smc("\(key) 的型別 \(cur.type)（\(cur.size) bytes）不支援寫入")
+        }
+        try write(key, bytes: b)
+    }
+}
+
+/// Intel 的 FS! 位元遮罩運算（純邏輯，測試用）
+public enum FanMask {
+    public static func isForced(_ mask: UInt16, fan i: Int) -> Bool { i >= 0 && i < 16 && mask & (1 << UInt16(i)) != 0 }
+    public static func forcing(_ mask: UInt16, fan i: Int) -> UInt16 { i >= 0 && i < 16 ? mask | (1 << UInt16(i)) : mask }
+    public static func releasing(_ mask: UInt16, fan i: Int) -> UInt16 { i >= 0 && i < 16 ? mask & ~(1 << UInt16(i)) : mask }
+}
+
+/// SMC 數值編碼（和 SMC.Value.double 的解碼對稱；純邏輯，測試用）
+public enum SMCEncode {
+    public static func ui16(_ v: UInt16) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xff)] }
+    public static func encode(_ v: Double, type: String, size: Int) -> [UInt8]? {
+        switch type {
+        case "flt ":
+            guard size == 4 else { return nil }
+            var f = Float32(v); return withUnsafeBytes(of: &f) { Array($0) }
+        case "fpe2":
+            guard size == 2, v >= 0 else { return nil }
+            return ui16(UInt16(min(v * 4, 65535).rounded()))
+        case "ui16":
+            guard size == 2, v >= 0 else { return nil }
+            return ui16(UInt16(min(v, 65535).rounded()))
+        case "ui8 ":
+            guard size == 1, v >= 0 else { return nil }
+            return [UInt8(min(v, 255).rounded())]
+        default: return nil
+        }
     }
 }
 

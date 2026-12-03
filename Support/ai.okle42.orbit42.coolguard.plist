@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 12-03 cool42 併進 Orbit42（P2）：風扇守門員 LaunchDaemon，App 用 SMAppService.daemon 註冊（CoolGuardService.swift）。
+     放在 Orbit42.app/Contents/Library/LaunchDaemons/；BundleProgram 相對於 App 包。其餘設定沿用 cool42 的 com.cool42.guard.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ai.okle42.orbit42.coolguard</string>
+  <key>BundleProgram</key><string>Contents/MacOS/orbit-cool</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>orbit-cool</string>
+    <string>guard</string>
+  </array>
+  <key>AssociatedBundleIdentifiers</key>
+  <array><string>ai.okle42.orbit42</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <!-- 不能用 Background：高負載時會被降到最低 QoS 餓死 —— 而那正是最需要控風扇的時候（cool42 實測）。
+       Standard + nice -5 讓守門員每 5 秒都排得到 CPU（實際用量約 0.1%） -->
+  <key>ProcessType</key><string>Standard</string>
+  <key>Nice</key><integer>-5</integer>
+  <!-- 主 log 由守門員自己 append 到 /var/log/cool42.log；這裡只接崩潰訊息 -->
+  <key>StandardErrorPath</key><string>/var/log/cool42.err.log</string>
+</dict>
+</plist>
