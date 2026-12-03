@@ -238,7 +238,7 @@ if args.first == "title" {
     }
     if let sid, var n = NicknameStore.get(sid) {
         NicknameStore.touch(sid)
-        if CaptainStore.captain()?.sessionId == sid { n.name = Nicknames.captainTitle }      // 秘書的標題與收件地址都只叫「秘書」
+        if CaptainStore.captain()?.sessionId == sid { n.name = Nicknames.captainTitle; n.role = nil }      // 秘書的標題與收件地址都只叫「秘書」（不加職稱）
         print(Nicknames.hookOutput(n, done: done, event: event, context: ctx, label: WorkLabels.current()[sid]?.line))
         // 做完時 Claude Code 會在 Stop hook 之後把標題改回它自己的 session 標題（10-19 實測：Dora 一閒下來就變回「✳ Handoff 88」），
         // 所以 1.5 秒後直接寫一次 OSC 0 到這個 session 的 tty；閒置時 Claude 不會再動標題
