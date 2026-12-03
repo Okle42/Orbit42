@@ -113,6 +113,14 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 
 ## 實測紀錄
 
+### Grok 衛星（12-03，Zack，分支 win/grok，追 Mac d84138d）
+
+- 做了：Brain.Grok（`grok --always-approve`，`%USERPROFILE%\.grok\bin\grok.exe` 在就用完整路徑——PowerShell 安裝程式改的是使用者 PATH，Orbit42 自己的 PATH 要重開才有）；
+  帳號頁可裝（`irm https://x.ai/cli/install.ps1 | iex`）、可登入（`grok login`）、已登入＝`~\.grok\auth.json` 或 `XAI_API_KEY`；
+  重開接回（`grok --always-approve -r <id>`；對話 id 掃 `~\.grok\sessions\*\*\summary.json` 比 `info.cwd`＋`created_at`，不自己算資料夾編碼）；額度卡照實寫不支援；`orbit sat new grok`（也認 xai）。
+- Surface 實測（12-03 05:43，測試版 grok2.zip）：帳號頁 Grok 那列出現「安裝」，按下去在小終端機跑官方安裝程式 ⇒ `grok 1.0.98 (11c359439e88)` 裝在 `C:\Users\An Kang\.grok\bin`，帳號頁變「登入」✓。
+- **沒實測**（Keng 12-03 選「先不登入，沒實測的照實寫，直接交件」）：登入、開 Grok 衛星、問答、重開接回（Windows 上 sessions 資料夾長怎樣沒看過）、衛星狀態（Mac 看 events.jsonl，Windows 沒做）。
+
 ### 第 5 批（T1202175425，12-02 晚，Zack，Surface）
 
 - **D 別家額度**：單元測試（BrainQuotaTests）；Surface 沒裝 codex／agy，`ORBIT_TEST_QUOTA=1` 時球體額度卡列出兩家 ✓。
