@@ -113,6 +113,14 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 
 ## 實測紀錄
 
+### cool42 讀數（12-03，Zack，T1203190503，分支 win/cool42）
+
+- 詳細見 `docs/cool42-windows.md`。Surface Laptop 2 實測（測試版 cool1.zip，SHA-256 a847df4c…）：`%LOCALAPPDATA%\Orbit42\cool\state.json` 每 5 秒更新，
+  `cpuPercent` 95、`cpuMHz` 1852、`perfLimit` 88、前三名 msedgewebview2／OpenConsole／claude；溫度、風扇讀不到（這台沒有 ACPI 熱區、沒有風扇裝置）。
+- 球體散熱卡：「機器溫度 · 讀不到」「風扇 · 讀不到」（滑鼠提示寫原因）、「CPU 45% · 2.0GHz｜上限 88%」、吃 CPU 前三名 ✓。
+  Keng 在 Surface 上本來就把散熱卡關著（`sphere.hide.orbit`）：拍照時暫時打開、拍完放回，沒改他的設定。
+- 沒測：LibreHardwareMonitor 的 WMI（Surface 沒裝）、有 ACPI 熱區的機器。
+
 ### Grok 衛星（12-03，Zack，分支 win/grok，追 Mac d84138d）
 
 - 做了：Brain.Grok（`grok --always-approve`，`%USERPROFILE%\.grok\bin\grok.exe` 在就用完整路徑——PowerShell 安裝程式改的是使用者 PATH，Orbit42 自己的 PATH 要重開才有）；
