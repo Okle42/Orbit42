@@ -620,6 +620,11 @@ sealed class BoardForm : Form
         if (sphere == null || sphere.Failed) return;
         var o = SpherePayload.Build(lastCards, lastLimits, runs, captainThread);
         SpherePayload.AddBrainQuota(o, OrbitEmbed.ExtraQuota?.Invoke());       // 開著別家衛星才有（sphere.html renderBrainQuota）
+        if (WinCoolSampler.Latest() is { } cs)          // 12-03 T1203190503：溫度／風扇／CPU（讀不到的照實寫，cool.notes）
+        {
+            var (heat, cool) = WinCool.Sphere(cs);
+            o["heat"] = heat; o["cool"] = cool;
+        }
         sphere.Push(o);
     }
 
@@ -639,6 +644,9 @@ sealed class BoardForm : Form
         BoardCard? Card() => SpherePayload.Find(lastCards, Str(m, "sessionId"));
         switch (action)
         {
+            case "coolFan":          // 散熱卡的風扇模式鈕（Windows 不畫，保險起見還是回一句）
+                Say("Windows 版還不能調風扇");
+                return;
             case "focus":
             {
                 if (Card() is not { } c) { Say("找不到這個 session 了"); return; }
