@@ -248,7 +248,9 @@ function makeTerm(id) {
   const el = document.createElement("div"); el.className = "term"; $("terms").appendChild(el);
   // 11-23 Keng（Xena3 轉達）「1080p 螢幕字有點糊」：1x 非 Retina 螢幕沒有次像素反鋸齒 ⇒ 字放大到 14、一般字用 500 粗細、
   // 最低對比提高（深色灰字會被拉亮），跟 Ghostty 那邊的調整一致；Retina 維持原樣
-  const term = new Terminal({ fontFamily: '"SF Mono", Menlo, "PingFang TC", monospace', fontSize: LOWDPI ? 14 : 13, lineHeight: LOWDPI ? 1.2 : 1.15,
+  // 12-03 Keng「這裡有亂碼」：AI 輸出日文時假名（の・は・ス…）全變成方塊、漢字正常。WKWebView 裡 xterm WebGL 照這串字型找字，
+  // 假名掉到系統備援畫成方塊 ⇒ 補上 Hiragino Sans（日文）、Apple SD Gothic Neo（韓文）。實測 WebGL 字形快取：補了之後假名正常，繁中、韓文、框線、emoji 不變
+  const term = new Terminal({ fontFamily: '"SF Mono", Menlo, "PingFang TC", "Hiragino Sans", "Apple SD Gothic Neo", monospace', fontSize: LOWDPI ? 14 : 13, lineHeight: LOWDPI ? 1.2 : 1.15,
     fontWeight: LOWDPI ? "500" : "normal", fontWeightBold: LOWDPI ? "700" : "bold", theme: THEME,
     cursorBlink: true, allowProposedApi: true, allowTransparency: !LOWDPI, minimumContrastRatio: LOWDPI ? (themeName === "dark" ? 3 : 4.5) : (themeName === "dark" ? 1 : 4.5), scrollback: 10000, macOptionIsMeta: true });
   const fit = new FitAddon.FitAddon(); term.loadAddon(fit);
