@@ -66,3 +66,20 @@ public sealed class CoolGuardTests
         Assert.Equal("讀不到：溫度守門員服務沒在跑", (string?)down["notes"]!["temp"]);
     }
 }
+
+public sealed class CoolGuardConfigTests
+{
+    [Fact]
+    public void ConfigOverridesThresholdsSafely()
+    {
+        var g = CoolGuard.WithConfig(100, "{\"hotTemp\":60,\"coolTemp\":58}");
+        Assert.Equal(60, g.HotTemp); Assert.Equal(58, g.CoolTemp); Assert.Equal(98, g.CriticalTemp);
+        g.Tick(61); g.Tick(61);
+        Assert.Equal(80, g.Cap);
+        var bad = CoolGuard.WithConfig(100, "{\"hotTemp\":5,\"coolTemp\":200}");      // 不合理的值不用
+        Assert.Equal(90, bad.HotTemp); Assert.Equal(80, bad.CoolTemp);
+        Assert.Equal(90, CoolGuard.WithConfig(100, "壞掉的檔").HotTemp);
+        var weird = CoolGuard.WithConfig(100, "{\"hotTemp\":70,\"coolTemp\":75}");     // 降溫門檻不能高過啟動門檻
+        Assert.Equal(69, weird.CoolTemp);
+    }
+}

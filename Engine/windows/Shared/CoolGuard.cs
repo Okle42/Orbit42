@@ -11,8 +11,26 @@ namespace Orbit42;
 /// 讀不到溫度 ⇒ 不動（已經壓著的照樣慢慢放回，免得服務讀不到就一直卡在慢速）
 public sealed class CoolGuard
 {
-    public const double HotTemp = 90, CriticalTemp = 98, CoolTemp = 80;
     public const int MinCap = 60, Step = 10, FirstCap = 80;
+    /// 門檻預設 90／98／80；%ProgramData%\Orbit42\cool\guard.json（只有管理員能改）可以換（{"hotTemp":..,"criticalTemp":..,"coolTemp":..}）
+    public double HotTemp { get; init; } = 90;
+    public double CriticalTemp { get; init; } = 98;
+    public double CoolTemp { get; init; } = 80;
+
+    public static CoolGuard WithConfig(int original, string? json)
+    {
+        double? D(JsonNode? n) => n is JsonValue v && v.TryGetValue<double>(out var d) && d is > 30 and < 110 ? d : null;
+        try
+        {
+            if (json != null && JsonNode.Parse(json) is JsonObject o)
+            {
+                var hot = D(o["hotTemp"]) ?? 90;
+                return new CoolGuard(original) { HotTemp = hot, CriticalTemp = Math.Max(hot + 1, D(o["criticalTemp"]) ?? 98), CoolTemp = Math.Min(hot - 1, D(o["coolTemp"]) ?? 80) };
+            }
+        }
+        catch { }
+        return new CoolGuard(original);
+    }
 
     public int Original { get; }            // 使用者原本的處理器最大狀態（%）
     public int Cap { get; private set; }    // 現在要套的值

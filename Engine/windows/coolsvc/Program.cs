@@ -158,7 +158,12 @@ sealed class CoolService : ServiceBase
         {
             var r = sensors?.Read() ?? (null, null, new List<double>());
             var (ac, dc) = Power.ReadMax();
-            if (guard == null && ac is { } a && dc is { } d) guard = new CoolGuard(Math.Max(a, d));
+            if (guard == null && ac is { } a && dc is { } d)
+            {
+                var cfg = Path.Combine(Program.DataDir, "guard.json");
+                guard = CoolGuard.WithConfig(Math.Max(a, d), File.Exists(cfg) ? File.ReadAllText(cfg) : null);
+                Program.Note($"guard ready: original {guard.Original}%, hot {guard.HotTemp} critical {guard.CriticalTemp} cool {guard.CoolTemp}");
+            }
             if (guard != null && guard.Tick(r.cpu))
             {
                 Power.Apply(guard.Cap, Program.DataDir);
