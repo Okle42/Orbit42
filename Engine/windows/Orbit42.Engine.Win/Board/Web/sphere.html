@@ -1831,6 +1831,7 @@ function render() {
   }
   $("ns").textContent = data.sessions ?? "--";
   renderTeam();
+  window.paintPhoneChips?.();
   drawLinks();
 }
 /* T1129212158 #4：開著 Antigravity／ChatGPT 衛星時，那一家的額度接在 Claude 下面。讀得到＝真的百分比；讀不到＝寫原因、不畫刻度（不放假數字） */
@@ -1866,8 +1867,39 @@ function teamRowsHtml() {
   }).join("") + (!data.orderable ? (team.length > shown.length ? `<div class="more">還有 ${team.length - shown.length} 個 · 點衛星看</div>` : "")
     : team.length > shown.length ? `<button class="more" data-more="1">還有 ${team.length - shown.length} 個 · 展開</button>` : teamAll && team.length > 6 ? `<button class="more" data-more="0">收合</button>` : "");
 }
+/* T1130160620（11-30 手機錄影：戰情卡沒碰就自己跳）：資料每 2 秒重畫，狀態一變列的順序／高度就變，原本只還原捲動像素 ⇒ 換成別列。
+   ① 重畫前記下卡片最上面看得到的那一列（sid＋離卡頂多遠），畫完把同一列對回原位；捲在最上面就留在最上面
+   ② 手指／滑鼠碰過、滾過戰情卡 15 秒內不重排：資料照更新，列的順序先凍住；新來的接在最後 */
+const TEAM_HOLD_MS = 15000;
+let teamTouchedAt = -Infinity, teamFrozen = null;
+for (const ev of ["pointerdown", "touchstart", "wheel"]) $("cardTeam").addEventListener(ev, () => { teamTouchedAt = Date.now(); }, { passive: true });
+function holdTeamOrder(team, now = Date.now()) {
+  if (!teamFrozen || now - teamTouchedAt >= TEAM_HOLD_MS) { teamFrozen = team.map(c => c.sessionId || ""); return team; }
+  const pos = new Map(teamFrozen.filter(Boolean).map((s, k) => [s, k]));
+  const key = (c, i) => (c.sessionId && pos.has(c.sessionId) ? pos.get(c.sessionId) : 1e6 + i);
+  return team.map((c, i) => [c, key(c, i)]).sort((a, b) => a[1] - b[1]).map(([c]) => c);
+}
+// 用版面座標（offsetTop），不用 getBoundingClientRect：卡片開關有 scale 動畫，量到的會跟著縮放
+function rowTopIn(r, sc) { let y = 0; for (let e = r; e && e !== sc; e = e.offsetParent) y += e.offsetTop; return y; }
+function teamAnchor() {
+  const sc = $("cardTeam"); if (sc.scrollTop <= 0) return null;
+  for (const r of $("teamRows").querySelectorAll(".trow")) {
+    const y = rowTopIn(r, sc) - sc.scrollTop;
+    if (r.dataset.sid && y + r.offsetHeight > 1) return { sid: r.dataset.sid, off: y };
+  }
+  return null;
+}
+function restoreTeamAnchor(a) {
+  if (!a) return;
+  const sc = $("cardTeam"), r = $("teamRows").querySelector(`.trow[data-sid="${CSS.escape(a.sid)}"]`); if (!r) return;
+  const d = rowTopIn(r, sc) - sc.scrollTop - a.off;
+  if (Math.abs(d) >= 1) sc.scrollTop += d;
+}
+window.karaTeamHold = { holdTeamOrder, touch: t => { teamTouchedAt = t ?? Date.now(); }, ms: TEAM_HOLD_MS };      // 給測試用
 function renderTeam() {
   if (window.teamDrag) { for (const n of $("teamRows").querySelectorAll(".askTag")) n.remove(); return; }      // 拖動中不重畫，放開才套用
+  if (data.team) data.team = holdTeamOrder(data.team);
+  const anchor = teamAnchor();
   const keepFocus = document.activeElement?.closest?.("#teamRows .trow")?.dataset.sid;
   document.body.classList.toggle("sortable", !!data.orderable); $("teamMenuBtn").hidden = !data.orderable;
   const team = data.team || [], cnt = {};
@@ -1890,6 +1922,7 @@ function renderTeam() {
     placeAsk(askSt);
   }
   for (const c of team) if (c.sessionId) lastSt.set(c.sessionId, c.status);
+  restoreTeamAnchor(anchor);
   if (keepFocus) $("teamRows").querySelector(`.trow[data-sid="${CSS.escape(keepFocus)}"]`)?.focus({ preventScroll: true });
 }
 /* v5 ② 拉線：卡片和球之間畫一條「從球邊出發、轉個角、接到卡片」的細線 */
@@ -3525,6 +3558,7 @@ function setPanel(id, on) {
 function applyPanels() {
   for (const [id] of TOGGLES) $(id).classList.toggle("off", hidden.has(id));
   $("sysWrap").classList.toggle("off", hidden.has("cardSys"));       // 疊排時外環併在額度卡裡，也要一起關
+  window.paintPhoneChips?.();
   $("bPanels").classList.toggle("on", !ORBIT && hidden.size > 0);
   $("bPanels").textContent = ORBIT ? "⋯" : hidden.size ? `面板 ${TOGGLES.length - hidden.size}/${TOGGLES.length}` : "面板";
   $("panelMenu").innerHTML = TOGGLES.map(([id, name]) => `<label><input type="checkbox" data-p="${id}"${hidden.has(id) ? "" : " checked"}>${esc(name)}</label>`).join("")
@@ -3616,6 +3650,9 @@ if (PHONE) {
   const st = document.createElement("style");
   st.textContent = `
     html, body.phone { touch-action: none; overscroll-behavior: none; }
+    /* T1130161110：手機右下角是 App 自己畫的麥克風（58px＋右邊 18px），字幕置中會被它蓋掉（錄影：「要在 Ma…」）⇒ 字幕靠左、讓開麥克風，最多三行 */
+    body.phone #caption { width: auto; left: 16px; right: 84px; transform: none; text-align: left; }
+    body.phone #caption .text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
     body.phone #gl { touch-action: none; }
     body.phone .card { touch-action: pan-y; }
     body.phone #hint, body.phone #sysWrap { display: none !important; }
@@ -3631,7 +3668,45 @@ if (PHONE) {
   document.head.appendChild(st);
   document.querySelector('meta[name="viewport"]').content = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no";
   for (const n of ["gesturestart", "gesturechange"]) document.addEventListener(n, e => e.preventDefault(), { passive: false });
-  phonePinch(); phoneCards();
+  phonePinch(); phoneCards(); phoneChips();
+}
+/* T1201093247（12-01 使用者 選示意圖方案 A）：手機上戰情、外環兩張卡預設收起，球留中間；上方兩個小標籤
+   「戰情 N · 卡住 N」「外環 · 90%」，點一下展開、再點收起（卡片右上角 × 也一樣）；有卡住／等你回答、硬碟 ≥ 90% 時標籤亮紅點 */
+function phoneChips() {
+  const IDS = [["cardTeam", "戰情"], ["cardSys", "外環"]], K = "sphere.phoneChips.v1";
+  try {
+    if (!localStorage.getItem(K)) {          // 第一次：兩張先收起（之後照他自己開關的記住）
+      for (const [id] of IDS) hidden.add(id);
+      localStorage.setItem(HKEY, JSON.stringify([...hidden])); localStorage.setItem(K, "1"); applyPanels();
+    }
+  } catch {}
+  const st = document.createElement("style");
+  st.textContent = `
+    #pchips { position: fixed; left: 10px; right: 10px; display: flex; gap: 8px; z-index: 30; pointer-events: none; }
+    #pchips .pchip { pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 16px; border: 1px solid var(--line);
+      background: var(--panel-solid); color: var(--ink); font: inherit; font-size: 12px; box-shadow: 0 3px 10px rgba(0,0,0,.12); }
+    #pchips .pchip.on { border-color: var(--ink-dim); }
+    #pchips .pchip i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-faint); }
+    #pchips .pchip.hot i { background: var(--bad); box-shadow: 0 0 6px var(--bad); }`;
+  document.head.appendChild(st);
+  const bar = document.createElement("div"); bar.id = "pchips";
+  bar.innerHTML = IDS.map(([id]) => `<button class="pchip" data-p="${id}" aria-expanded="false"><i></i><span></span></button>`).join("");
+  document.body.append(bar);
+  bar.addEventListener("click", e => { const b = e.target.closest(".pchip"); if (!b) return; setPanel(b.dataset.p, hidden.has(b.dataset.p)); });
+  const place = () => { const t = $("tools"); bar.style.top = Math.round((t ? t.offsetTop + t.offsetHeight : 40) + 6) + "px"; };
+  window.paintPhoneChips = () => {
+    place();
+    const team = data.team || [], stuck = team.filter(c => c.status === "卡住" && !/等外部/.test(c.reason || "")).length, need = team.filter(c => c.status === "需要你").length;
+    const disk = Math.max(0, ...(data.disks || []).map(d => Math.round(d.used || 0)));
+    const txt = { cardTeam: `戰情 ${team.length}` + (stuck ? ` · 卡住 ${stuck}` : "") + (need ? ` · 等你 ${need}` : ""), cardSys: "外環" + ((data.disks || []).length ? ` · ${disk}%` : "") };
+    const hot = { cardTeam: stuck + need > 0, cardSys: disk >= 90 };
+    for (const b of bar.querySelectorAll(".pchip")) {
+      const id = b.dataset.p, open = !hidden.has(id);
+      b.querySelector("span").textContent = txt[id]; b.classList.toggle("hot", hot[id]); b.classList.toggle("on", open); b.setAttribute("aria-expanded", String(open));
+    }
+  };
+  addEventListener("resize", () => window.paintPhoneChips());
+  window.paintPhoneChips();
 }
 // 11-24 Keng「縮放球體變成整個螢幕縮放」：網頁不准縮放；兩指在球的畫面上捏合＝只縮放球體（記在 layout，下次打開一樣大）
 function phonePinch() {
