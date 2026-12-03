@@ -51,7 +51,9 @@ if LC_ALL=C grep -rlF "$HOME/" "$APP" >/dev/null 2>&1; then echo "錯誤：包�
 # 2. 簽章：hardened runtime＋時間戳記＋Support/Orbit42.entitlements；包裡每個 Mach-O 都要簽（由內而外）
 log "簽章：$ID"
 find "$APP/Contents" -type f -perm +111 ! -path "*/MacOS/Orbit42" -print0 | while IFS= read -r -d '' f; do
-  file -b "$f" | grep -q 'Mach-O' && codesign -f --timestamp --options runtime -s "$ID" "$f"
+  # 12-03 風扇守門員 orbit-cool 帶固定 identifier（跟 build_app.sh 一致）
+  ident=(); [[ "${f:t}" == orbit-cool ]] && ident=(--identifier ai.okle42.orbit42.coolguard)
+  file -b "$f" | grep -q 'Mach-O' && codesign -f --timestamp --options runtime "${ident[@]}" -s "$ID" "$f"
 done
 codesign -f --timestamp --options runtime --entitlements Support/Orbit42.entitlements \
   --identifier ai.okle42.orbit42 -s "$ID" "$APP"

@@ -61,6 +61,9 @@ blog "打包｜$SUMMARY"
 TMP="$APP.new"
 scripts/assemble_app.sh "$TMP"          # 11-29 組 .app 的步驟抽成共用（發佈用的 release_dmg.sh 也用同一支，兩邊包出來一樣）
 ID=$(security find-identity -v -p codesigning | awk '/Developer ID Application|Apple Development/ {print $2; exit}')
+# 12-03 風扇守門員：包裡的 orbit-cool 要先簽（由內而外）；SMAppService 要同一個 Team ID，ad-hoc（-）註冊不起來
+codesign -f -s "${ID:--}" --identifier ai.okle42.orbit42.coolguard "$TMP/Contents/MacOS/orbit-cool" >/dev/null
+[[ -n "$ID" ]] || echo "注意：鑰匙圈沒有簽章憑證 ⇒ 這包用 ad-hoc 簽，「風扇守門員」開不起來（其他功能照常）" >&2
 codesign -f -s "${ID:--}" --identifier ai.okle42.orbit42 "$TMP" >/dev/null
 # 11-26 衛星裡的 AI 操作網頁用的指令：放在 orbit 旁邊（寄信刪檔付款類動作，Orbit42 會先問）
 BIN_DIR="$HOME/Library/Application Support/Orbit42/bin"; mkdir -p "$BIN_DIR"

@@ -14,6 +14,10 @@ BIN="$(swift build -c release "${ARCH_FLAGS[@]}" --show-bin-path)"
 SW="Engine"   # 引擎和球體網頁都在這個 repo（2026-11-24 起不再抓 Orbit42）
 rm -rf "$TMP"; mkdir -p "$TMP/Contents/MacOS" "$TMP/Contents/Resources"
 cp "$BIN/Orbit42" "$TMP/Contents/MacOS/Orbit42"
+# 12-03 cool42 併進（P2）：風扇守門員執行檔＋LaunchDaemon plist（App 用 SMAppService.daemon 註冊，CoolGuardService.swift）
+cp "$BIN/orbit-cool" "$TMP/Contents/MacOS/orbit-cool"
+mkdir -p "$TMP/Contents/Library/LaunchDaemons"
+cp Support/ai.okle42.orbit42.coolguard.plist "$TMP/Contents/Library/LaunchDaemons/"
 cp Support/Info.plist "$TMP/Contents/Info.plist"
 # 11-28 記下這包是哪個 commit：組員問「要不要裝 xxx」而裝著的版本已經含它 ⇒ 看板自動撤題（StaleAsks.swift）
 /usr/bin/plutil -replace OrbitGitCommit -string "$(git rev-parse HEAD)" "$TMP/Contents/Info.plist"
