@@ -93,7 +93,10 @@ extension CaptainInbox {
             let at = owner.map { $0 == sid ? "" : "（在 \(NicknameStore.get(sid)?.name ?? String(sid.prefix(8))) 的卡片／終端機放行別的 session 的單）" } ?? ""
             guard let i = release(id: id, target: nil, by: by, byName: byName + at, source: source, now: now) else {
                 // T1130205236：已經放行過的（例如在另一張卡上按過）明講，不說找不到
-                if let done = alreadyReleased(id, now: now) { return .missed(done + "（這次沒有再放行一次；剛才被擋的指令放行後 30 分鐘內可以重跑一次）。") }
+                if let done = alreadyReleased(id, now: now) {
+                    ReleaseWithdraw.sweep([id], by: byName, now: now)      // T1203191409：已放行過還掛著的同單號題順手撤掉
+                    return .missed(done + "（這次沒有再放行一次；剛才被擋的指令放行後 30 分鐘內可以重跑一次）。")
+                }
                 return miss("找不到單號 \(id)（打錯、或超過一天）")
             }
             return .released(i)

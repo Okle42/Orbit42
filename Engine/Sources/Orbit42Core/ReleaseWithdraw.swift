@@ -21,7 +21,21 @@ public enum ReleaseWithdraw {
         return nil
     }
 
-    /// 撤掉選項含這些單號的題（所有 session）。正在送的那一題（就是剛按下去的）不動，由它自己的流程收掉；勾選放行卡不動
+    /// T1203191409（Keng 12-03 BRVZE）：組員自己問「要不要放行 BRVZE」（選項是好／不要，不是「放行！BRVZE」），
+    /// Keng 在終端機放行後那題還掛著 ⇒ 題目或任一選項文字裡出現這張單號（前後不接英數字，不分大小寫）也算同一張單的題
+    public static func mentions(_ q: PendingAsk, _ ids: Set<String>) -> [String] {
+        let texts = [q.ask] + (q.options ?? [])
+        return ids.sorted().filter { id in
+            (q.options ?? []).contains { releaseId(in: $0) == id } || texts.contains { has(id, in: $0) }
+        }
+    }
+    /// 文字裡有這個單號（整個字，前後不是英數字）
+    public static func has(_ id: String, in text: String) -> Bool {
+        let e = NSRegularExpression.escapedPattern(for: id)
+        return text.range(of: "(?<![A-Za-z0-9])\(e)(?![A-Za-z0-9])", options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// 撤掉選項或題目含這些單號的題（所有 session）。正在送的那一題（就是剛按下去的）不動，由它自己的流程收掉；勾選放行卡不動
     @discardableResult
     public static func sweep(_ ids: [String], by: String, now: Date = Date()) -> [(sid: String, ask: PendingAsk)] {
         guard let h = history, !ids.isEmpty else { return [] }
@@ -30,9 +44,9 @@ public enum ReleaseWithdraw {
         let cards = h.deletingLastPathComponent().appendingPathComponent("cards", isDirectory: true)
         for g in gone {
             _ = Answered.clearCaptainCard(sid: g.sid, question: g.ask.ask, dir: cards)
-            let hit = (g.ask.options ?? []).compactMap(releaseId).filter(set.contains)
+            let hit = mentions(g.ask, set)
             append(h, ["ev": "release-withdraw", "id": g.sid, "ask": g.ask.id, "released": hit.joined(separator: ","),
-                       "by": by, "text": "已放行 \(hit.joined(separator: "、"))，自動撤掉這題（同一張單別處已經按過）"], now: now)
+                       "by": by, "text": "已放行 \(hit.joined(separator: "、"))，自動撤掉這題（題目或選項提到同一張單，已經放行過）"], now: now)
         }
         return gone
     }
@@ -50,13 +64,14 @@ public enum ReleaseWithdraw {
 }
 
 extension AskQueue {
-    /// 所有 session：拿掉選項含「放行！<ids 其中一張>」的題。回傳拿掉的（sid, 題）
+    /// 所有 session：拿掉選項含「放行！<ids 其中一張>」、或題目／選項文字提到這張單號的題。回傳拿掉的（sid, 題）
+    /// 不動：勾選放行卡、正在送的那一題、看板自己發的題（action）
     static func withdrawReleased(_ ids: Set<String>) -> [(sid: String, ask: PendingAsk)] {
         locked {
             var gone: [(sid: String, ask: PendingAsk)] = []
             for (sid, xs) in all() {
                 let hit: (PendingAsk) -> Bool = { q in
-                    !q.pickOnly && q.sendingAt == nil && (q.options ?? []).contains { ReleaseWithdraw.releaseId(in: $0).map(ids.contains) ?? false }
+                    q.action == nil && q.sendingAt == nil && !ReleaseWithdraw.mentions(q, ids).isEmpty
                 }
                 let out = xs.filter(hit)
                 guard !out.isEmpty else { continue }
