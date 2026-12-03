@@ -443,7 +443,7 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
             }
             return
         }
-        let heat = CoolParse.cool42(FileManager.default.contents(atPath: HeatGate.cool42Path), now: Date())
+        let heat = CoolParse.cool42(CoolSource.stateData(), now: Date())      // 12-03：沒有 cool42 守門員就 Orbit42 自己讀（CoolSource）
         var o = Self.payload(model.cards, model.rateLimits, runs: model.runs, heat: heat, order: model.order, ordered: model.orderManual)
         o["paused"] = HeatGate.shared.paused
         o["disks"] = SphereDisks.read()          // 11-22 Keng：球右半邊的硬碟空間刻度環
@@ -605,7 +605,7 @@ enum SphereCool42 {
     static let configPaths = ["/etc/cool42/config.json", NSHomeDirectory() + "/.config/cool42/config.json"]
 
     static func read() -> [String: Any]? {
-        guard let d = FileManager.default.contents(atPath: HeatGate.cool42Path),
+        guard let d = CoolSource.stateData(),
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
         var o: [String: Any] = [:]
         for k in ["guardMode", "guardRunning", "pcoreMHz", "ecoreMHz", "gpuThrottlePercent", "clockThrottled", "thermalPressure", "cpuMax", "gpuMax", "ssd", "level"] {

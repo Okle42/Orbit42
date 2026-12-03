@@ -158,6 +158,14 @@ Legacy.adoptEnv()                       // 11-26 改名：舊名環境變數照�
 Utf8Locale.applyToProcess()             // 11-28 沒有 UTF-8 語系就照系統偏好語言補上（貼上中文變 Big5 亂碼；18 國語言不寫死英文）
 let orbitEnv = ProcessInfo.processInfo.environment
 let orbitTest = orbitEnv["ORBIT_OFFSCREEN"] != nil
+// 12-03 cool42 併進（P1）：ORBIT_TEST_COOL_DUMP=1 ⇒ 印出這台讀到的溫度、風扇（沒有 cool42 守門員就 Orbit42 自己讀 SMC），印完就結束，不開視窗
+if orbitEnv["ORBIT_TEST_COOL_DUMP"] != nil {
+    let d = CoolSource.stateData()
+    let o = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    let fans = (o["fans"] as? [[String: Any]] ?? []).map { "\(Int(($0["rpm"] as? Double) ?? 0))/\(Int(($0["max"] as? Double) ?? 0))rpm" }
+    print("cool source=\(CoolSource.source()) controlTemp=\(o["controlTemp"] ?? "nil") cpuMax=\(o["cpuMax"] ?? "nil") gpuMax=\(o["gpuMax"] ?? "nil") fans=\(fans) sensorOK=\(o["sensorOK"] ?? "nil") cpuKeys=\((o["cpuKeys"] as? [String])?.count ?? 0)")
+    exit(d == nil ? 1 : 0)
+}
 if orbitEnv["ORBIT_TEST_DISKS"] != nil { print(MainActor.assumeIsolated { DiskWatch.dump() }); exit(0) }
 if let dir = orbitEnv["ORBIT_TEST_SECCHECK_SHOT"] { MainActor.assumeIsolated { SecCheckShot.run(dir) } }    // 11-28 資安體檢小視窗深淺色截圖
 if !orbitTest {
