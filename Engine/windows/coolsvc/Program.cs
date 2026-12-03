@@ -81,10 +81,18 @@ static class Program
             Run("sc.exe", $"delete {ServiceName}", 30);
         }
         Power.RestoreBackup(DataDir);          // 保險：服務沒正常收尾也改回
-        try { if (Directory.Exists(InstallDir)) Directory.Delete(InstallDir, true); } catch (Exception x) { Say("檔案沒刪乾淨：" + x.Message); }
-        try { if (Directory.Exists(DataDir)) Directory.Delete(DataDir, true); } catch { }
         if (pawnio) { Say("移除 PawnIO 驅動"); Run("winget", "uninstall --id namazso.PawnIO -e --silent --disable-interactivity", 300); }
-        Say("移除好了。");
+        try { if (Directory.Exists(DataDir)) Directory.Delete(DataDir, true); } catch { }       // 之後不再寫 service.log（不然資料夾又被建回來）
+        var self = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\').StartsWith(InstallDir, StringComparison.OrdinalIgnoreCase);
+        if (self)
+        {
+            // 從安裝資料夾裡跑的：自己的檔案刪不掉 ⇒ 交給一個幾秒後才動手的 cmd
+            Process.Start(new ProcessStartInfo("cmd.exe", $"/d /c ping -n 4 127.0.0.1 >nul & rmdir /s /q \"{InstallDir}\" & rmdir \"{Path.GetDirectoryName(InstallDir)}\" 2>nul") { UseShellExecute = false, CreateNoWindow = true });
+            Console.WriteLine("程式檔幾秒後刪掉。");
+        }
+        else try { if (Directory.Exists(InstallDir)) Directory.Delete(InstallDir, true); } catch (Exception x) { Console.WriteLine("檔案沒刪乾淨：" + x.Message); }
+        try { var parent = Path.GetDirectoryName(InstallDir)!; if (!self && Directory.Exists(parent) && !Directory.EnumerateFileSystemEntries(parent).Any()) Directory.Delete(parent); } catch { }
+        Console.WriteLine("移除好了。");
         return 0;
     }
 
