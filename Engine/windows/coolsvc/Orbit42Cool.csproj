@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 12-03 T1203190503：Windows 溫度守門員服務（LocalSystem）。LibreHardwareMonitorLib 透過 PawnIO 驅動讀 CPU 溫度，
+       熱了調低電源計畫的處理器最大狀態。安裝（要管理員）：Orbit42Cool.exe install；移除：Orbit42Cool.exe uninstall -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Orbit42Cool</AssemblyName>
+    <RootNamespace>Orbit42</RootNamespace>
+    <Product>Orbit42</Product>
+    <Description>Orbit42 溫度守門員</Description>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\CoolGuard.cs" Link="CoolGuard.cs" />
+    <Compile Include="..\Shared\WinCool.cs" Link="WinCool.cs" />
+  </ItemGroup>
+
+</Project>

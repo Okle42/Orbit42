@@ -647,6 +647,9 @@ sealed class BoardForm : Form
             case "coolFan":          // 散熱卡的風扇模式鈕（Windows 不畫，保險起見還是回一句）
                 Say("Windows 版還不能調風扇");
                 return;
+            case "coolInstall":      // 12-03 T1203190503：散熱卡「裝溫度守門員」
+                Say(WinCoolSampler.Install());
+                return;
             case "focus":
             {
                 if (Card() is not { } c) { Say("找不到這個 session 了"); return; }

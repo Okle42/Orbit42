@@ -17,6 +17,9 @@ if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 & dotnet publish $proj -c Release -r win-x64 --self-contained false -o $out -nologo -v q "-p:Orbit42Dir=$Orbit42Dir" "-p:PackOrbit=$cli\orbit.exe"
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失敗" }
 Copy-Item "$cli\orbit.exe" $out
+# 12-03 T1203190503：溫度守門員服務（Orbit42Cool.exe）。散熱卡按「裝溫度守門員」才用管理員複製到 %ProgramFiles%\Orbit42\CoolService、建服務
+& dotnet publish (Join-Path $Orbit42Dir 'windows\coolsvc\Orbit42Cool.csproj') -c Release -r win-x64 --self-contained false -o (Join-Path $out 'coolsvc') -nologo -v q
+if ($LASTEXITCODE -ne 0) { throw "Orbit42Cool.exe 發佈失敗" }
 # 匿名統計收件網址只放進下載版（Mac release_dmg.sh 寫 Info.plist OrbitTelemetryURL）：沒給就沒有這個檔＝完全不送
 if ($TelemetryUrl) { Set-Content -NoNewline -Encoding utf8 (Join-Path $out 'telemetry.url') $TelemetryUrl }
 if ($NoInstall) { "published $out"; return }
