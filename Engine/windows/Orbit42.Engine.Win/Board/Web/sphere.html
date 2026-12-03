@@ -2239,17 +2239,19 @@ function renderCool() {
    時脈列換成 CPU 使用率＋頻率，右邊是 Windows 的「效能上限」（低於 100% ＝被省電或溫度壓住） */
 function winCoolRows(cool, h) {
   const rows = [], n = cool.notes || {};
-  if (h?.temp == null) rows.push(`<div class="row"><span class="t">TEMP</span><span title="${esc(n.temp || "")}">機器溫度 · 讀不到</span><span>—</span></div>`);
+  if (h?.temp == null) rows.push(`<div class="row"><span class="t">TEMP</span><span title="${esc(n.temp || "")}">機器溫度 · 讀不到</span><span>—</span>${cool.canInstall ? `<span class="abtn"><button class="pill sm" data-coolinstall="1" title="要管理員：裝 PawnIO 驅動＋溫度守門員服務（熱了自動調低處理器上限）">裝溫度守門員</button></span>` : ""}</div>`);
   const f = cool.fan;
   if (f?.rpm != null) rows.push(`<div class="row"><span class="t">FAN</span><span>風扇</span><span>${Math.round(f.rpm)} rpm</span>${f.max ? `<div class="meter ramp"><b style="--p:${Math.round(f.rpm / f.max * 100)}%"></b></div>` : ""}</div>`);
   else rows.push(`<div class="row"><span class="t">FAN</span><span title="${esc(n.fan || "")}">風扇 · 讀不到</span><span>—</span></div>`);
   const ghz = cool.cpuMHz ? ` · ${(cool.cpuMHz / 1000).toFixed(1)}GHz` : "", gpu = cool.gpuMax != null ? ` · GPU ${Math.round(cool.gpuMax)}°C` : "";
   const lim = cool.perfLimit, limited = lim != null && lim < 100;
+  if (cool.guardCap != null) rows.push(`<div class="row"><span class="t">GUARD</span><span>溫度守門員 · 處理器上限壓到 ${cool.guardCap}%</span><span style="color:var(--warn)">降溫中</span></div>`);
   rows.push(`<div class="row"><span class="t">CLK</span><span>CPU ${cool.cpuPct ?? "--"}%${ghz}${gpu}</span><span title="Windows 效能上限 ${lim ?? "--"}%"${limited ? ' style="color:var(--warn)"' : ""}>${lim == null ? "讀不到" : limited ? `上限 ${lim}%` : "全速"}</span>${cool.cpuPct != null ? `<div class="meter ramp"><b style="--p:${Math.max(2, cool.cpuPct)}%"></b></div>` : ""}</div>`);
   if ((cool.top || []).length) rows.push(`<div class="row atip"><span class="t">CPU</span><span>${cool.top.map(p => `${esc(clip(p.name, 18))} ${p.cpu}%`).join(" · ")}</span></div>`);
   return rows;
 }
 for (const id of ["sysRows", "sysWrap", "coolRows"]) $(id).addEventListener("click", e => {
+  if (e.target.closest("[data-coolinstall]")) { e.stopPropagation(); post({ action: "coolInstall" }); return; }
   const fb = e.target.closest("[data-fan]");
   if (fb) { e.stopPropagation(); post({ action: "coolFan", mode: fb.dataset.fan }); return; }
   const b = e.target.closest("[data-audit]"); if (!b || b.disabled) return;

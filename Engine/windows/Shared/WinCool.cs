@@ -20,6 +20,11 @@ public static class WinCool
         public double? PerfLimit { get; init; }
         public string? Source { get; init; }              // 溫度從哪來
         public IReadOnlyList<(string Name, double Cpu)> Top { get; init; } = Array.Empty<(string, double)>();
+        public bool Service { get; init; }                // Orbit42 溫度守門員服務（Orbit42Cool）在跑（hw.json 30 秒內有更新）
+        public bool ServiceInstalled { get; init; }
+        public int? GuardCap { get; init; }               // 服務現在套的處理器最大狀態（%）
+        public int? GuardOriginal { get; init; }
+        public string? ServiceError { get; init; }        // 服務在跑但讀不到溫度的原因
     }
 
     /// 等級門檻（Intel／AMD 筆電 CPU 的 TjMax 大多 100°C 上下 ⇒ 比 Mac cool42 的 80／95／108 低一截）
@@ -53,7 +58,11 @@ public static class WinCool
             ["fans"] = fans,
             ["level"] = Level(control),
             ["sensorOK"] = control != null,
-            ["guardRunning"] = false,
+            ["guardRunning"] = r.Service,
+            ["guardInstalled"] = r.ServiceInstalled,
+            ["guardCap"] = (double?)r.GuardCap,
+            ["guardOriginal"] = (double?)r.GuardOriginal,
+            ["guardError"] = r.ServiceError,
             ["source"] = control != null ? r.Source : null,
             ["cpuPercent"] = r.CpuPercent is { } p ? R0(Math.Clamp(p, 0, 100)) : null,
             ["cpuMHz"] = r.CpuMHz is { } m ? R0(m) : null,
@@ -71,9 +80,12 @@ public static class WinCool
         JsonObject? heat = temp is { } t ? new JsonObject { ["temp"] = R0(t), ["level"] = level } : null;
         var cool = new JsonObject
         {
-            ["platform"] = "windows", ["level"] = level, ["guardRunning"] = false,
-            ["fanControl"] = false,                              // Windows 版還不能調風扇（docs/cool42-windows.md）：球體不畫模式鈕
+            ["platform"] = "windows", ["level"] = level, ["guardRunning"] = snap["guardRunning"]?.GetValue<bool>() ?? false,
+            ["fanControl"] = false,                              // Windows 版不能調風扇（docs/cool42-windows.md）：球體不畫模式鈕
         };
+        var installed = snap["guardInstalled"]?.GetValue<bool>() ?? false;
+        if (!installed) cool["canInstall"] = true;               // 散熱卡畫「裝溫度守門員」鈕
+        if (D("guardCap") is { } gc && D("guardOriginal") is { } go && gc < go) cool["guardCap"] = gc;
         if (D("cpuPercent") is { } cp) cool["cpuPct"] = cp;
         if (D("cpuMHz") is { } mhz) cool["cpuMHz"] = mhz;
         if (D("perfLimit") is { } pl) cool["perfLimit"] = pl;
@@ -84,7 +96,8 @@ public static class WinCool
         cool["top"] = new JsonArray(((snap["topProcesses"] as JsonArray) ?? new JsonArray()).Take(3)
             .Select(p => (JsonNode?)new JsonObject { ["name"] = (string?)p?["name"] ?? "", ["cpu"] = R0(p?["cpuPercent"]?.GetValue<double>() ?? 0) }).ToArray());
         var notes = new JsonObject();
-        if (temp == null) notes["temp"] = TempMissing;
+        if (temp == null) notes["temp"] = (string?)snap["guardError"] is { } ge ? "讀不到：" + ge
+            : installed && !(snap["guardRunning"]?.GetValue<bool>() ?? false) ? "讀不到：溫度守門員服務沒在跑" : TempMissing;
         if (cool["fan"] == null) notes["fan"] = FanMissing;
         if (notes.Count > 0) cool["notes"] = notes;
         return (heat, cool);

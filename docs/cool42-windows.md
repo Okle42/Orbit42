@@ -26,7 +26,28 @@
 - 等級門檻：warm 80、hot 90、critical 98°C（Intel／AMD 筆電 TjMax 多在 100 上下，比 Mac cool42 的 80／95／108 低一截）。
   ACPI 熱區的溫度不一定是 CPU 本身，所以只放 `controlTemp`，不冒充 `cpuMax`。
 
-## 控制（沒做，要 Keng 決定）
+## 溫度守門員服務（12-03 Keng 選「全部做」，已做）
+
+- `Engine/windows/coolsvc`（Orbit42Cool.exe，跟著安裝包放在 `coolsvc\`）：Windows 服務（LocalSystem，自動啟動）。
+  - 讀數：LibreHardwareMonitorLib 0.9.6＋PawnIO 驅動（有簽章；winget `namazso.PawnIO` 2.2.0），讀 CPU／GPU 溫度、風扇，每 5 秒寫 `%ProgramData%\Orbit42\cool\hw.json`。
+  - 守門員（`Shared/CoolGuard.cs`，純函式＋測試）：CPU ≥ 90°C 連續 10 秒 ⇒ 電源計畫「處理器最大狀態」壓到 80%；
+    壓了 30 秒還是熱 ⇒ 再 −10，最低 60%；≥ 98°C 直接 60%；< 80°C 連續 30 秒 ⇒ +10，回到原本的值為止。插電／電池兩組都套，原本的值是上限。
+  - 安全：第一次壓之前把原本的值備份在 `power-backup.json`；服務停止、關機、下次啟動（當機、斷電後）都先改回原本的值。
+    `%ProgramData%\Orbit42\cool` 只有 SYSTEM／管理員能寫（一般使用者只能讀），門檻檔 `guard.json` 也放這裡（測試用；不合理的值不用）。
+- 安裝：球體散熱卡溫度讀不到時有「裝溫度守門員」鈕 ⇒ UAC（使用者自己按「是」）跑 `coolsvc\Orbit42Cool.exe install`：
+  winget 裝 PawnIO → 複製到 `%ProgramFiles%\Orbit42\CoolService`（服務不從使用者可寫的資料夾跑）→ `sc create` 並啟動。
+- 移除（管理員）：`Orbit42Cool.exe uninstall`（上限改回、刪服務與檔案）；加 `--pawnio` 連驅動一起移除（PawnIO 是共用驅動，預設留著）。
+- App：`WinCoolSampler` 優先讀 hw.json（30 秒內的才算），來源寫「Orbit42 溫度守門員」；散熱卡多一列「溫度守門員 · 處理器上限壓到 N% · 降溫中」。
+
+### Surface Laptop 2 實測（12-03 20:22–20:35）
+
+- 安裝：PawnIO 裝好（服務 RUNNING）、Orbit42Cool RUNNING；Defender 沒有新的偵測紀錄。CPU 溫度讀到 60–74°C，球體「機器溫度 · 正常 67°C」。
+- 守門員：這台跑 8 條忙迴圈最高只到 74°C，碰不到 90 ⇒ 暫時用 guard.json 把門檻調到 hot 60／cool 58 實測：
+  處理器最大狀態 100 → 80（0x50）→ 70（0x46），降溫後 80 → 90（0x5a）→ 100（0x64）並刪備份；球體顯示「處理器上限壓到 90% · 降溫中」。
+- 停服務：上限從 90% 改回 100%（插電／電池都是 0x64），備份檔刪掉；刪 guard.json 重開後門檻回到 90／98／80。
+- 移除→重裝：第一次從安裝資料夾裡跑 uninstall 刪不掉自己的檔（已修：交給幾秒後的 cmd 刪）。
+
+## 控制（研究紀錄）
 
 ### 1. 讓 Surface 這類機器也讀得到 CPU 溫度
 

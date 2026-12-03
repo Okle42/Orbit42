@@ -38,17 +38,46 @@ public static class WinCoolSampler
         var now = DateTime.UtcNow;
         Pdh(out var util, out var perf, out var freq, out var limit, out var zone);
         double? cpuT = null, gpuT = null; var fans = new List<double>(); string? source = zone != null ? "ACPI 熱區" : null;
-        if (Hwm() is { } h) { (cpuT, gpuT, fans) = h.pick; if (cpuT != null || gpuT != null || fans.Count > 0) source = h.ns; }
+        var svc = ServiceHw(now);
+        if (svc is { } sv) { cpuT = sv.cpu; gpuT = sv.gpu; fans = sv.fans; if (cpuT != null || gpuT != null || fans.Count > 0) source = "Orbit42 溫度守門員"; }
+        else if (Hwm() is { } h) { (cpuT, gpuT, fans) = h.pick; if (cpuT != null || gpuT != null || fans.Count > 0) source = h.ns; }
         var r = new WinCool.Reading
         {
             ZoneTemp = zone, CpuTemp = cpuT, GpuTemp = gpuT, Fans = fans, Source = source,
             CpuPercent = util, CpuMHz = freq is { } f && perf is { } p ? f * p / 100 : null, PerfLimit = limit,
             Top = TopProcesses(now),
+            Service = svc != null, ServiceInstalled = svc != null || ServiceInstalled(), GuardCap = svc?.cap, GuardOriginal = svc?.original, ServiceError = svc?.error,
         };
         var s = WinCool.Snapshot(r, now);
         lock (gate) { snap = s; at = now; }
         try { Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!); File.WriteAllText(StatePath + ".tmp", s.ToJsonString()); File.Move(StatePath + ".tmp", StatePath, true); } catch { }
         if (Environment.GetEnvironmentVariable("ORBIT_DEBUG") == "1" && (DateTime.UtcNow.Second % 60) < 6) Log.Note("COOL " + s.ToJsonString());
+    }
+
+    // MARK: 溫度守門員服務（Orbit42Cool，LocalSystem＋PawnIO 驅動；寫 %ProgramData%\Orbit42\cool\hw.json）
+
+    public static string HwPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Orbit42", "cool", "hw.json");
+
+    static (double? cpu, double? gpu, List<double> fans, int? cap, int? original, string? error)? ServiceHw(DateTime now)
+    {
+        try { return File.Exists(HwPath) ? CoolGuard.ReadHw(File.ReadAllText(HwPath), now) : null; } catch { return null; }
+    }
+
+    static bool ServiceInstalled() => File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Orbit42", "CoolService", "Orbit42Cool.exe"));
+
+    /// 散熱卡「裝溫度守門員」：用管理員（UAC 視窗，要使用者自己按「是」）跑安裝包裡的 coolsvc\Orbit42Cool.exe install
+    public static string? Install()
+    {
+        var exe = Path.Combine(AppContext.BaseDirectory, "coolsvc", "Orbit42Cool.exe");
+        if (!File.Exists(exe)) return "找不到溫度守門員安裝程式（coolsvc\\Orbit42Cool.exe），重新安裝 Orbit42 再試";
+        try
+        {
+            var p = Process.Start(new ProcessStartInfo(exe, $"install --from \"{Path.GetDirectoryName(exe)}\"") { UseShellExecute = true, Verb = "runas" });
+            Log.Note($"COOL install started pid {p?.Id}");
+            at = DateTime.MinValue;
+            return "請在跳出的視窗按「是」：會裝 PawnIO 驅動、溫度守門員服務，大約一分鐘";
+        }
+        catch (System.ComponentModel.Win32Exception) { return "沒有按「是」，沒裝"; }
     }
 
     // MARK: 效能計數器（PDH）
