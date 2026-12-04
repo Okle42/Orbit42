@@ -292,7 +292,9 @@
   svg#links path { fill: none; stroke: var(--acc); stroke-width: 1; opacity: .55; }
   svg#links path.pop { stroke-width: 1.2; opacity: .9; transition: stroke-dashoffset .45s ease-out; }
   svg#links circle { fill: var(--acc); }
-  /* 11-23：字外面一圈「背景色」光暈（paint-order: stroke，字不會變粗），壓在虛線環上也看得清楚 */
+  /* 11-23：字外面一圈「背景色」光暈（paint-order: stroke，字不會變粗），壓在虛線環上也看得清楚
+     12-04：macOS 13（WebKit 605.1.15，阿陞 Intel MacBook）這條 CSS 的 paint-order 不生效（computed＝normal）⇒ 光暈蓋在字上、標籤整個看不見；
+     寫成 <text paint-order> 屬性也一樣沒用；畫面跑起來後用 JS 設 inline style 才有效 ⇒ setLabel 換字時順便設 tx.style.paintOrder */
   svg#links text { pointer-events: auto; cursor: pointer; fill: var(--ink); stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; font: 400 11px ui-monospace, Menlo, monospace; letter-spacing: .08em; paint-order: stroke; }
   svg#links text.warn, svg#links text.bad, svg#links tspan.warn { fill: var(--acc); stroke: var(--bg); }      /* 只變色（光暈維持背景色；不然會被 .warn 的紅描邊蓋成粗體） */
   svg#links .warn { stroke: var(--warn); fill: var(--warn); }
@@ -1986,7 +1988,7 @@ function avoidCards() {
 function setLabel(tx, lbl, cls) {
   const hot = /\b(warn|bad)\b/.test(cls || ""), key = lbl + "|" + hot;
   if (tx.dataset.k === key) return;
-  tx.dataset.k = key; tx.removeAttribute("class");
+  tx.dataset.k = key; tx.removeAttribute("class"); tx.style.paintOrder = "stroke";      // 12-04 見 svg#links text 那段 CSS 註解
   const m = lbl.match(/^(.*?)\s*(\d+(?:%|°C))$/);
   if (!m) { tx.textContent = lbl; return; }
   tx.innerHTML = (m[1] ? `<tspan>${esc(m[1])} </tspan>` : "") + `<tspan${hot ? ' class="warn"' : ""}>${esc(m[2])}</tspan>`;
