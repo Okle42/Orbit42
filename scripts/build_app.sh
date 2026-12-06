@@ -64,6 +64,8 @@ ID=$(security find-identity -v -p codesigning | awk '/Developer ID Application|A
 # 12-03 風扇守門員：包裡的 orbit-cool 要先簽（由內而外）；SMAppService 要同一個 Team ID，ad-hoc（-）註冊不起來
 codesign -f -s "${ID:--}" --identifier ai.okle42.orbit42.coolguard "$TMP/Contents/MacOS/orbit-cool" >/dev/null
 codesign -f -s "${ID:--}" --identifier ai.okle42.orbit42.cli "$TMP/Contents/MacOS/orbit" >/dev/null   # 12-06 包裡的 orbit 指令（狀態列用）也要先簽
+# 12-06 T1206221617 ②：orbit-web 是 script，放在 Contents/MacOS 不簽的話 codesign --verify --strict --deep 會報「not signed at all」；簽章存在 xattr
+codesign -f -s "${ID:--}" --identifier ai.okle42.orbit42.web "$TMP/Contents/MacOS/orbit-web" >/dev/null
 [[ -n "$ID" ]] || echo "注意：鑰匙圈沒有簽章憑證 ⇒ 這包用 ad-hoc 簽，「風扇守門員」開不起來（其他功能照常）" >&2
 codesign -f -s "${ID:--}" --identifier ai.okle42.orbit42 "$TMP" >/dev/null
 # 11-26 衛星裡的 AI 操作網頁用的指令：放在 orbit 旁邊（寄信刪檔付款類動作，Orbit42 會先問）

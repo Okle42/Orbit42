@@ -172,9 +172,10 @@ if let dir = orbitEnv["ORBIT_TEST_SECCHECK_SHOT"] { MainActor.assumeIsolated { S
 // 測試（DEBUG 才吃）：ORBIT_TEST_CLI_DIR=<假的 Application Support/Orbit42> ⇒ 只裝到那裡、印結果就結束，不碰真的 bin/
 if let d = TestEnv.path("ORBIT_TEST_CLI_DIR") {
     let root = URL(fileURLWithPath: d, isDirectory: true)
-    let r = CLIInstall.run(binDir: root.appendingPathComponent("bin", isDirectory: true), stateFile: root.appendingPathComponent("cli-install.json"),
-                           logFile: root.appendingPathComponent("cli-install.log"))
-    print("cli-install \(r)")
+    let rs = CLIInstall.runAll(binDir: root.appendingPathComponent("bin", isDirectory: true), stateFile: root.appendingPathComponent("cli-install.json"),
+                               logFile: root.appendingPathComponent("cli-install.log"))
+    print("cli-install \(rs["orbit"].map { "\($0)" } ?? "-")")
+    print("cli-install orbit-web \(rs["orbit-web"].map { "\($0)" } ?? "-")")
     // T1206221617：ORBIT_TEST_HOOK_REMOVE=1 ⇒ 改測選單的「移除」（印確認視窗的說明，再照按下「移除」做）
     if let c = TestEnv.path("ORBIT_TEST_CLAUDE_DIR"), TestEnv.path("ORBIT_TEST_HOOK_REMOVE") != nil {
         print("confirm \(MainActor.assumeIsolated { HookMenu.confirmText(path: HookInstall.settingsURL(claudeDir: c).path, count: HookInstall.countRemovable(claudeDir: c, orbit: root.appendingPathComponent("bin/orbit").path) ?? 0) })")
@@ -192,7 +193,7 @@ if let d = TestEnv.path("ORBIT_TEST_CLI_DIR") {
     exit(0)
 }
 // 背景做、失敗只寫 cli-install.log／hooks-install.log，不擋啟動。hook 只在第一次、bin/orbit 能跑時寫進 ~/.claude/settings.json（HookInstall.swift）
-if !orbitTest { DispatchQueue.global(qos: .utility).async { CLIInstall.run(); HookInstall.run() } }
+if !orbitTest { DispatchQueue.global(qos: .utility).async { CLIInstall.runAll(); HookInstall.run() } }
 if !orbitTest {
     Legacy.migrateDefaults()           // 舊設定 suite 一次性複製到新 suite（讀回比對過才記做完）
     AgentSwap.stop()

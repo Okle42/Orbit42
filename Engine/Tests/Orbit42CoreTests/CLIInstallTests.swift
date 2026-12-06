@@ -102,4 +102,53 @@ final class CLIInstallTests: XCTestCase {
         XCTAssertEqual(run(), .upToDate)
         XCTAssertTrue(FileManager.default.isExecutableFile(atPath: dst.path))
     }
+
+    // MARK: - orbit-web（T1206221617 ②）
+
+    func putWeb(_ s: String) throws {
+        let w = app.appendingPathComponent("Contents/MacOS/orbit-web")
+        try Data("#!/bin/zsh\necho web-\(s)\n".utf8).write(to: w)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: w.path)
+    }
+    func outWeb() throws -> String {
+        let p = Process(); p.executableURL = bin.appendingPathComponent("orbit-web"); let pipe = Pipe(); p.standardOutput = pipe
+        try p.run(); p.waitUntilExit()
+        return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func testRunAllInstallsOrbitWebToo() throws {
+        try putWeb("v1")
+        let r = CLIInstall.runAll(bundle: app, binDir: bin, stateFile: state, logFile: logf)
+        XCTAssertEqual(r["orbit"], .installed); XCTAssertEqual(r["orbit-web"], .installed)
+        XCTAssertEqual(try outWeb(), "web-v1", "沒有 bin/orbit-web 的環境裝好就叫得起來")
+        XCTAssertNotNil(CLIInstall.recordedHash(state), "orbit 的紀錄還在（跟 orbit-web 合在同一個檔）")
+        XCTAssertNotNil(CLIInstall.recordedHash(state, name: "orbit-web"))
+        XCTAssertTrue(CLIInstall.isAppInstalled(orbit: dst, stateFile: state))
+        let again = CLIInstall.runAll(bundle: app, binDir: bin, stateFile: state, logFile: logf)
+        XCTAssertEqual(again["orbit"], .upToDate); XCTAssertEqual(again["orbit-web"], .upToDate)
+        try putWeb("v2")
+        XCTAssertEqual(CLIInstall.runAll(bundle: app, binDir: bin, stateFile: state, logFile: logf)["orbit-web"], .updated)
+        XCTAssertEqual(try outWeb(), "web-v2")
+        XCTAssertTrue(CLIInstall.isAppInstalled(orbit: dst, stateFile: state), "換 orbit-web 不影響 orbit 的紀錄")
+    }
+
+    func testDevOrbitWebIsKept() throws {
+        try putWeb("bundle")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let w = bin.appendingPathComponent("orbit-web")
+        try Data("#!/bin/zsh\necho web-dev\n".utf8).write(to: w)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: w.path)
+        guard case .keptOther = CLIInstall.runAll(bundle: app, binDir: bin, stateFile: state, logFile: logf)["orbit-web"] else { return XCTFail() }
+        XCTAssertEqual(try outWeb(), "web-dev")
+        XCTAssertTrue((try String(contentsOf: logf, encoding: .utf8)).contains("orbit-web keptOther"))
+    }
+
+    func testOldStateFileStillRecognized() throws {
+        // ef5b857 寫的舊紀錄只有 {"sha256": …}：orbit 照樣認得、App 升級照樣換
+        XCTAssertEqual(run(), .installed)
+        let h = CLIInstall.recordedHash(state)!
+        try JSONSerialization.data(withJSONObject: ["sha256": h]).write(to: state)
+        try putBundled("v9")
+        XCTAssertEqual(run(), .updated)
+    }
 }
