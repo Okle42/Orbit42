@@ -114,7 +114,7 @@ public enum HookInstall {
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: claudeDir, isDirectory: &isDir), isDir.boolValue else { return .noClaude }
         // symlink ⇒ 寫實際的檔
-        let url = URL(fileURLWithPath: claudeDir).appendingPathComponent("settings.json").resolvingSymlinksInPath()
+        let url = settingsURL(claudeDir: claudeDir)
         let before = fm.contents(atPath: url.path)
         var settings: [String: Any] = [:]
         if let d = before, !d.isEmpty {
@@ -126,34 +126,119 @@ public enum HookInstall {
         if hasAnyOrbitHook(settings, orbit: orbit) { return .hasOrbitHooks }
         guard let (merged, added) = merge(settings, orbit: orbit) else { return .skipped("settings.json 的 hooks 格式看不懂，不動") }
 
+        switch replace(url, before: before, with: merged, verify: { merge($0, orbit: orbit)?.added == 0 }) {
+        case .ok(let backup): return .added(added, backup: backup)
+        case .changed: return .skipped("settings.json 在補 hook 的同時被別的程式改了，這次不寫、下次開再試")
+        case .failed(let why): return .failed(why)
+        }
+    }
+
+    enum Write { case ok(backup: String?), changed, failed(String) }
+    /// 換掉 settings.json（install、remove 共用）：同資料夾備份 → 暫存檔（權限照舊）→ 換之前再讀一次、被改了就放棄 → rename → 讀回驗證
+    static func replace(_ url: URL, before: Data?, with obj: [String: Any], verify: ([String: Any]) -> Bool) -> Write {
+        let fm = FileManager.default
         do {
             var backup: String?
             if let before {      // 備份放同一個資料夾：settings.json.orbit42-backup-<時間>（還原＝拿它蓋回 settings.json）
                 let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")
-                let b = url.deletingLastPathComponent().appendingPathComponent("settings.json.orbit42-backup-\(f.string(from: Date()))")
-                try before.write(to: b)
+                var b = url.deletingLastPathComponent().appendingPathComponent("settings.json.orbit42-backup-\(f.string(from: Date()))")
+                if fm.fileExists(atPath: b.path) { b = URL(fileURLWithPath: b.path + "-\(getpid())-\(Int(Date().timeIntervalSince1970 * 1000) % 1000)") }
+                try before.write(to: b, options: .withoutOverwriting)
                 backup = b.path
             }
-            let out = try JSONSerialization.data(withJSONObject: merged, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+            let out = try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
             let tmp = url.deletingLastPathComponent().appendingPathComponent(".settings.json.orbit42-new")
             try? fm.removeItem(at: tmp)
             try out.write(to: tmp)
             if let attr = try? fm.attributesOfItem(atPath: url.path), let p = attr[.posixPermissions] {
                 try? fm.setAttributes([.posixPermissions: p], ofItemAtPath: tmp.path)    // 保留原本的權限
             }
-            guard fm.contents(atPath: url.path) == before else {
-                try? fm.removeItem(at: tmp)
-                return .skipped("settings.json 在補 hook 的同時被別的程式改了，這次不寫、下次開再試")
-            }
+            guard fm.contents(atPath: url.path) == before else { try? fm.removeItem(at: tmp); return .changed }
             guard rename(tmp.path, url.path) == 0 else {
                 let e = String(cString: strerror(errno)); try? fm.removeItem(at: tmp)
                 return .failed("換上 settings.json 失敗：\(e)")
             }
-            guard let back = fm.contents(atPath: url.path), let o = try? JSONSerialization.jsonObject(with: back) as? [String: Any],
-                  merge(o, orbit: orbit)?.added == 0 else { return .failed("寫完讀回的 settings.json 不對（備份在 \(backup ?? "無")）") }
-            return .added(added, backup: backup)
+            guard let back = fm.contents(atPath: url.path), let o = try? JSONSerialization.jsonObject(with: back) as? [String: Any], verify(o)
+            else { return .failed("寫完讀回的 settings.json 不對（備份在 \(backup ?? "無")）") }
+            return .ok(backup: backup)
         } catch {
             return .failed("寫 settings.json 失敗：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - 移除（T1206221617：App 選單「移除 Orbit42 的 Claude hook…」）
+
+    public static func settingsURL(claudeDir: String = StatusLineSave.defaultClaudeDir) -> URL {
+        URL(fileURLWithPath: claudeDir).appendingPathComponent("settings.json").resolvingSymlinksInPath()
+    }
+    public static var installedOrbit: String { Paths.supportDir.appendingPathComponent("bin/orbit").path }
+    static func isOrbitCommand(_ c: String, orbit: String) -> Bool { c.contains("Orbit42/bin/orbit") || c.contains("/Contents/MacOS/orbit") || c.contains(orbit) }
+
+    /// 純函式：拿掉指向 Orbit42 orbit 的 hook 指令；同一個條目裡別的指令留著，條目空了才拿掉條目、事件空了才拿掉事件。
+    /// 其他設定（statusLine、permissions、其他 hook）不動。hooks 格式看不懂 ⇒ nil
+    public static func strip(_ settings: [String: Any], orbit: String = HookInstall.installedOrbit) -> (settings: [String: Any], removed: Int)? {
+        guard let raw = settings["hooks"] else { return (settings, 0) }
+        guard var hooks = raw as? [String: Any] else { return nil }
+        var removed = 0
+        for (event, v) in hooks {
+            guard let arr = v as? [Any] else { return nil }
+            var keep: [Any] = []
+            for e in arr {
+                guard var entry = e as? [String: Any], let hs = entry["hooks"] as? [Any] else { keep.append(e); continue }
+                let left = hs.filter { !isOrbitCommand((($0 as? [String: Any])?["command"] as? String) ?? "", orbit: orbit) }
+                removed += hs.count - left.count
+                if left.count == hs.count { keep.append(e); continue }
+                if left.isEmpty { continue }
+                entry["hooks"] = left; keep.append(entry)
+            }
+            if keep.count == arr.count, removed == 0 { continue }
+            if keep.isEmpty { hooks.removeValue(forKey: event) } else { hooks[event] = keep }
+        }
+        var s = settings
+        s["hooks"] = hooks
+        return (s, removed)
+    }
+
+    /// 選單確認視窗用：會拿掉幾條（讀不到／看不懂 ⇒ nil）
+    public static func countRemovable(claudeDir: String = StatusLineSave.defaultClaudeDir, orbit: String = HookInstall.installedOrbit) -> Int? {
+        guard let d = FileManager.default.contents(atPath: settingsURL(claudeDir: claudeDir).path),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+        return strip(o, orbit: orbit)?.removed
+    }
+
+    public enum RemoveResult: Equatable, Sendable {
+        case removed(Int, backup: String?)
+        case nothing                  // 本來就沒有 Orbit42 的 hook
+        case skipped(String)          // 讀不懂、剛好被改
+        case failed(String)
+    }
+
+    /// 拿掉 Orbit42 的 hook，並記成「做過了」⇒ 之後開 App 不會再自動加回去（開發機手動設的也一樣只拿 Orbit42 的條目）
+    @discardableResult
+    public static func remove(claudeDir: String = StatusLineSave.defaultClaudeDir, stateFile: URL = HookInstall.stateFile,
+                              logFile: URL = HookInstall.logFile, orbit: String = HookInstall.installedOrbit) -> RemoveResult {
+        let r = removeOnly(claudeDir: claudeDir, orbit: orbit)
+        CLIInstall.appendLog("remove \(r)", to: logFile)
+        switch r {
+        case .removed, .nothing:
+            let rec: [String: Any] = ["done": true, "result": "removedByUser \(r)", "at": ISO8601DateFormatter().string(from: Date())]
+            try? FileManager.default.createDirectory(at: stateFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let d = try? JSONSerialization.data(withJSONObject: rec, options: [.sortedKeys, .prettyPrinted]) { try? d.write(to: stateFile, options: .atomic) }
+        default: break
+        }
+        return r
+    }
+
+    static func removeOnly(claudeDir: String, orbit: String) -> RemoveResult {
+        let url = settingsURL(claudeDir: claudeDir)
+        guard let before = FileManager.default.contents(atPath: url.path), !before.isEmpty else { return .nothing }
+        guard let o = try? JSONSerialization.jsonObject(with: before) as? [String: Any] else { return .skipped("settings.json 不是合法的 JSON 物件，不動") }
+        guard let (stripped, n) = strip(o, orbit: orbit) else { return .skipped("settings.json 的 hooks 格式看不懂，不動") }
+        if n == 0 { return .nothing }
+        switch replace(url, before: before, with: stripped, verify: { strip($0, orbit: orbit)?.removed == 0 }) {
+        case .ok(let b): return .removed(n, backup: b)
+        case .changed: return .skipped("settings.json 剛好被別的程式改了，這次沒動，請再按一次")
+        case .failed(let why): return .failed(why)
         }
     }
 

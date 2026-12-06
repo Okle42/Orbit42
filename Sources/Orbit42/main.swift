@@ -175,6 +175,12 @@ if let d = TestEnv.path("ORBIT_TEST_CLI_DIR") {
     let r = CLIInstall.run(binDir: root.appendingPathComponent("bin", isDirectory: true), stateFile: root.appendingPathComponent("cli-install.json"),
                            logFile: root.appendingPathComponent("cli-install.log"))
     print("cli-install \(r)")
+    // T1206221617：ORBIT_TEST_HOOK_REMOVE=1 ⇒ 改測選單的「移除」（印確認視窗的說明，再照按下「移除」做）
+    if let c = TestEnv.path("ORBIT_TEST_CLAUDE_DIR"), TestEnv.path("ORBIT_TEST_HOOK_REMOVE") != nil {
+        print("confirm \(MainActor.assumeIsolated { HookMenu.confirmText(path: HookInstall.settingsURL(claudeDir: c).path, count: HookInstall.countRemovable(claudeDir: c, orbit: root.appendingPathComponent("bin/orbit").path) ?? 0) })")
+        print("hook-remove \(HookInstall.remove(claudeDir: c, stateFile: root.appendingPathComponent("hooks-install.json"), logFile: root.appendingPathComponent("hooks-install.log"), orbit: root.appendingPathComponent("bin/orbit").path))")
+        exit(0)
+    }
     // 同一次也補 Claude hook：ORBIT_TEST_CLAUDE_DIR=<假的 ~/.claude>（沒給就不碰 hook）
     if let c = TestEnv.path("ORBIT_TEST_CLAUDE_DIR") {
         let orbit = root.appendingPathComponent("bin/orbit")

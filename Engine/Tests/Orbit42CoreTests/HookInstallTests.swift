@@ -12,6 +12,7 @@ final class HookInstallTests: XCTestCase {
         state = root.appendingPathComponent("support/hooks-install.json"); logf = root.appendingPathComponent("support/hooks-install.log")
         backup = root.appendingPathComponent("support/backup")
         try FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: state.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: orbit.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("#!/bin/sh\n".utf8).write(to: orbit)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: orbit.path)
@@ -150,5 +151,55 @@ final class HookInstallTests: XCTestCase {
         let (m, n) = HookInstall.merge(s, orbit: "/o")!
         XCTAssertEqual(n, HookInstall.specs.count - 1, "沒引號的舊寫法也認得")
         XCTAssertEqual(commands(m, "SessionStart").count, 1)
+    }
+
+    // MARK: - 移除（T1206221617）
+
+    func testRemoveOnlyOrbitEntriesAndKeepsRest() throws {
+        let mine: [String: Any] = [
+            "model": "opus", "statusLine": ["type": "command", "command": "\"/Users/x/Library/Application Support/Orbit42/bin/orbit\" statusline"],
+            "permissions": ["allow": ["Bash(ls:*)"]],
+            "hooks": [
+                "Stop": [["hooks": [["type": "command", "command": "afplay ding.mp3"],
+                                    ["type": "command", "command": "\"/Users/x/Library/Application Support/Orbit42/bin/orbit\" emit done --agent claude"]]]],
+                "PreToolUse": [["matcher": "Bash", "hooks": [["type": "command", "command": "\"/Users/x/Library/Application Support/Orbit42/bin/orbit\" guard-push"]]],
+                               ["matcher": "Bash", "hooks": [["type": "command", "command": "/usr/local/bin/cool42 hook"]]]],
+                "SessionStart": [["hooks": [["type": "command", "command": "/Applications/Orbit42.app/Contents/MacOS/orbit brief"]]]],
+            ],
+        ]
+        let orig = try JSONSerialization.data(withJSONObject: mine)
+        try orig.write(to: settings)
+        XCTAssertEqual(HookInstall.countRemovable(claudeDir: claude.path, orbit: orbit.path), 3)
+        guard case .removed(3, let b?) = HookInstall.remove(claudeDir: claude.path, stateFile: state, logFile: logf, orbit: orbit.path) else { return XCTFail() }
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: b)), orig, "先備份原檔")
+        XCTAssertEqual(URL(fileURLWithPath: b).deletingLastPathComponent().path, claude.resolvingSymlinksInPath().path)
+        let s = try load()
+        XCTAssertEqual(s["model"] as? String, "opus")
+        XCTAssertEqual((s["statusLine"] as? [String: Any])?["command"] as? String, "\"/Users/x/Library/Application Support/Orbit42/bin/orbit\" statusline", "statusLine 不是 hook，不動")
+        XCTAssertEqual((s["permissions"] as? [String: Any])?["allow"] as? [String], ["Bash(ls:*)"])
+        XCTAssertEqual(commands(s, "Stop"), ["afplay ding.mp3"], "同條目裡使用者的指令留著")
+        XCTAssertEqual(commands(s, "PreToolUse"), ["/usr/local/bin/cool42 hook"])
+        XCTAssertNil((s["hooks"] as? [String: Any])?["SessionStart"], "空了的事件拿掉")
+    }
+
+    func testRemoveThenAutoInstallNeverComesBack() throws {
+        guard case .added = go() else { return XCTFail() }
+        try? FileManager.default.removeItem(at: state)          // 就算沒有 install 紀錄（開發機手動設的）
+        guard case .removed = HookInstall.remove(claudeDir: claude.path, stateFile: state, logFile: logf, orbit: orbit.path) else { return XCTFail() }
+        XCTAssertEqual(HookInstall.countRemovable(claudeDir: claude.path, orbit: orbit.path), 0)
+        XCTAssertEqual(go(), .alreadyDone, "拿掉後開 App 不再加回")
+        XCTAssertTrue(commands(try load(), "Stop").isEmpty)
+    }
+
+    func testRemoveNothingOrBroken() throws {
+        try Data(#"{"model":"opus"}"#.utf8).write(to: settings)
+        XCTAssertEqual(HookInstall.remove(claudeDir: claude.path, stateFile: state, logFile: logf, orbit: orbit.path), .nothing)
+        XCTAssertEqual(try Data(contentsOf: settings), Data(#"{"model":"opus"}"#.utf8), "沒有就不寫檔")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: claude.path), ["settings.json"], "沒有備份檔")
+        let bad = Data("{ broken".utf8)
+        try bad.write(to: settings)
+        guard case .skipped = HookInstall.remove(claudeDir: claude.path, stateFile: state, logFile: logf, orbit: orbit.path) else { return XCTFail() }
+        XCTAssertEqual(try Data(contentsOf: settings), bad)
+        XCTAssertNil(HookInstall.countRemovable(claudeDir: claude.path, orbit: orbit.path), "看不懂 ⇒ 選單反灰")
     }
 }

@@ -212,6 +212,7 @@ extension OrbitWindow {
         if !test { ChromeClickGuard.shared.start() } // 11-28：記桌面 Chrome 啟動與視窗數（查沒視窗根因）；登入 Chrome 紅叉後留著 ⇒ 結束
         CoolGuardService.shared.installMenu()         // 12-03：風扇守門員（cool42 併進 P2，內建 LaunchDaemon）
         AXMenu.shared.installMenu()                   // 12-06 ③：輔助使用權限只自動問一次，之後從這裡開
+        HookMenu.shared.installMenu()                 // 12-06 T1206221617：移除 Orbit42 的 Claude hook（先確認、先備份、不再自動加回）
         SecCheckWindow.shared.installMenu()         // 11-28：本機資安體檢小視窗（App 選單／orbit seccheck --open）
         if !test { SecSchedule.shared.start() }     // 11-28：每週＋換 Wi-Fi 自動體檢，有變化才通知
         WebAgent.shared.start()                     // 11-26：衛星裡的 AI 操作網頁（scripts/orbit-web；寄信刪檔付款先問）
