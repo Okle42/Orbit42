@@ -120,7 +120,8 @@ public enum SMC {
     public static func fans() -> [Fan] { (0..<fanCount).compactMap(fan) }
 
     /// 手動設定目標轉速（需 root）
-    public static func setFan(_ i: Int, rpm: Double) throws {
+    /// reassert：12-06 SMC 沒照目標轉時（FanDrift）連強制位元一起重寫，不管讀回來是不是已經強制
+    public static func setFan(_ i: Int, rpm: Double, reassert: Bool = false) throws {
         switch fanControl {
         case .appleSilicon:
             try writeUInt8("F\(i)Md", 1)
@@ -128,7 +129,7 @@ public enum SMC {
         case .intel:
             let mask = UInt16(readDouble("FS! ") ?? 0)
             let forced = FanMask.forcing(mask, fan: i)
-            if forced != mask { try write("FS! ", bytes: SMCEncode.ui16(forced)) }
+            if forced != mask || reassert { try write("FS! ", bytes: SMCEncode.ui16(forced)) }
             try writeTyped("F\(i)Tg", rpm)
         }
     }
