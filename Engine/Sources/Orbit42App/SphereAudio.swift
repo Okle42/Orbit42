@@ -78,6 +78,11 @@ final class SphereAudio {
     private var ticker: Timer?
     private var gen = 0
     private var format: AVAudioFormat?
+    /// 12-06 阿陞 Intel（macOS 13）實測：同一個 Meijia 語音在 M4 吐 Float32 非交錯，在 Intel 吐 Int16 交錯；
+    /// Int16 交錯接不上播放器 ⇒ AVAudioEngine.connect 丟 ObjC 例外、整個 Orbit42 閃退（每次開機唸「早安」就閃退）。
+    /// 一律轉成標準格式（Float32 非交錯）再排進播放器；marker 的位元組位移照語音原始格式算
+    private var converter: AVAudioConverter?
+    private var sourceBytesPerFrame: AVAudioFramePosition = 4
     private var scheduled: AVAudioFramePosition = 0
     private var synthDone = false
     private var markers: [(frame: AVAudioFramePosition, loc: Int, len: Int)] = []
@@ -117,18 +122,19 @@ final class SphereAudio {
             MainActor.assumeIsolated {
                 guard let self, g == self.gen, let pcm = b as? AVAudioPCMBuffer else { return }
                 if pcm.frameLength == 0 { self.synthDone = true; return }
-                if self.format == nil { self.begin(format: pcm.format) }
-                self.player.scheduleBuffer(pcm)
-                self.scheduled += AVAudioFramePosition(pcm.frameLength)
+                if self.format == nil { self.sourceBytesPerFrame = AVAudioFramePosition(max(1, pcm.format.streamDescription.pointee.mBytesPerFrame)) }
+                guard let out = self.playable(pcm) else { return }
+                if self.format == nil { self.begin(format: out.format) }
+                self.player.scheduleBuffer(out)
+                self.scheduled += AVAudioFramePosition(out.frameLength)
                 if !self.started { self.play() }
             }
         }, toMarkerCallback: { [weak self] ms in
             MainActor.assumeIsolated {
                 guard let self, g == self.gen else { return }
                 for m in ms where m.mark == .word {
-                    // byteSampleOffset 是位元組：系統語音給 Float32 單聲道 ⇒ 除以每格位元組數
-                    let bpf = AVAudioFramePosition(self.format?.streamDescription.pointee.mBytesPerFrame ?? 4)
-                    self.markers.append((AVAudioFramePosition(m.byteSampleOffset) / max(1, bpf), m.textRange.location, m.textRange.length))
+                    // byteSampleOffset 是語音原始格式的位元組（M4 Float32＝4、Intel Int16＝2）⇒ 除以原始每格位元組數
+                    self.markers.append((AVAudioFramePosition(m.byteSampleOffset) / max(1, self.sourceBytesPerFrame), m.textRange.location, m.textRange.length))
                 }
             }
         })
@@ -157,8 +163,25 @@ final class SphereAudio {
         synth.stopSpeaking(at: .immediate)
         player.stop()
         engine.stop()            // 效能（11-22）：沒在唸就關掉音訊引擎（不然 tap 一直對靜音做 FFT、音訊硬體也不休息）
-        started = false; format = nil; scheduled = 0; synthDone = false; markers = []; duration = nil
+        started = false; format = nil; scheduled = 0; synthDone = false; markers = []; duration = nil; converter = nil; sourceBytesPerFrame = 4
         if was && notify { onEvent?("end") }
+    }
+
+    /// 播放器只收 Float32 非交錯（標準格式）；不是就用 AVAudioConverter 轉（同取樣率，只換樣本格式）。轉不了回 nil、這段不播，不閃退
+    nonisolated static func playableFormat(_ f: AVAudioFormat) -> AVAudioFormat? {
+        if f.commonFormat == .pcmFormatFloat32 && !f.isInterleaved { return f }
+        return AVAudioFormat(standardFormatWithSampleRate: f.sampleRate, channels: f.channelCount)
+    }
+
+    private func playable(_ pcm: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard let target = Self.playableFormat(pcm.format) else { return nil }
+        if target == pcm.format { return pcm }
+        if converter == nil || converter?.inputFormat != pcm.format || converter?.outputFormat != target {
+            converter = AVAudioConverter(from: pcm.format, to: target)
+        }
+        guard let c = converter, let dst = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: pcm.frameLength) else { return nil }
+        do { try c.convert(to: dst, from: pcm) } catch { return nil }
+        return dst
     }
 
     private func begin(format f: AVAudioFormat) {
