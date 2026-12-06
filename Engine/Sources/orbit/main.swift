@@ -17,6 +17,7 @@
 //   orbit downloads [--repo Okle42/Orbit42] [--json]   GitHub Release 下載次數（DownloadsCLI.swift）
 //   orbit usage [--json]   匿名使用統計：每天幾台在用、版本、各家衛星（DownloadsCLI.swift；要先 telemetry/deploy.py）
 //   orbit front [--last N] [--json]   最近幾次換前景：哪個 App／Space／Orbit42 內部視窗、原因、誰叫的（FrontLog.swift）
+//   statusline   Claude Code 狀態列（Orbit42 開 Claude 衛星時、使用者自己沒設狀態列才掛；存額度給球體流量表）
 //   cool <status|check|wait|top|doctor|hook|mcp|key…>   溫度風扇守門員（= 舊的 cool42 指令，轉給 Orbit42.app 裡的 orbit-cool；CoolCLI.swift）
 //   orbit 3d [--replace] <檔案或網址>... | 3d --close <檔案|all>   開／換掉／關掉衛星上半的 3D、圖片、網頁面板（View3DCLI.swift）
 //   orbit triage [--json]   待修清單：最近 14 天當機、錯誤、使用者回報、功能使用，依影響台數排（只整理、不派工）
@@ -551,6 +552,11 @@ if args.first == "front" {
     if rows.isEmpty { print("還沒有紀錄（\(FrontLog.url.path)）"); exit(0) }
     if json { let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.prettyPrinted, .sortedKeys]; print(String(decoding: (try? e.encode(rows)) ?? Data(), as: UTF8.self)) }
     else { for r in rows { print(FrontLog.human(r)) } }
+    exit(0)
+}
+// 12-06 Orbit42 自帶的 Claude 狀態列：讀 stdin 的 JSON，存額度快照、context 用量，印 Context 刻度（StatusLineSave.swift）
+if args.first == "statusline" {
+    print(StatusLineSave.handle(input: FileHandle.standardInput.readDataToEndOfFile(), claudeDir: StatusLineSave.defaultClaudeDir))
     exit(0)
 }
 // 12-06 cool42 併進 Orbit42（P3）：cool 子指令（status|check|wait|top|doctor|hook|mcp|key…）轉給 App 包裡的 orbit-cool（CoolCLI.swift）

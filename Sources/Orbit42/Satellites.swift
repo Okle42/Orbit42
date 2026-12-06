@@ -21,7 +21,8 @@ enum Brain: String, CaseIterable, Sendable {
     /// Gemini 走 Antigravity CLI（2026-05 起取代 Gemini CLI，`agy --help` 確認有同名參數）；Codex 用它的全自動參數（本機還沒裝，未實測）
     var command: String {
         // 11-23 Keng「衛星終端機只要 Context」：球體已經顯示額度／溫度／風扇 ⇒ 這個衛星關掉 flightdeck 面板（狀態列腳本看 TERM_PROGRAM=Orbit42 只畫 Context）
-        ["claude": "claude --dangerously-skip-permissions --settings '{\"enabledPlugins\":{\"flightdeck@claude-flightdeck\":false}}'",
+        // 12-06 Keng（阿陞筆電流量表沒出來）：使用者自己沒設 Claude 狀態列 ⇒ 一起掛 Orbit42 的（存額度、context 給球體；StatusLineSave.swift）
+        ["claude": "claude --dangerously-skip-permissions --settings '" + StatusLineSave.claudeSettingsJSON(claudeDir: StatusLineSave.defaultClaudeDir, orbitPath: StatusLineSave.orbitPath).replacingOccurrences(of: "'", with: "'\\''") + "'",
          "gemini": "agy --dangerously-skip-permissions" + BrainQuota.agySettingsFlag,     // 11-29：掛狀態列腳本記額度（只對這顆衛星有效）
          "codex": "codex --dangerously-bypass-approvals-and-sandbox",
          // 12-02 T1202131111：xAI 官方 Grok Build（grok），--always-approve＝全自動（`grok --help`）
