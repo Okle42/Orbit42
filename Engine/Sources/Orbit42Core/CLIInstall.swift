@@ -34,7 +34,7 @@ public enum CLIInstall {
         let r = install(bundled: bundle.appendingPathComponent("Contents/MacOS/orbit"), binDir: binDir, stateFile: stateFile)
         switch r {
         case .noBundled, .upToDate: break       // 平常情況不寫 log（每次開都寫會越長越大）
-        default: log(r, to: logFile)
+        default: appendLog("\(r)", to: logFile)
         }
         return r
     }
@@ -81,6 +81,12 @@ public enum CLIInstall {
         }
     }
 
+    /// bin/orbit 是不是 App 裝的那支（內容跟 cli-install.json 記的一樣）；build_app.sh 裝的、使用者換的 ⇒ false
+    public static func isAppInstalled(orbit: URL, stateFile: URL) -> Bool {
+        guard let rec = recordedHash(stateFile), let d = try? Data(contentsOf: orbit) else { return false }
+        return sha256(d) == rec
+    }
+
     static func recordedHash(_ stateFile: URL) -> String? {
         guard let d = try? Data(contentsOf: stateFile), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
         return o["sha256"] as? String
@@ -88,8 +94,8 @@ public enum CLIInstall {
 
     static func sha256(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
 
-    static func log(_ r: Result, to url: URL) {
-        let line = "\(ISO8601DateFormatter().string(from: Date())) \(r)\n"
+    static func appendLog(_ text: String, to url: URL) {
+        let line = "\(ISO8601DateFormatter().string(from: Date())) \(text)\n"
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let h = try? FileHandle(forWritingTo: url) { _ = try? h.seekToEnd(); try? h.write(contentsOf: Data(line.utf8)); try? h.close() }
         else { try? Data(line.utf8).write(to: url) }
