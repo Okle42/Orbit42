@@ -32,6 +32,14 @@ Keng 12-03：「把 cool42 內化」「所有版本都要上，連 Windows 也�
 | P4 | cool42 公開 repo 收尾：README 指向 Orbit42、封存（Keng 定案：不單獨維護）；**公開前掃客戶關鍵字、作者寫 Kang** | 秘書／Keng 核可 | repo 封存、沒有新功能 |
 | W | Windows：溫度／風扇讀取（LibreHardwareMonitor 或 WMI，需要時用管理員服務）、球體同一份資料格式；控制能做的才做 | Zack | Windows 球體有溫度、風扇 |
 
+## 進度（12-06）
+
+- P1 已裝（75feee9）；P2 已裝（147ad3d＋efc3989），Keng 那台 12-03 20:43 換手、舊 cool42 已解除安裝（`/usr/local/bin/cool42` 改成指向 App 裡 orbit-cool 的捷徑）；阿陞 Intel 筆電 12-04 寫風扇實測通過、12-06 守門員已開
+- P3（Quinn）：`orbit-cool mcp` 內建 MCP（Swift、stdio，工具名同舊版 7 個，不再需要 Python／uv／cool42 repo）；`orbit cool <子指令>` 轉給 App 裡的 orbit-cool。
+  換 MCP 設定：`claude mcp remove --scope user cool42`，再 `claude mcp add --scope user cool42 -- ~/Applications/Orbit42.app/Contents/MacOS/orbit-cool mcp`
+  hook 照用 `/usr/local/bin/cool42 hook`（Keng 那台）；新機器可直接寫 App 裡 orbit-cool 的完整路徑 `… hook`
+- 不可刪：/etc/cool42/config.json、/var/run/cool42、/var/db/cool42、/var/log/cool42.log（新守門員在用）；cool42 repo 的 uninstall.sh 不可再跑
+
 ## 注意
 
 - 寫 SMC（控風扇）一定要 root；P1 只讀，不裝任何特權程式

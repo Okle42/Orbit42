@@ -28,6 +28,7 @@ func usage() -> Never {
       hook                         Claude Code PreToolUse hook 入口（讀 stdin，輸出決策 JSON）
       top                          現在誰在吃 CPU、GPU 使用率（guard 每 5 秒更新；沒 guard 就自己量 2 秒）
       doctor                       檢查 guard / 快照 / hook / 設定檔 / 衝突程式是否都正常
+      mcp                          MCP server（stdio；claude mcp add --scope user cool42 -- <這支程式> mcp）
 
     設定檔：/etc/cool42/config.json 或 ~/.config/cool42/config.json
     """)
@@ -56,6 +57,19 @@ func macsFanControlRunning() -> Bool { pgrep("Macs Fan Control.app/Contents/MacO
 func stderr(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }
 
 guard let cmd = args.first else { usage() }
+
+// 12-06 Orbit42 P3：MCP server（stdio，一行一則 JSON-RPC）。不開 SMC：每個工具都是跑自己的子指令（CoolMCP.swift）
+if cmd == "mcp" {
+    let me = Bundle.main.executablePath ?? CommandLine.arguments[0]
+    var server = CoolMCP(run: { a, timeout in try runSelf(me, a, timeout: timeout) })
+    server.version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "orbit42"
+    while let line = readLine(strippingNewline: true) {
+        if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+        if let out = server.handle(line: line) { print(out); fflush(stdout) }
+    }
+    exit(0)
+}
+
 let config = Config.load(path: opt("--config"))
 
 do {
@@ -176,4 +190,24 @@ func waitUntilWorkable(timeout: Double, config: Config, progress: (Snapshot) -> 
         progress(s)
         Thread.sleep(forTimeInterval: 2)
     }
+}
+
+/// 跑自己的子指令給 MCP 用：收 stdout／stderr、逾時就砍（照 cool42_mcp.py 的 subprocess.run(timeout=)）
+func runSelf(_ exe: String, _ args: [String], timeout: Double) throws -> CoolMCP.RunResult {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: exe)
+    p.arguments = args
+    let out = Pipe(), err = Pipe()
+    p.standardOutput = out; p.standardError = err; p.standardInput = FileHandle.nullDevice
+    do { try p.run() } catch { throw CoolMCP.ToolError("找不到 \(exe)：\(error.localizedDescription)") }
+    // 管線要邊跑邊讀，不然輸出塞滿 64KB 會卡住
+    var o = Data(), e = Data()
+    let g = DispatchGroup()
+    g.enter(); DispatchQueue.global().async { o = out.fileHandleForReading.readDataToEndOfFile(); g.leave() }
+    g.enter(); DispatchQueue.global().async { e = err.fileHandleForReading.readDataToEndOfFile(); g.leave() }
+    let deadline = Date().addingTimeInterval(timeout)
+    while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+    if p.isRunning { p.terminate(); _ = g.wait(timeout: .now() + 2); throw CoolMCP.ToolError("cool42 \(args.joined(separator: " ")) 超過 \(Int(timeout)) 秒沒回應") }
+    _ = g.wait(timeout: .now() + 5)
+    return CoolMCP.RunResult(stdout: String(decoding: o, as: UTF8.self), stderr: String(decoding: e, as: UTF8.self), code: p.terminationStatus)
 }

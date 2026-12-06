@@ -17,6 +17,7 @@
 //   orbit downloads [--repo Okle42/Orbit42] [--json]   GitHub Release 下載次數（DownloadsCLI.swift）
 //   orbit usage [--json]   匿名使用統計：每天幾台在用、版本、各家衛星（DownloadsCLI.swift；要先 telemetry/deploy.py）
 //   orbit front [--last N] [--json]   最近幾次換前景：哪個 App／Space／Orbit42 內部視窗、原因、誰叫的（FrontLog.swift）
+//   cool <status|check|wait|top|doctor|hook|mcp|key…>   溫度風扇守門員（= 舊的 cool42 指令，轉給 Orbit42.app 裡的 orbit-cool；CoolCLI.swift）
 //   orbit 3d [--replace] <檔案或網址>... | 3d --close <檔案|all>   開／換掉／關掉衛星上半的 3D、圖片、網頁面板（View3DCLI.swift）
 //   orbit triage [--json]   待修清單：最近 14 天當機、錯誤、使用者回報、功能使用，依影響台數排（只整理、不派工）
 //   orbit learn scan | list | approve <編號> | reject <編號>   從過去紀錄整理建議（Lessons.swift；核可才生效）
@@ -551,6 +552,10 @@ if args.first == "front" {
     if json { let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.prettyPrinted, .sortedKeys]; print(String(decoding: (try? e.encode(rows)) ?? Data(), as: UTF8.self)) }
     else { for r in rows { print(FrontLog.human(r)) } }
     exit(0)
+}
+// 12-06 cool42 併進 Orbit42（P3）：cool 子指令（status|check|wait|top|doctor|hook|mcp|key…）轉給 App 包裡的 orbit-cool（CoolCLI.swift）
+if args.first == "cool" {
+    exit(CoolCLI.run(args))
 }
 if args.first == "3d" {
     exit(View3DCLI.run(args))
