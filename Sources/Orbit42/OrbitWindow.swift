@@ -150,6 +150,7 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
             }
         }
         watchAskCard(); watchSphereFile()
+        SpherePaint.shared.start(window: window, web: sphere as? WKWebView, test: test)      // 12-06 ②：看不到就停畫、Intel 降幀
         runTestHooks(env, test: test)      // OrbitTestHooks.swift；沒有 ORBIT_TEST_* 環境變數就什麼都不做
         if test {
             window.ignoresMouseEvents = true; window.isExcludedFromWindowsMenu = true; window.collectionBehavior = [.transient, .ignoresCycle]

@@ -1278,13 +1278,29 @@ const clock = new THREE.Clock();
 const tmp = new THREE.Vector3();
 let lastDraw = 0, wordPulse = 0, bounceAt = -1e9, motionAt = -1e9;
 const bitMats = new Set(bits.map(b => b.material));
+// 12-06（T1206115056 ②）阿陞 Intel i5-7267U：球體一直重畫，WebContent 吃 80% CPU、衝到 98～101°C。
+// 宿主（SpherePaint.swift）推 window.orbitPaint({ on, low, active })：
+//   on=false（視窗被整個遮住、縮到 Dock、螢幕關、App 隱藏）或分頁看不見 ⇒ 停掉 rAF，一格都不畫；回來再接上
+//   low=true（Intel／舊 GPU）⇒ 平常 20 張、有東西在動 30 張、App 不在前面 10 張，解析度固定 1 倍
+// 沒有宿主（Windows、iPhone、瀏覽器分頁）就照舊
+const PAINT = { on: true, low: false, active: true };
+let frameRaf = 0, radarRaf = 0;
+const paintOff = () => !PAINT.on || document.hidden;
+function resumePaint() {
+  if (paintOff()) return;
+  if (!frameRaf) { clock.getDelta(); frameRaf = requestAnimationFrame(frame); }     // 先吃掉停畫期間的時間差
+  if (!radarRaf) radarRaf = requestAnimationFrame(radarLoop);
+}
+window.orbitPaint = o => { Object.assign(PAINT, o || {}); resumePaint(); };
+document.addEventListener("visibilitychange", resumePaint);
 function frame(now) {
-  requestAnimationFrame(frame);
+  if (paintOff()) { frameRaf = 0; return; }
+  frameRaf = requestAnimationFrame(frame);
   // 11-21 使用者錄影：機器熱時降到 8 張／秒，看起來一頓一頓 ⇒ 不再砍張數，改砍解析度（像素少 4 倍，GPU 省更多）
   // 平常跟螢幕同步（60 張）；機器熱：30 張＋1 倍解析度
   // 桌面版（常駐桌面、整天開著）：一律 30 張；解析度照舊——平常清楚、機器熱才降到 1 倍
   const lean = data.paused;
-  const want = lean ? 1 : Math.min(devicePixelRatio, 2);
+  const want = lean || PAINT.low ? 1 : Math.min(devicePixelRatio, 2);
   if (renderer.getPixelRatio() !== want) { renderer.setPixelRatio(want); resize(); }
   // 效能（11-22 Keng：降低耗電、提升順暢）：分頁平常也 30 張（球轉得慢，看不出差別）；
   // 有東西在動才 60 張：說話、聆聽、搜尋、彈一下、滑鼠在衛星上、橫幅／事件卡正在展開
@@ -1292,7 +1308,7 @@ function frame(now) {
   // 之前不算「有東西在動」⇒ 被降到 30 張，大圈快速移動一頓一頓 ⇒ 波或彗星看得到時也算 busy（60 張），沒了再回 30 張省電
   const busy = state === "speaking" || state === "searching" || listening || hovered || now - bounceAt < 1600 || now - motionAt < 1200
     || comet.visible || shocks.some(m => m.visible);
-  const gap = lean || DESK || !busy ? 33.3 : 0;
+  const gap = PAINT.low ? (!PAINT.active ? 100 : busy ? 33.3 : 50) : lean || DESK || !busy ? 33.3 : 0;
   if (now - lastDraw < gap - 4) return;          // 留 4ms 誤差，避免 60Hz 螢幕上偶爾跳過一格變成頓
   lastDraw = now;
   const dt = Math.min(clock.getDelta(), 0.08), t = clock.elapsedTime;
@@ -1373,7 +1389,7 @@ function frame(now) {
   linkFrame();
   perf.n++; perf.ms += performance.now() - now;
 }
-requestAnimationFrame(frame);
+frameRaf = requestAnimationFrame(frame);
 // 效能量測（測試用，平常只多兩次 performance.now）：window.karaPerf() → 每格 JS 毫秒、每秒張數、draw call、三角形
 const perf = { n: 0, ms: 0, t0: performance.now() };
 window.karaPerf = () => { const sec = (performance.now() - perf.t0) / 1000, r = renderer.info.render;
@@ -1471,8 +1487,12 @@ const rgb3 = c => `${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.roun
 // 11-23 戰情卡「進行中」那一列的紅色雷達波：canvas 高解析度重畫（兩圈錯開半拍，2.6 秒一圈）
 const RADAR_MS = 2600; let radarAccFor = "", radarRGB = "79,195,106";
 function radarGrayRGB() { return document.documentElement.dataset.theme === "light" ? "120,120,124" : "170,170,176"; }
+let radarLast = 0;
 function radarLoop(now) {
-  requestAnimationFrame(radarLoop);
+  if (paintOff()) { radarRaf = 0; return; }
+  radarRaf = requestAnimationFrame(radarLoop);
+  if (PAINT.low && now - radarLast < 62) return;          // Intel：雷達波 15 張就夠
+  radarLast = now;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const rows = document.querySelectorAll(".row.trow.live");
   if (!rows.length) return;
@@ -1514,7 +1534,7 @@ function radarLoop(now) {
     }
   }
 }
-requestAnimationFrame(radarLoop);
+radarRaf = requestAnimationFrame(radarLoop);
 const capWave = document.getElementById("wave"), cw = capWave.getContext("2d");
 const waveHist = new Float32Array(96); let waveIdle = 0;
 function drawCapWave(v, mic) {
