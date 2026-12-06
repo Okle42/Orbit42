@@ -28,6 +28,58 @@ final class CoolGuardService: NSObject, NSMenuItemValidation {
         DistributedNotificationCenter.default().addObserver(forName: Notification.Name("ai.okle42.orbit42.coolguard.enable"), object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { CoolGuardService.shared.enable() }
         }
+        startLoadWatch()
+    }
+
+    // MARK: 已允許卻沒載入（12-06 阿陞 macOS 13）
+
+    /// 12-06 阿陞（macOS 13）在「允許在背景執行」打開 Orbit42 後，選單已勾（status=.enabled），
+    /// launchd 卻沒載入守門員（launchctl print 找不到）；Quinn 送 coolguard.enable 通知讓 App 再 register 一次才起來。
+    /// 這裡自己做同一件事：開 App 後與每 60 秒看一次，已允許但沒載入就再 register（同一段 5 分鐘內最多一次，不會狂踢）。
+    nonisolated static func shouldReRegister(enabled: Bool, loaded: Bool, sinceLastKick: TimeInterval) -> Bool {
+        enabled && !loaded && sinceLastKick >= 300
+    }
+    private var loadTimer: Timer?
+    private var lastKick = Date.distantPast
+
+    private func startLoadWatch() {
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        loadTimer?.invalidate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { MainActor.assumeIsolated { CoolGuardService.shared.checkLoaded() } }
+        loadTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+            MainActor.assumeIsolated { CoolGuardService.shared.checkLoaded() }
+        }
+    }
+
+    /// launchctl print system/<label>：一般使用者也讀得到（阿陞那台實測 rc=0），沒載入時非 0
+    nonisolated static func daemonLoaded() -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        p.arguments = ["print", "system/ai.okle42.orbit42.coolguard"]
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return true }   // 查不了就當有在跑，不亂踢
+        p.waitUntilExit()
+        return p.terminationStatus == 0
+    }
+
+    private func checkLoaded() {
+        guard service.status == .enabled else { return }
+        let since = Date().timeIntervalSince(lastKick)
+        DispatchQueue.global().async {
+            let loaded = Self.daemonLoaded()
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                let me = CoolGuardService.shared
+                guard Self.shouldReRegister(enabled: me.service.status == .enabled, loaded: loaded, sinceLastKick: since) else { return }
+                me.lastKick = Date()
+                do { try me.service.register(); OrbitLog.write("coolguard.log", "已允許但 launchd 沒載入 → 重新 register 成功") }
+                catch { OrbitLog.write("coolguard.log", "已允許但 launchd 沒載入 → 重新 register 失敗：\(error.localizedDescription)") }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+                    let ok = Self.daemonLoaded()
+                    OrbitLog.write("coolguard.log", "重新 register 5 秒後：\(ok ? "已載入" : "仍沒載入")")
+                    if ok { DispatchQueue.main.async { MainActor.assumeIsolated { OrbitWindow.shared.toast("風扇守門員已允許但沒在跑，已自動重新載入") } } }
+                }
+            } }
+        }
     }
 
     func validateMenuItem(_ i: NSMenuItem) -> Bool {
