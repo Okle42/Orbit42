@@ -37,7 +37,8 @@ ORBIT_ARCHS="${ORBIT_ARCHS-arm64 x86_64}" scripts/assemble_app.sh "$APP"
 # 去掉除錯符號：通用版（多架構）建置會在符號表留下 .o 檔和原始碼資料夾的路徑（534 處，strings 看不到、grep 看得到），
 # 正式 App 本來就該去掉（Xcode Archive 也會），執行檔也從 21MB 變 13MB。要在簽章前做，簽完再改會壞掉簽章
 # 12-04：風扇守門員 orbit-cool（P2）也是同一次建置出來的，一樣要去掉（不然出包前的本機路徑檢查會擋）
-for b in Orbit42 orbit-cool; do [[ -f "$APP/Contents/MacOS/$b" ]] && strip -S -x "$APP/Contents/MacOS/$b"; done
+for b in Orbit42 orbit-cool orbit; do   # 12-06 orbit：下載版也帶 orbit 指令（狀態列用）
+ [[ -f "$APP/Contents/MacOS/$b" ]] && strip -S -x "$APP/Contents/MacOS/$b"; done
 # 匿名使用統計的收件網址只放進下載版（自己編的版本不送）：telemetry/deploy.py 部署後寫在 telemetry-admin.json
 TADMIN="$HOME/Library/Application Support/Orbit42/telemetry-admin.json"
 if [[ -f "$TADMIN" ]]; then

@@ -16,6 +16,9 @@ rm -rf "$TMP"; mkdir -p "$TMP/Contents/MacOS" "$TMP/Contents/Resources"
 cp "$BIN/Orbit42" "$TMP/Contents/MacOS/Orbit42"
 # 12-03 cool42 併進（P2）：風扇守門員執行檔＋LaunchDaemon plist（App 用 SMAppService.daemon 註冊，CoolGuardService.swift）
 cp "$BIN/orbit-cool" "$TMP/Contents/MacOS/orbit-cool"
+# 12-06 下載版也要有 orbit 指令（Claude 衛星的狀態列 `orbit statusline` 用；以前只有 build_app.sh 會裝到 ~/Library/Application Support/Orbit42/bin，
+# 拖進「應用程式」的人沒有 ⇒ 阿陞筆電流量表出不來）
+cp "$BIN/orbit" "$TMP/Contents/MacOS/orbit"
 mkdir -p "$TMP/Contents/Library/LaunchDaemons"
 cp Support/ai.okle42.orbit42.coolguard.plist "$TMP/Contents/Library/LaunchDaemons/"
 cp Support/Info.plist "$TMP/Contents/Info.plist"

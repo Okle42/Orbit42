@@ -93,7 +93,14 @@ public enum StatusLineSave {
     public static var defaultClaudeDir: String {
         ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 } ?? (TestEnv.home.path + "/.claude")
     }
-    public static var orbitPath: String { Caller.installedPath }
+    /// 狀態列用哪支 orbit：已安裝的 ~/Library/Application Support/Orbit42/bin/orbit（build_app.sh 裝的、最新）優先；
+    /// 沒有（下載版，拖進「應用程式」）⇒ 用 App 包裡的 Contents/MacOS/orbit（12-06 阿陞筆電：沒有 bin/orbit，流量表出不來）
+    public static var orbitPath: String {
+        pickOrbit(installed: Caller.installedPath, bundled: Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/orbit").path)
+    }
+    public static func pickOrbit(installed: String, bundled: String, exists: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> String {
+        exists(installed) || !exists(bundled) ? installed : bundled
+    }
 
     static func write(_ o: Any, to path: String) {
         guard let data = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) else { return }

@@ -57,6 +57,14 @@ final class StatusLineSaveTests: XCTestCase {
         XCTAssertEqual(StatusLineSave.contextLine([:]), "")
     }
 
+    /// 12-06 阿陞筆電（下載版）沒有 ~/Library/Application Support/Orbit42/bin/orbit ⇒ 用 App 包裡那支；有裝的（build_app.sh）優先
+    func testPickOrbitFallsBackToBundle() {
+        let inst = "/u/Library/Application Support/Orbit42/bin/orbit", bund = "/Applications/Orbit42.app/Contents/MacOS/orbit"
+        XCTAssertEqual(StatusLineSave.pickOrbit(installed: inst, bundled: bund, exists: { $0 == bund }), bund, "下載版：只有包裡的")
+        XCTAssertEqual(StatusLineSave.pickOrbit(installed: inst, bundled: bund, exists: { _ in true }), inst, "兩支都有：用已安裝的")
+        XCTAssertEqual(StatusLineSave.pickOrbit(installed: inst, bundled: bund, exists: { _ in false }), inst, "都沒有（開發版跑在 .build）：照舊回已安裝路徑")
+    }
+
     func testSettingsAddStatusLineOnlyWhenUserHasNone() {
         let orbit = "/Users/x/Library/Application Support/Orbit42/bin/orbit"
         let plain = StatusLineSave.claudeSettingsJSON(claudeDir: dir, orbitPath: orbit)
