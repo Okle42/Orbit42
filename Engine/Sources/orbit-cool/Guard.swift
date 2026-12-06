@@ -83,6 +83,7 @@ func runGuard(config initial: Config, dryRun: Bool, interval: Double) throws {
     var lastTarget: Double = -1
     var forceWrite = false       // 設定重載後這輪不管 deadband 一定寫
     var auto = true              // 目前是否交還 SMC 自動
+    var drift = FanDrift()       // 12-06：SMC 有沒有照寫進去的目標轉
     var smoothed: Double? = nil  // 控制溫度 EMA（升溫快、降溫慢）
     var lastLevel: Level? = nil
     var wasThrottling = false
@@ -345,9 +346,19 @@ func runGuard(config initial: Config, dryRun: Bool, interval: Double) throws {
                 if config.maxRampUp > 0, !boosting, !urgent, t > lastTarget + config.maxRampUp { target = lastTarget + config.maxRampUp }
             }
 
+            // 12-06：SMC 沒照上次寫的目標轉（阿陞 Intel 98°C 要 4900、風扇掉到 1234 撐 36 秒）⇒ 這輪連強制位元一起重寫
+            var reassert = false
+            if !auto, !dryRun, lastTarget >= 0, !forceWrite {
+                let why = drift.check(fans: s.fans, target: lastTarget, deadband: config.deadband)
+                if why != .none {
+                    reassert = true
+                    let rb = s.fans.map { "\(Int($0.rpm))/\(Int($0.target))\($0.manual ? "" : "自動")" }.joined(separator: " ")
+                    log("⚠️ 風扇沒照目標 \(Int(lastTarget)) rpm（\(why)；實際/讀回目標 \(rb)），重寫")
+                }
+            } else { drift.reset() }
             if let target {
-                if abs(target - lastTarget) >= config.deadband || auto || forceWrite {
-                    if !dryRun { for i in 0..<fanCount { try SMC.setFan(i, rpm: target) } }
+                if abs(target - lastTarget) >= config.deadband || auto || forceWrite || reassert {
+                    if !dryRun { for i in 0..<fanCount { try SMC.setFan(i, rpm: target, reassert: reassert) } }
                     lastTarget = target; auto = false; forceWrite = false
                     log("\(s.short) → 目標 \(Int(target)) rpm")
                 }
