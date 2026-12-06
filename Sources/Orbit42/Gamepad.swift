@@ -64,8 +64,7 @@ final class Gamepad {
         guard let g = c.extendedGamepad, pad == nil || pad === c else { return }
         pad = c
         print("orbit: 搖桿接上 \(c.vendorName ?? "?")（\(c.productCategory)）"); fflush(stdout)
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(opts)                    // 沒權限就跳系統的輔助使用視窗
+        AXAsk.promptOnce()                    // 沒權限、這版還沒問過才跳系統的輔助使用視窗（12-06 ③：不再每次接上都問）
         func on(_ b: GCControllerButtonInput?, _ name: String) {
             b?.pressedChangedHandler = { [weak self] _, _, down in MainActor.assumeIsolated { self?.button(name, down) } }
         }

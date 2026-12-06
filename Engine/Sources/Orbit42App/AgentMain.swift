@@ -255,7 +255,9 @@ if argv.count >= 2, argv[1].hasPrefix("--") {
 // Accessibility is required (window frames, focus, key/click monitor). Under launchd, exiting here
 // would respawn-loop, so ask ONCE (system prompt) and then wait quietly until it is granted.
 if !options.waitForAccessibility && !AXIsProcessTrusted() {
-    _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)   // Orbit42：問一次就繼續（排窗、光暈這些要輔助使用的功能先不動）
+    // Orbit42：問一次就繼續（排窗、光暈這些要輔助使用的功能先不動）。
+    // 12-06 ③：同一版本只跳一次系統視窗，被拒／沒開就不再每次啟動狂問（App 選單「輔助使用權限…」可以自己去開）
+    MainActor.assumeIsolated { _ = AXAsk.promptOnce() }
 } else if !AXIsProcessTrusted() {
     FileHandle.standardError.write(Data("Orbit42Agent: waiting for Accessibility permission (System Settings → Privacy & Security → Accessibility → Orbit42Agent)\n".utf8))
     _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
