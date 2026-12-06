@@ -168,8 +168,17 @@ if orbitEnv["ORBIT_TEST_COOL_DUMP"] != nil {
 }
 if orbitEnv["ORBIT_TEST_DISKS"] != nil { print(MainActor.assumeIsolated { DiskWatch.dump() }); exit(0) }
 if let dir = orbitEnv["ORBIT_TEST_SECCHECK_SHOT"] { MainActor.assumeIsolated { SecCheckShot.run(dir) } }    // 11-28 資安體檢小視窗深淺色截圖
+// 12-06 T1206212627：下載版第一次開就把包裡的 orbit 裝到 ~/Library/Application Support/Orbit42/bin/orbit（CLIInstall.swift）
+// 測試（DEBUG 才吃）：ORBIT_TEST_CLI_DIR=<假的 Application Support/Orbit42> ⇒ 只裝到那裡、印結果就結束，不碰真的 bin/
+if let d = TestEnv.path("ORBIT_TEST_CLI_DIR") {
+    let root = URL(fileURLWithPath: d, isDirectory: true)
+    let r = CLIInstall.run(binDir: root.appendingPathComponent("bin", isDirectory: true), stateFile: root.appendingPathComponent("cli-install.json"),
+                           logFile: root.appendingPathComponent("cli-install.log"))
+    print("cli-install \(r)"); exit(0)
+}
+if !orbitTest { DispatchQueue.global(qos: .utility).async { CLIInstall.run() } }   // 背景做、失敗只寫 cli-install.log，不擋啟動
 if !orbitTest {
-    Legacy.migrateDefaults()            // 舊設定 suite 一次性複製到新 suite（讀回比對過才記做完）
+    Legacy.migrateDefaults()           // 舊設定 suite 一次性複製到新 suite（讀回比對過才記做完）
     AgentSwap.stop()
 }
 MainActor.assumeIsolated {
