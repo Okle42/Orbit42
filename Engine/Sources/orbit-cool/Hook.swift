@@ -40,7 +40,7 @@ func runHook(config: Config) {
     }
     var out: [String: Any] = [:]
     var note = String(format: "cool42 %@ %.0f°C 風扇 %.0f rpm", s.level.emoji, s.controlTemp, s.fans.first?.rpm ?? 0)
-    if let p = s.pcoreMHz { note += String(format: " P-core %.2f GHz", p / 1000) }
+    if let p = s.pcoreMHz, p >= 100 { note += String(format: " P-core %.2f GHz", p / 1000) }
     if let pr = s.thermalPressure { note += " pressure \(pr)" }
     if v.wait && v.block && !allowed {
         Event(kind: .hookDeny).post()

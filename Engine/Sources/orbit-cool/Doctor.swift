@@ -44,7 +44,12 @@ func runDoctor(config: Config) -> Bool {
     let oldPlist = FileManager.default.fileExists(atPath: "/Library/LaunchDaemons/com.cool42.guard.plist")
     check(orbitGuard || oldPlist, "LaunchDaemon", orbitGuard ? "Orbit42 內建（ai.okle42.orbit42.coolguard）" : "/Library/LaunchDaemons/com.cool42.guard.plist")
     if let saved = Snapshot.load(), saved.guardRunning {
+        // 12-06 ④：Intel 的 powermetrics 沒有 P-core 頻率，不算異常，只顯示 pressure
+        #if arch(x86_64)
+        check(true, "CPU 頻率（powermetrics）", "Intel 沒有 P-core 頻率，pressure \(saved.thermalPressure ?? "?")")
+        #else
         check(saved.pcoreMHz != nil, "CPU 頻率（powermetrics）", saved.pcoreMHz.map { String(format: "P-core %.0f MHz，pressure %@", $0, saved.thermalPressure ?? "?") } ?? "快照裡沒有（guard 剛啟動或 powermetrics 失敗）", warnOnly: true)
+        #endif
     }
 
     // 4. hook

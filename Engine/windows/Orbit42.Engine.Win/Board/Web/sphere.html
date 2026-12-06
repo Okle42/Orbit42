@@ -2250,7 +2250,7 @@ function renderCool() {
     const fanPct = f.max ? Math.round(f.rpm / f.max * 100) : 0;
     rows.push(`<div class="row"><span class="t">FAN</span><span>風扇${cool.guardRunning ? "" : " · 守護程式沒在跑"}</span><span>${f.rpm ?? "--"} rpm</span><div class="meter ramp"><b style="--p:${fanPct}%"></b></div><span class="abtn">${mb("curve", "曲線", mode === "curve")}${mb("auto", "系統", mode === "auto")}${mb("max", "全速", fixedMax)}</span></div>`);
     const thr = cool.clockThrottled || cool.gpuThrottlePercent > 0 || (cool.thermalPressure && cool.thermalPressure !== "Nominal");
-    rows.push(`<div class="row"><span class="t">CLK</span><span title="${cool.maxToday ? `今天最高 ${cool.maxToday}°C` : ""}">P 核 ${((cool.pcoreMHz || 0) / 1000).toFixed(1)}GHz · GPU ${Math.round(cool.gpuMax || 0)}°C</span><span${thr ? ' style="color:var(--bad)"' : ""}>${thr ? "降頻" : "全速"}</span></div>`);
+    rows.push(`<div class="row"><span class="t">CLK</span><span title="${cool.maxToday ? `今天最高 ${cool.maxToday}°C` : ""}">${cool.pcoreMHz >= 100 ? `P 核 ${(cool.pcoreMHz / 1000).toFixed(1)}GHz · ` : ""}GPU ${Math.round(cool.gpuMax || 0)}°C</span><span${thr ? ' style="color:var(--bad)"' : ""}>${thr ? "降頻" : "全速"}</span></div>`);
     if ((cool.top || []).length) rows.push(`<div class="row atip"><span class="t">CPU</span><span>${cool.top.map(p => `${esc(clip(p.name, 18))} ${p.cpu}%`).join(" · ")}</span></div>`);
   }
   $("coolRows").innerHTML = rows.join("");

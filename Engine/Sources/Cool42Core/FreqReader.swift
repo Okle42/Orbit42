@@ -22,6 +22,13 @@ public final class FreqReader {
 
     public init(interval: Double) { self.interval = max(1, interval) }
 
+    /// 12-06（T1206115056 ④）給 log 用的「，P-core 3936 MHz」；Intel 上 powermetrics 沒有 P-cluster 頻率（nil）
+    /// 或讀到 < 100（閒置）就回空字串，不再寫「P-core 0 MHz」
+    public static func pcoreNote(_ mhz: Double?) -> String {
+        guard let m = mhz, m >= 100 else { return "" }
+        return "，P-core \(Int(m)) MHz"
+    }
+
     /// 啟動（或子行程死了就重啟，最快 30 秒一次）
     public func ensureRunning() {
         if let p = process, p.isRunning { return }

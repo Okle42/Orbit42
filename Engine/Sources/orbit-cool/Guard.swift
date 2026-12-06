@@ -407,9 +407,9 @@ func runGuard(config initial: Config, dryRun: Bool, interval: Double) throws {
             let throttlingNow = s.throttling || s.gpuThrottling
             if throttlingNow {
                 stats.throttleSeconds += interval
-                if !wasThrottling { log("⚠️ 熱降頻開始：\(clockThrottled && !(freq.pressure.map { $0 != "Nominal" } ?? false) ? "時脈（pressure 仍 Nominal）" : "pressure \(freq.pressure ?? "?")")，P-core \(Int(freq.pcoreMHz ?? 0)) MHz，GPU CLTM \(Int(s.gpuThrottlePercent ?? 0))%（\(s.short)）") }
+                if !wasThrottling { log("⚠️ 熱降頻開始：\(clockThrottled && !(freq.pressure.map { $0 != "Nominal" } ?? false) ? "時脈（pressure 仍 Nominal）" : "pressure \(freq.pressure ?? "?")")\(FreqReader.pcoreNote(freq.pcoreMHz))，GPU CLTM \(Int(s.gpuThrottlePercent ?? 0))%（\(s.short)）") }
             } else if wasThrottling {
-                log("熱降頻結束：P-core \(Int(freq.pcoreMHz ?? 0)) MHz（\(s.short)）")
+                log("熱降頻結束\(FreqReader.pcoreNote(freq.pcoreMHz))（\(s.short)）")
             }
             wasThrottling = throttlingNow
         }
