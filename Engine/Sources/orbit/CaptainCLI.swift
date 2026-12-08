@@ -113,6 +113,9 @@ enum CaptainCLI {
     static func tasks(all: Bool) -> Int32 {
         let ts = CaptainStore.tasks().filter { all || $0.state.open || $0.updatedAt.timeIntervalSinceNow > -12 * 3600 }
         if ts.isEmpty { out("沒有派工單"); return 0 }
+        if CaptainStore.captain()?.sessionId == ProcessInfo.processInfo.environment["CLAUDE_CODE_SESSION_ID"] {
+            TaskNews.markSeen(ts.map(\.id), at: Date())      // 12-08 T1208192213：秘書自己讀過單＝看過（不再塞、不再擋）
+        }
         let f = DateFormatter(); f.dateFormat = "MM-dd HH:mm"
         for t in ts {
             out("\(t.id)［\(t.state.title)］→ \(t.to)\(t.project.map { $0.hasPrefix("（") ? $0 : "（\($0)）" } ?? "")｜派出 \(f.string(from: t.createdAt))｜更新 \(f.string(from: t.updatedAt))")
@@ -120,6 +123,9 @@ enum CaptainCLI {
             if let s = t.summary { out("  回報：\(s)") }
             if let q = t.ask { out("  要使用者決定：\(q)") }
             for n in TaskNotes.lines(t, last: 10) { out("  \(n)") }      // 11-28：使用者在卡片上答的原話（一律算數）
+            for e in (t.log ?? []).suffix(5).dropLast() {                    // 12-08：最後一筆就是上面的「回報」，前面幾筆也列（中間的卡不漏）
+                out("  之前：" + TaskNews.cardLine(at: e.at, state: TaskNews.stateTitle(e.state), summary: e.summary, ask: e.ask, start: e.start == true))
+            }
         }
         return 0
     }

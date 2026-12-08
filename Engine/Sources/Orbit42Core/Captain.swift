@@ -52,6 +52,7 @@ public struct CaptainTask: Codable, Sendable, Equatable, Identifiable {
     public var thenRole: String? = nil     // 接力那一棒的職責、標題
     public var thenTitle: String? = nil
     public var notes: [KengNote]? = nil    // 11-28：使用者在卡片上的回答原話（TaskNotes.swift；秘書看單就好，不用再問組員）
+    public var log: [TaskEvent]? = nil     // 12-08 T1208192213：組員每次 --task 回報的歷史（TaskNews.swift 拿來告訴秘書「上一輪之後」的新消息）
 
     public init(id: String, from: String, to: String, toSession: String? = nil, project: String? = nil, text: String,
                 state: State = .sent, summary: String? = nil, ask: String? = nil, createdAt: Date = Date(), updatedAt: Date? = nil,
@@ -73,6 +74,12 @@ public struct CaptainTask: Codable, Sendable, Equatable, Identifiable {
         summary = r.summary ?? summary
         ask = r.ask
         updatedAt = r.at
+        // 12-08 T1208192213：留歷史，秘書才看得到「上一輪之後」組員報了什麼（只留最近 TaskEvent.keep 筆）
+        var xs = log ?? []
+        let e = TaskEvent(at: r.at, state: state.rawValue, summary: r.summary, ask: r.ask, start: r.isStart ? true : nil)
+        if xs.last.map({ $0.state == e.state && $0.summary == e.summary && $0.ask == e.ask }) != true { xs.append(e) }
+        if xs.count > TaskEvent.keep { xs.removeFirst(xs.count - TaskEvent.keep) }
+        log = xs
     }
 }
 

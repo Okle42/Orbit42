@@ -143,6 +143,15 @@ if args.first == "card" {
             let me = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path
             FileHandle.standardError.write(Data("orbit card：\(TaskNotes.duplicateMessage(d, name: who, orbit: me))。這張卡沒有發出\n".utf8)); exit(1)
         }
+        // 12-08 T1208192213 ②：秘書的卡提到某個組員，而那個組員的派工單有秘書還沒看過的新紀錄 ⇒ 擋下、印出來（印了就算看過，改寫後再發會過）
+        if isCaptain {
+            let now = Date(), stale = TaskNews.staleMentions(summary: r.summary, ask: r.ask, items: TaskNews.current(now: now))
+            if !stale.isEmpty {
+                TaskNews.markSeen(Array(Set(stale.map(\.task))), at: now)
+                let me = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path
+                FileHandle.standardError.write(Data("orbit card：\(TaskNews.blockMessage(stale, orbit: me))\n".utf8)); exit(1)
+            }
+        }
         let dir = Paths.supportDir.appendingPathComponent("board/cards", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let e = BoardJSON.encoder
@@ -233,7 +242,15 @@ if args.first == "title" {
         }
         return CaptainLink.startContext(orbit: orbit)
     }()
-    let context = [startNag, handoverNote, askNote].compactMap { $0 }.joined(separator: "\n")
+    // 12-08 T1208192213 ①：秘書每收到一則（使用者輸入或跨 session 訊息），把上次看過之後各派工單的變化塞進 context（TaskNews.swift）
+    let captainNews: String? = {
+        guard event == "UserPromptSubmit", let sid, CaptainStore.captain()?.sessionId == sid else { return nil }
+        let now = Date(), xs = TaskNews.current(now: now)
+        guard let s = TaskNews.context(xs, orbit: URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path) else { return nil }
+        TaskNews.markSeen(Array(Set(xs.map(\.task))), at: now)
+        return s
+    }()
+    let context = [startNag, handoverNote, askNote, captainNews].compactMap { $0 }.joined(separator: "\n")
     let ctx: String? = context.isEmpty ? nil : context
     if let sid, NicknameStore.get(sid) == nil, let ctx {
         print(Nicknames.hookOutput(nil, done: done, event: event, context: ctx))
