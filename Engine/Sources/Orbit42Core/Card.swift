@@ -27,6 +27,8 @@ public struct SelfReport: Codable, Sendable, Equatable {
     /// 11-28 Keng「回報卡住誤報」：--status waiting＝在等外部的事（等回信、等背景工作）。存成 blocked＋waiting（終端機照樣亮橘、舊版讀得懂），
     /// 但看板、派工回報、名冊、播報都說「在等」，不說「卡住」
     public var waiting: Bool? = nil
+    /// 12-08 T1208193927 ②：--keep-asks yes＝這題跟同一張單（或同一件事）還在等的舊題是兩件不同的事，舊題不要自動撤（AskQueue.adding）
+    public var keepAsks: Bool? = nil
     public var isWaiting: Bool { status == .blocked && waiting == true }
     public var at: Date
     public var isStart: Bool { kind == "start" }
@@ -73,7 +75,7 @@ public struct SelfReport: Codable, Sendable, Equatable {
     /// `orbit card` 的參數 → 回報；格式錯回傳錯誤訊息（給 AI 看得懂的中文）
     public static func parse(args: [String], now: Date = Date()) -> Result<SelfReport, CardError> {
         var a = args[...], status: Status?, p: Int?, c: Int?, s: String?, ask: String?, r: String?, task: String?, doing: String?, opts: [String]?, how: String?
-        var kind: String?, touch: String?, outward: String?, handoff: String?, role: String?, title: String?, waiting: Bool?
+        var kind: String?, touch: String?, outward: String?, handoff: String?, role: String?, title: String?, waiting: Bool?, keep: Bool?
         func text(_ v: String) -> String? { let t = v.trimmingCharacters(in: .whitespacesAndNewlines); return t.isEmpty ? nil : t }
         while let k = a.popFirst() {
             guard let v = a.popFirst() else { return .failure(.init("\(k) 後面少了值")) }
@@ -99,6 +101,7 @@ public struct SelfReport: Codable, Sendable, Equatable {
             case "--title": title = WorkTitle.clean(v)
             case "--touch": touch = text(v)
             case "--outward": outward = text(v)
+            case "--keep-asks": guard ["yes", "no"].contains(v) else { return .failure(.init("--keep-asks 只能是 yes／no")) }; keep = v == "yes" ? true : nil
             default: return .failure(.init("不認得的參數 \(k)"))
             }
         }
@@ -110,7 +113,7 @@ public struct SelfReport: Codable, Sendable, Equatable {
         guard let status = status ?? (kind == "start" ? .working : kind == "wrapup" ? .done : nil) else { return .failure(.init("缺 --status")) }
         var out = SelfReport(status: status, progress: p, confidence: c, summary: s, ask: ask, report: r, task: task, doing: doing,
                              options: ask == nil ? nil : opts, how: how, kind: kind, touch: touch, outward: outward, handoff: handoff, at: now)
-        out.role = role; out.title = title; out.waiting = waiting
+        out.role = role; out.title = title; out.waiting = waiting; out.keepAsks = keep
         return .success(out)
     }
 }

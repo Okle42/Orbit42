@@ -157,7 +157,9 @@ if args.first == "card" {
             FileHandle.standardError.write(Data("orbit card：\(why)。這張卡沒有發出，改好再發一次\n".utf8)); exit(1)
         }
         // 11-28：派出去的事只在組員卡片問使用者；秘書重問組員同一張單的題 ⇒ 擋下（TaskNotes.captainDuplicate）
-        if isCaptain, r.ask != nil, let d = TaskNotes.captainDuplicate(captain: sid, report: r, tasks: CaptainStore.tasks(), asks: AskQueue.all()) {
+        let allAsks = isCaptain && r.ask != nil ? AskQueue.all() : [:]
+        if isCaptain, r.ask != nil, let d = TaskNotes.captainDuplicate(captain: sid, report: r, tasks: CaptainStore.tasks(), asks: allAsks,
+                                                                       names: Dictionary(uniqueKeysWithValues: allAsks.keys.compactMap { s in NicknameStore.get(s).map { (s, $0.name) } })) {
             let who = NicknameStore.get(d.sid)?.name ?? String(d.sid.prefix(8))
             let me = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path
             FileHandle.standardError.write(Data("orbit card：\(TaskNotes.duplicateMessage(d, name: who, orbit: me))。這張卡沒有發出\n".utf8)); exit(1)
@@ -178,7 +180,13 @@ if args.first == "card" {
             FileHandle.standardError.write(Data("orbit card：寫不進 \(dir.path)\n".utf8)); exit(1)
         }
         JobStore.note(sid, r, cwd: FileManager.default.currentDirectoryPath, pid: Handover.claudePID())      // 固定標示：只有開工卡會換標題（WorkLabel.swift）
-        AskQueue.record(sid: sid, report: r)      // --ask 另外排隊：後來的卡片不會蓋掉還沒回答的題（Asks.swift）
+        let asksBefore = r.ask == nil ? [] : AskQueue.live(AskQueue.load(sid), now: Date())
+        let asksAfter = AskQueue.record(sid: sid, report: r)      // --ask 另外排隊：後來的卡片不會蓋掉還沒回答的題（Asks.swift）
+        // 12-08 T1208193927 ②：併題／沿用編號／撤舊題要讓 AI 知道（不然它以為沒發出去又發一次）；組員問了，秘書卡同一張單的題撤掉
+        if let note = AskDedup.note(before: asksBefore, after: asksAfter, report: r) { FileHandle.standardError.write(Data("orbit card：\(note)\n".utf8)) }
+        if !isCaptain, r.ask != nil {
+            AskDedup.dropCaptainCovered(crew: sid, crewName: NicknameStore.get(sid)?.name ?? String(sid.prefix(8)), report: r, captain: CaptainStore.captain()?.sessionId)
+        }
         if let id = r.task {
             if var t = CaptainStore.task(id) { t.apply(r); CaptainStore.save(t) }
             else { FileHandle.standardError.write(Data("orbit card：找不到派工單 \(id)（自報已存）\n".utf8)) }

@@ -104,7 +104,9 @@ public enum TaskNotes {
     /// 秘書這張卡的 --ask 是不是組員已經在問的（純函式）。
     ///   • 卡片帶 --task：那張單的組員還有沒答的題 ⇒ 重複
     ///   • 沒帶：題目跟某個有進行中派工單的組員排著的題一樣或很像 ⇒ 重複
-    public static func captainDuplicate(captain: String, report r: SelfReport, tasks: [CaptainTask], asks: [String: [PendingAsk]], now: Date = Date()) -> Duplicate? {
+    ///   • 12-08 T1208193927 ②：換了說法的抓不到 ⇒ 題目點名這個組員（英文名）或它的派工單號，而它有為那張單排著的題 ⇒ 也算重複
+    public static func captainDuplicate(captain: String, report r: SelfReport, tasks: [CaptainTask], asks: [String: [PendingAsk]],
+                                        names: [String: String] = [:], now: Date = Date()) -> Duplicate? {
         guard let q = r.ask?.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty else { return nil }
         let live = tasks.filter(active)
         for (sid, all) in asks.sorted(by: { $0.key < $1.key }) where sid != captain {
@@ -116,6 +118,11 @@ public enum TaskNotes {
             }
             if let a = xs.first(where: { Answered.similar($0.ask, q) }), let t = theirs.max(by: { $0.updatedAt < $1.updatedAt }) {
                 return Duplicate(sid: sid, ask: a, task: t.id)
+            }
+            let low = q.lowercased()
+            let named = names[sid].map { $0.count >= 2 && low.contains($0.lowercased()) } ?? false
+            for t in theirs where named || ReleaseWithdraw.has(t.id, in: q) {
+                if let a = xs.first(where: { $0.task == t.id }) { return Duplicate(sid: sid, ask: a, task: t.id) }
             }
         }
         return nil
