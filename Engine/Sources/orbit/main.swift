@@ -43,6 +43,25 @@ nonisolated(unsafe) var permitReqPath: UnsafePointer<CChar>?   // SIGTERM 時刪
 // 11-26 改名相容：舊名環境變數照讀；舊設定 suite 一次性複製（做過就不再做）
 Legacy.adoptEnv()
 Legacy.migrateDefaults()
+// 12-08 T1208193927 ①：內部子指令帶 --help／-h 一律只印用法就結束（放行閘門把這種當無害直接放行，所以這裡要保證真的什麼都不做；
+// 原本沒有一個內部子指令認得 --help：orbit migrate --help 會真的搬檔、orbit emit --help 會真的送狀態）
+if let sub = args.first, !CaptainLink.aiCommands.contains(sub), args.dropFirst().contains(where: { $0 == "--help" || $0 == "-h" }) {
+    let internalHelp: [String: String] = [
+        "sat": "用法：orbit sat new <claude|chatgpt|antigravity|grok> [--cwd 資料夾] [--name 名字]（只有秘書能開新衛星）",
+        "migrate": "用法：orbit migrate [--dry-run]   舊資料夾複製到新資料夾（合併不覆蓋）",
+        "cost": "用法：orbit cost [--today|--week|--days N] [--json]｜orbit cost tasks [--days N]｜orbit cost weekly [--save]",
+        "usage": "用法：orbit usage [--json]   匿名使用統計",
+        "downloads": "用法：orbit downloads [--repo Okle42/Orbit42] [--json]   GitHub Release 下載次數",
+        "seccheck": "用法：orbit seccheck [--card] [--json] [--wait] [--accept-network] [--open]   本機資安體檢（只看不改）",
+        "learn": "用法：orbit learn scan [--days 2]｜list [--all]｜approve <編號…>｜reject <編號…>｜reminders",
+        "skill": "用法：orbit skill search \"<關鍵字>\"｜list <owner/repo>｜preview <owner/repo> [資料夾]｜install <名字> --yes",
+        "search": "用法：orbit search \"<問題>\" [--source mail,calendar,drive,imessage] [--limit N] [--json]｜orbit search import <來源> <檔>",
+        "morning": "用法：orbit morning [--no-ai] [--mp3 <檔>] [--json]｜orbit morning set <HH:MM|off|on>",
+        "triage": "用法：orbit triage [--json]   待修清單（只整理、不派工）",
+    ]
+    print(internalHelp[sub] ?? "orbit \(sub)：Orbit42 內部指令（給 hook 或 App 用），沒有說明頁。可以給 AI 用的指令見 orbit help")
+    exit(0)
+}
 // 11-29 Keng「加 orbit 指令，讓 AI 能替我開衛星」：orbit sat new <claude|chatgpt|antigravity|grok> [--cwd 資料夾] [--name 名字]
 // 寫請求給 Orbit42（SatRequest），等它開好回報；Orbit42 沒在跑就說沒開成
 if args.first == "sat" {
@@ -332,6 +351,18 @@ if args.first == "guard-push" {
     if !isReviewer, let sid = o["session_id"] as? String, CaptainStore.captain()?.sessionId != sid {   // 秘書自己不擋不預告（秘書只審不做）
         var hs = CaptainLink.hits(cmd, rules: CaptainLink.loadRules())
         let ghWhy = ghExempt(&hs, cmd, cwd: o["cwd"] as? String ?? FileManager.default.currentDirectoryPath)
+        // 12-08 T1208193927 ①：--help、唯讀 orbit 子指令、刪這個 session 自己剛建（git 沒追蹤）的檔 ⇒ 不擋，只記秘書收件匣（HarmlessGate.swift）
+        if hs.contains(where: { $0.rule.block && ($0.rule.name == HarmlessGate.rmRule || $0.rule.name == CaptainLink.internalRule) }) {
+            let probe = HarmlessGate.liveProbe(cwd: o["cwd"] as? String ?? FileManager.default.currentDirectoryPath, sid: sid, transcript: o["transcript_path"] as? String)
+            let all = hs, r = HarmlessGate.relax(cmd, hits: hs, probe: probe)
+            if !r.relaxed.isEmpty {
+                hs = r.kept
+                CaptainInbox.save(CaptainInboxItem(id: CaptainInbox.newID(.notice), kind: .notice, at: Date(), sid: sid, name: NicknameStore.get(sid)?.name ?? String(sid.prefix(8)),
+                                                   project: CaptainStore.roster()?.entries.first { $0.sessionId == sid }?.project,
+                                                   kinds: r.relaxed.map { $0.rule + "（無害，直接放行）" },
+                                                   text: CaptainLink.hitSummary(cmd, all.filter { h in r.relaxed.contains { $0.rule == h.rule.name } }) + "｜" + r.relaxed.map(\.why).joined(separator: "；")))
+            }
+        }
         let hits = hs.map(\.rule)
         if !hits.isEmpty {
             let now = Date(), fp = CaptainLink.blockFingerprint(cmd, rules: hs.map(\.rule))
