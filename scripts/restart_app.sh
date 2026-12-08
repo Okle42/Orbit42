@@ -14,6 +14,21 @@ LOG="${ORBIT_RESTART_LOG:-$HOME/Library/Logs/Orbit42/restart.log}"
 NEED_IDLE="${ORBIT_RESTART_IDLE:-8}"
 MAX_WAIT="${ORBIT_RESTART_WAIT:-180}"
 mkdir -p "${LOG:h}"
+# 12-08 T1208193927 ③：先判斷這次需不需要重開、印理由（脫離終端機之前印，叫的人看得到）。
+# 不需要（只動 orbit 指令、App 沒用到的 Core、球體／答案卡網頁⋯）⇒ 不重開、記一筆就結束；
+# 要為了別的原因重開（畫面壞了要恢復、卡住）⇒ ORBIT_RESTART_FORCE="原因" scripts/restart_app.sh
+if [[ "${ORBIT_RESTART_DETACHED:-}" != 1 ]]; then
+  NEED_RC=0; NEED=$(/usr/bin/python3 -I "${0:A:h}/restart_need.py" --app "$APP" 2>&1) || NEED_RC=$?
+  (( NEED_RC == 0 || NEED_RC == 10 )) || { NEED="這次需要重開：判斷失敗（當成要重開）：${NEED##*$'\n'}"; NEED_RC=10; }
+  echo "$NEED"
+  if (( NEED_RC == 0 )) && [[ -z "${ORBIT_RESTART_FORCE:-}" ]]; then
+    echo "$(date '+%m-%d %H:%M:%S') 略過重開：${NEED%%$'\n'*}｜原因：${1:-（沒寫）}" >> "$LOG"
+    echo "沒有重開。真的要重開（例如畫面壞了要恢復）：ORBIT_RESTART_FORCE=\"原因\" ${0:A}"
+    exit 0
+  fi
+  [[ -n "${ORBIT_RESTART_FORCE:-}" ]] && (( NEED_RC == 0 )) && echo "照樣重開（ORBIT_RESTART_FORCE：$ORBIT_RESTART_FORCE）"
+  export ORBIT_RESTART_NEED="${NEED%%$'\n'*}"
+fi
 if [[ "${ORBIT_RESTART_DETACHED:-}" != 1 ]]; then
   export ORBIT_RESTART_DETACHED=1
   exec /usr/bin/python3 -I -c '
@@ -38,6 +53,7 @@ fi
 INST=$(/usr/bin/plutil -extract OrbitGitCommit raw "$APP/Contents/Info.plist" 2>/dev/null || echo "")
 INST="${INST[1,7]}"
 say "重開：${1:-裝 ${INST:-（裝著的版本沒記 commit）}}｜誰：$WHO｜裝著 ${INST:-（沒記 commit）}"
+[[ -n "${ORBIT_RESTART_NEED:-}" ]] && say "判斷：$ORBIT_RESTART_NEED${ORBIT_RESTART_FORCE:+｜強制：$ORBIT_RESTART_FORCE}"
 # 鍵盤滑鼠閒置秒數（ORBIT_IDLE_CMD 給測試換掉）
 idle() { if [[ -n "${ORBIT_IDLE_CMD:-}" ]]; then eval "$ORBIT_IDLE_CMD"; else ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF/1000000000); exit}'; fi; }
 waited=0

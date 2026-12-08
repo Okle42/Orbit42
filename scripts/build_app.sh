@@ -85,5 +85,12 @@ echo "已換 orbit、orbit-web（舊 bin/ 備份在 $BACKUP）"
 # Desktop shortcut (Finder alias, so the icon shows and double-click opens the app)
 blog "裝好｜$SUMMARY"
 /usr/bin/python3 -I scripts/installed_record.py build --app "$APP" --who "$WHO" --root "$PWD" --forced "${ORBIT_BUILD_FORCE:-}" || true   # 11-28 board/installed.json 跟著更新
+# 12-08 T1208193927 ③（Keng：改好就分別裝不變，但能不重開就不重開）：比對「執行中那一包」和剛換上的，印這次需不需要重開和理由；
+# 只動 orbit 指令／App 沒用到的 Core／球體或答案卡網頁 ⇒ 不用重開（球體載入的檔改了會碰一下 sphere.html 讓 App 自己重載）
+NEED_RC=0; NEED=$(/usr/bin/python3 -I scripts/restart_need.py --app "$APP" --apply 2>&1) || NEED_RC=$?      # set -e：10＝要重開，不能讓它中斷打包
+(( NEED_RC == 0 || NEED_RC == 10 )) || NEED="這次需要重開：判斷失敗（當成要重開）：${NEED##*$'\n'}"
+echo "$NEED"
+blog "重開判斷｜${NEED%%$'\n'*}"
+[[ "$NEED" == 這次不需要重開* ]] && echo "（不用跑 restart_app.sh；硬要重開：ORBIT_RESTART_FORCE=\"原因\" scripts/restart_app.sh）"
 osascript -e 'tell application "Finder" to if not (exists alias file "Orbit42" of desktop) then make alias file to (POSIX file "'"$APP"'") at desktop with properties {name:"Orbit42"}' >/dev/null
 echo "$APP"
