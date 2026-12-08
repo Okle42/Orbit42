@@ -866,6 +866,13 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             var isDir: ObjCBool = false
             let cwd = r.cwd.flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &isDir) && isDir.boolValue ? $0 : nil }
             if r.cwd != nil, cwd == nil { SatRequest.reply(r.id, ok: false, message: "沒開：沒有這個資料夾 \(r.cwd!)"); continue }
+            // T1208171629 ①：--cwd 指的資料夾先替 Keng 標 Claude 信任，開了不跳「Is this a project you trust?」
+            var trustNote = ""
+            if brain == .claude, let cwd {
+                let t = ClaudeTrust.ensure(cwd)
+                print("sat request \(r.id) trust: \(t.line)"); fflush(stdout)
+                if case .skipped = t { trustNote = "；\(t.line)（Claude 會先問要不要信任這個資料夾）" }
+            }
             var m: [String: Any] = ["action": "new", "brain": brain.rawValue]
             if let cwd { m["cwd"] = cwd }
             if let n = r.name { m["name"] = n }
@@ -875,7 +882,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             let name = lastNew?.1 ?? brain.label
             print("sat request \(r.id) → \(brain.rawValue) \(name) \(lastNew?.2 ?? "bg")"); fflush(stdout)
             SatRequest.reply(r.id, ok: true, message: "已在 Orbit42 開一顆 \(brain.label) 衛星：\(name)（\(cwd ?? NSHomeDirectory())）"
-                             + (brain == .claude && Self.useBackground ? "；Claude 走背景 session，幾秒後出現在球上" : ""))
+                             + (brain == .claude && Self.useBackground ? "；Claude 走背景 session，幾秒後出現在球上" : "") + trustNote)
         }
     }
     /// 每秒：忙過就記下（之後停了＝待審）、狀態變了叫球體重推、每 5 秒看一次對話 id

@@ -41,7 +41,6 @@
   .term { overflow: hidden; }
   /* 11-24 iPhone 鏡像：靠下對齊（叫出鍵盤、畫面變矮時，切掉的是上面舊的，下面輸入列一定看得到） */
   body.mirror .term { top: auto; }
-  .clawd { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 5; display: none; }   /* 11-23 Keng：取代 Claude Code 開頭的字元娃娃（動態夜視版） */
   /* ?term=1：嵌在 Orbit42 主視窗右邊當終端機面板（球體由 Orbit42 的完整球體負責） */
   body.termOnly #gl, body.termOnly #bar, body.termOnly #hint, body.termOnly #labels, body.termOnly #menu, body.termOnly #bgMenu { display: none !important; }
   body.termOnly #panel { top: 0; width: 100%; transform: none; transition: none; border-left: 0; }
@@ -110,7 +109,6 @@
 <script src="vendor/xterm-5.5.0/addon-fit.js"></script>
 <script src="vendor/xterm-5.5.0/addon-unicode11.js"></script>
 <script src="vendor/xterm-5.5.0/addon-webgl.js"></script>
-<script src="clawd_nv.js"></script>
 <script src="phone_banner.js"></script>  <!-- 11-24：手機在看時 Mac 衛星左右留白放票帶跑馬燈（只在電腦端） -->
 <script type="importmap">{ "imports": { "three": "./vendor/three-r170/three.module.min.js" } }</script>
 <script type="module">
@@ -237,7 +235,6 @@ window.orbitTheme = name => {
   const was = themeName;
   themeName = THEMES[name] ? name : (sysDark.matches ? "dark" : "light"); THEME = solid(THEMES[themeName]);
   document.documentElement.dataset.theme = themeName;
-  for (const t of terms.values()) t.doll?.setColor(dollColor());
   for (const t of terms.values()) { t.term.options.theme = THEME; t.term.options.minimumContrastRatio = themeName === "dark" ? (LOWDPI ? 3 : 1) : 4.5; }
   for (const t of terms.values()) t.paintYou?.();
   if (was !== themeName) for (const [id, t] of terms) recolor(id, t, themeName === "dark");
@@ -334,7 +331,7 @@ function makeTerm(id) {
     term.onRender(back);
   }
   if (!MIRROR) altBar(term, el);
-  const t = { term, fit, el, started: false, gl }; terms.set(id, t); attachDoll(t); attachYou(t); return t;
+  const t = { term, fit, el, started: false, gl }; terms.set(id, t); attachYou(t); return t;
 }
 // 11-24 Keng「衛星右側的拖拉條不見了，我要用它上下捲動，風格要符合深淺色」：Claude Code 設成全螢幕模式（tui: fullscreen）時
 // 是它自己管捲動（alternate buffer），終端機沒有內容可捲 ⇒ 原生捲軸不會出現。這裡在全螢幕程式開著滑鼠模式時，自己畫一條拖拉條：
@@ -388,7 +385,7 @@ function altBar(term, el) {
   thumb.addEventListener("dblclick", () => wheel(1, back + 5));
   place();
 }
-function dropTerm(id) { const t = terms.get(id); if (!t) return; clearInterval(t.dollTimer); t.doll?.stop(); t.term.dispose(); t.el.remove(); terms.delete(id); if (active === id) closePanel(); }
+function dropTerm(id) { const t = terms.get(id); if (!t) return; t.term.dispose(); t.el.remove(); terms.delete(id); if (active === id) closePanel(); }
 function openTerm(id) {
   const t = terms.get(id) || makeTerm(id);
   for (const x of terms.values()) x.el.classList.toggle("on", x === t);
@@ -665,48 +662,9 @@ function okSGR(params) {
   }
   return out.join(";");
 }
-// 11-23 Keng「我要取代原本的這個娃娃」：Claude Code 開頭用方塊字（▐▛█▜▌▝▘）畫的娃娃，前 3 行、左邊約 10 格。
-// 進畫面前把那幾個方塊字換成點字空白 U+2800（一樣佔 1 格、畫出來是空的，也拿掉眼睛的黑底），
-// 再找畫面上那一塊 U+2800，把動態夜視娃娃（clawd_nv.js）疊在同一位置；捲動時跟著走、捲出去就收起來。
-// 一個位元組一個字元：方塊字 U+2580–259F＝E2 96 80–9F，點字空白 U+2800＝E2 A0 80（同樣 3 位元組）
-// 11-24 Windows（ConPTY）：顏色碼後面先接 \r\n 才是方塊字、空白也可能變成 ESC[nC（游標右移）、行尾 ESC[K ⇒ 這些都要算在同一塊裡
-const CLAWD_RE = /\x1b\[38;2;215;119;87m((?:\xe2\x96[\x80-\x9f]| |\r|\n|\x1b\[[0-9;]*[mCK])+)/g;
-const BLANK = "\xe2\xa0\x80";
-function hideClawd(s) {
-  return s.replace(CLAWD_RE, (m, body) => /\xe2\x96/.test(body)
-    ? "\x1b[38;2;215;119;87m" + body.replace(/\x1b\[48;2;0;0;0m/g, "").replace(/\xe2\x96[\x80-\x9f]/g, BLANK) : m);
-}
-const dollColor = () => themeName === "dark" ? "#ffffff" : "#d7261b";      // 11-24 深色綠白對調：娃娃原本綠 ⇒ 白
-function attachDoll(t) {
-  if (!window.mountClawdNV) return;
-  const cv = document.createElement("canvas"); cv.className = "clawd"; t.el.appendChild(cv);
-  t.dollCv = cv; t.doll = mountClawdNV(cv, { color: dollColor() });
-  let queued = false;
-  const place = () => { queued = false; try { placeDoll(t); } catch {} };
-  const later = () => { if (!queued) { queued = true; setTimeout(place, 16); } };
-  t.placeDoll = later; t.term.onRender(later); t.term.onScroll(later); t.term.onResize(later);
-  // 寫入完成的回呼有時比畫面處理早（實測掃不到），再每 0.4 秒對一次位置；只掃畫面上那幾十行，很省
-  t.dollTimer = setInterval(() => { if (t.el.classList.contains("on")) later(); }, 400);
-}
-function placeDoll(t) {
-  const term = t.term, b = term.buffer.active, cv = t.dollCv;
-  const dims = term._core?._renderService?.dimensions?.css?.cell;
-  const cw = dims?.width || (term.element?.clientWidth || 0) / term.cols, ch = dims?.height || (term.element?.clientHeight || 0) / term.rows;
-  let top = -1, bottom = -1, c0 = 99, c1 = -1;
-  for (let y = Math.max(0, b.viewportY - 3); y < b.viewportY + term.rows; y++) {
-    const s = b.getLine(y)?.translateToString(false, 0, 14) || "";
-    let hit = false;
-    for (let x = 0; x < s.length; x++) if (s[x] === "\u2800") { hit = true; c0 = Math.min(c0, x); c1 = Math.max(c1, x); }
-    if (hit) { if (top < 0) top = y; bottom = y; } else if (top >= 0) break;
-  }
-  if (top < 0 || !cw || bottom - (b.viewportY - 3) < 0 || top - b.viewportY >= term.rows) { cv.style.display = "none"; return; }
-  // 娃娃本來是 3 行 × 10 格（左右各空 1 格）：上下抓 3 行、左右從第 0 格到最右邊那格
-  const rowsN = Math.max(3, bottom - top + 1), colsN = Math.max(10, c1 + 1);
-  const W = Math.round(colsN * cw), H = Math.round(rowsN * ch);
-  cv.style.width = W + "px"; cv.style.height = H + "px";
-  cv.style.transform = `translate(0px, ${Math.round((top - b.viewportY) * ch)}px)`;
-  cv.style.display = "block";
-}
+// 12-08 T1208171629 ②：拿掉 11-23 的「夜視娃娃」（把 Claude Code 開頭的方塊字娃娃換成 clawd_nv.js 畫的小字娃娃）。
+// Claude Code 2.1.339 的開場動畫在方塊字之間夾游標移動碼（ESC[4G、ESC[1B），藏不乾淨 ⇒ 沒藏到的方塊字（深色被換成白）疊在小字娃娃上，
+// Keng 看到一堆箭頭亂碼。改回跟一般終端機一樣：Claude 畫什麼就顯示什麼（方塊字由 xterm WebGL 自己畫，像素對齊）
 /* 11-25 Keng「You 對話框亮邊」：okle42 mod 畫的 You 框，向下捲＝上邊亮、向上捲＝下邊亮，沿兩側漸收成灰，對邊灰；沒捲動維持最後方向。
    直接改畫面緩衝區裡框線那幾格的字色（xterm 自己畫框線字元）：不疊圖層 ⇒ 不會雙線、錯位，也不擋選字、連結、滑鼠。
    側邊要平滑、不要一格一格：漸層直接烘進 xterm 的「│」字形貼圖（youBake）——線的位置、粗細、半透明邊緣跟原本完全同一份，
@@ -868,7 +826,6 @@ function okColors(id, bytes) {
   for (let i = 0; i < bytes.length; i += 30000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 30000));
   const tail = s.match(/\x1b(\[[0-9;:]*)?$/); carry.set(id, tail ? tail[0] : "");
   if (tail) s = s.slice(0, s.length - tail[0].length);
-  s = hideClawd(s);
   s = s.replace(/\x1b\[([0-9;]*)m/g, (m, ps) => {
     // 11-24 深色綠白對調：一般字變綠後，Claude Code 的提示字（單獨 ESC[2m＝預設字色淡化）會變淡綠；Keng「灰字繼續維持」⇒ 固定成灰，ESC[22m 結束時一起還原字色
     // 11-25 Keng「You 框亮灰不一」：22 也是「粗體結束」。灰色粗體的 You 標籤一結束就被一起清掉字色，後面的框線掉回預設綠，
@@ -880,8 +837,8 @@ function okColors(id, bytes) {
   });
   const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out;
 }
-window.orbitData = (id, data) => { const t = terms.get(id) || makeTerm(id); t.term.write(okColors(id, b64(data)), () => { t.placeDoll?.(); t.paintYou?.(); }); };
-window.orbitReplay = (id, data) => { const t = terms.get(id); if (t && !t.term.buffer.active.length) { carry.delete(id); sgrState.delete(id); t.term.write(okColors(id, b64(data)), () => { t.placeDoll?.(); t.paintYou?.(); }); } };
+window.orbitData = (id, data) => { const t = terms.get(id) || makeTerm(id); t.term.write(okColors(id, b64(data)), () => { t.paintYou?.(); }); };
+window.orbitReplay = (id, data) => { const t = terms.get(id); if (t && !t.term.buffer.active.length) { carry.delete(id); sgrState.delete(id); t.term.write(okColors(id, b64(data)), () => { t.paintYou?.(); }); } };
 // 11-24 iPhone 淺色終端機：切深淺後清空重來（App 從頭重抓 Mac 的輸出，用新色票重新換顏色；已經畫上去的字不會自己變色）
 // 11-25 答案卡打進終端機：現在的畫面（solid＝拿掉淡色字，輸入框的提示字是淡色）
 window.orbitScreen = id => {
@@ -927,7 +884,7 @@ window.orbitCells = (id, tags) => {
     if (hit) break; }
   return out.join(" ");
 };
-window.orbitTest = { ctrlV: () => { const t = terms.get(active); t?.term.textarea?.dispatchEvent(new KeyboardEvent("keydown", { key: "v", code: "KeyV", keyCode: 86, ctrlKey: true, bubbles: true, cancelable: true })); return "ok"; }, dom: () => { const a = document.activeElement; const t = terms.get(active); return `active=${a?.tagName}.${a?.className} xtermTA=${a === t?.term.textarea} hasFocus=${document.hasFocus()} pastes=${window.__pastes||0}`; }, clearSel: () => { const t = terms.get(active); t?.term.clearSelection(); return "ok"; }, selection: () => { const t = terms.get(active); return t ? t.term.getSelection() : "no term"; }, select: () => { const t = terms.get(active); if (!t) return ""; t.term.selectAll(); return t.term.getSelection(); }, doll: () => { const t = terms.get(active); return t?.dollCv ? t.dollCv.style.cssText : "no doll"; }, type: text => active && post({ action: "input", id: active, data: text }), active: () => active,
+window.orbitTest = { ctrlV: () => { const t = terms.get(active); t?.term.textarea?.dispatchEvent(new KeyboardEvent("keydown", { key: "v", code: "KeyV", keyCode: 86, ctrlKey: true, bubbles: true, cancelable: true })); return "ok"; }, dom: () => { const a = document.activeElement; const t = terms.get(active); return `active=${a?.tagName}.${a?.className} xtermTA=${a === t?.term.textarea} hasFocus=${document.hasFocus()} pastes=${window.__pastes||0}`; }, clearSel: () => { const t = terms.get(active); t?.term.clearSelection(); return "ok"; }, selection: () => { const t = terms.get(active); return t ? t.term.getSelection() : "no term"; }, select: () => { const t = terms.get(active); if (!t) return ""; t.term.selectAll(); return t.term.getSelection(); }, type: text => active && post({ action: "input", id: active, data: text }), active: () => active,
   screen: () => { const t = terms.get(active); if (!t) return ""; const b = t.term.buffer.active, out = []; for (let i = 0; i < b.length; i++) out.push(b.getLine(i)?.translateToString(true)); return out.join("\n"); } };
 window.orbitTheme(themeName);
 post({ action: "ready" });
