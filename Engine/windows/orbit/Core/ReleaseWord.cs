@@ -28,7 +28,7 @@ static class ReleaseWord
     {
         ("GitHub 公開發言", new[] { "開 PR", "開 issue", "發 PR", "發 issue", "PR 留言", "issue 留言", "GitHub 留言", "發布", "create PR", "create issue" }),
         ("LINE 對外傳訊", new[] { "傳 LINE", "發 LINE", "用 LINE 通知", "LINE 通知" }),
-        ("firebase 部署", new[] { "部署", "上線", "deploy" }),
+        ("部署", new[] { "部署", "上線", "deploy" }),      // 12-09：涵蓋所有「部署：」開頭的規則
         ("App 上傳", new[] { "上傳", "送審", "上架", "TestFlight" }),
     };
     static string? RuleOf(string rest)

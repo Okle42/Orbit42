@@ -53,7 +53,7 @@ struct CaptainLinkTests {
         #expect(names("git mv old.swift new.swift").isEmpty)
         #expect(names("git commit -m \"改 rm 規則、mv 也擋\"").isEmpty)                                  // commit 訊息裡的字不算
         #expect(names("python3 - <<'EOF'\nos.system('rm -rf x')\nEOF").isEmpty)                         // heredoc 內文不算
-        #expect(names("firebase deploy --only hosting") == ["擋:firebase 部署"])
+        #expect(names("firebase deploy --only hosting") == ["擋:部署：firebase"])
         #expect(names("xcodebuild -scheme App archive -archivePath /tmp/a") == ["告:App 封裝（xcodebuild archive）"])
         #expect(names("xcodebuild -scheme App -configuration Release archive -archivePath build/A.xcarchive") == ["告:App 封裝（xcodebuild archive）"])
         #expect(names("xcrun altool --upload-app -f a.ipa") == ["擋:App 上傳 App Store Connect"])
@@ -241,7 +241,7 @@ struct CaptainLinkTests {
         #expect(!CaptainInbox.authorizes("刪掉吧", rule: rm))                     // rm 不給事先放行
         #expect(CaptainInbox.authorizes("好，上傳 TestFlight", rule: "App 上傳 App Store Connect"))
         // 11-02：要有動作詞＋對象才算；光提到名詞、對 AI 說「通知我」、延後或問句都不算
-        let dep = "firebase 部署"
+        let dep = "部署：firebase"
         for (a, r) in [("開 PR", gh), ("幫我開個 PR", gh), ("好，發布吧", gh), ("傳 LINE 給同事", line), ("把報價單傳給同事", line),
                        ("請助理用 LINE 通知同事", line), ("幫我部署", dep), ("好，上線", dep),
                        ("傳 LINE 給別人", line), ("建立 PR", gh), ("開一個新的 PR", gh), ("PR 開起來", gh), ("回覆那個 issue", gh), ("開 PR！", gh)] {

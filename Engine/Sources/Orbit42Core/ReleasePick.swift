@@ -16,6 +16,11 @@ public enum ReleasePick {
     static func dest(_ kinds: [String]) -> String {
         let k = kinds.joined(separator: " ")
         if k.contains("firebase") { return "Firebase 網站（上線）" }
+        if k.contains("Cloudflare") { return "Cloudflare（網站、資料、密鑰）" }
+        if k.contains("vercel") { return "Vercel／Netlify／Fly 等平台（上線）" }
+        if k.contains("雲端主機") { return "雲端主機（GCP／AWS／K8s 等）" }
+        if k.contains("發布套件") { return "公開套件庫／映像庫" }
+        if k.contains("部署") { return "線上服務（部署）" }
         if k.contains("App 上傳") { return "App Store Connect" }
         if k.contains("LINE") { return "LINE" }
         if k.contains("GitHub") || k.contains("push") { return "GitHub" }

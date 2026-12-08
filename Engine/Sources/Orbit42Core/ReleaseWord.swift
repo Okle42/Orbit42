@@ -48,7 +48,7 @@ public enum ReleaseWord: Equatable, Sendable {
     static let words: [(rule: String, words: [String])] = [
         ("GitHub 公開發言", ["開 PR", "開 issue", "發 PR", "發 issue", "PR 留言", "issue 留言", "GitHub 留言", "發布", "create PR", "create issue"]),
         ("LINE 對外傳訊", ["傳 LINE", "發 LINE", "用 LINE 通知", "LINE 通知"]),
-        ("firebase 部署", ["部署", "上線", "deploy"]),
+        ("部署", ["部署", "上線", "deploy"]),      // 12-09 T1209040105：涵蓋所有「部署：」開頭的規則（firebase、wrangler、vercel、npm publish⋯）
         ("App 上傳", ["上傳", "送審", "上架", "TestFlight"])
     ]
     static func rule(of rest: String) -> String? {

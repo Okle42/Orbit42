@@ -12,6 +12,9 @@ import Foundation
 public enum HarmlessGate {
     public static let rmRule = "rm 刪除（暫存區以外）"
     static var relaxable: Set<String> { [rmRule, CaptainLink.internalRule] }
+    /// 12-09 T1209040105：部署規則（「部署：」開頭）只放 --help／-h（只印說明），和真的支援 --dry-run 的工具帶 --dry-run；其他照擋
+    public static func relaxes(_ name: String) -> Bool { relaxable.contains(name) || name.hasPrefix(deployPrefix) }
+    public static let deployPrefix = "部署："
 
     /// 查檔案系統與 git（測試換成假的）
     public struct Probe {
@@ -41,7 +44,7 @@ public enum HarmlessGate {
         -> (kept: [(rule: CaptainLink.Rule, segment: String)], relaxed: [Relaxed]) {
         var kept: [(rule: CaptainLink.Rule, segment: String)] = [], relaxed: [Relaxed] = []
         for h in hits {
-            guard h.rule.block, relaxable.contains(h.rule.name), let why = harmless(cmd, rule: h.rule, probe: probe) else { kept.append(h); continue }
+            guard h.rule.block, relaxes(h.rule.name), let why = harmless(cmd, rule: h.rule, probe: probe) else { kept.append(h); continue }
             relaxed.append(Relaxed(rule: h.rule.name, why: why))
         }
         return (kept, relaxed)
@@ -52,6 +55,11 @@ public enum HarmlessGate {
         guard let re = try? NSRegularExpression(pattern: rule.pattern, options: [.caseInsensitive]) else { return nil }
         let segs = CaptainLink.segmentPairs(cmd).filter { re.firstMatch(in: $0.norm, range: NSRange($0.norm.startIndex..., in: $0.norm)) != nil }
         guard !segs.isEmpty else { return nil }
+        if rule.name.hasPrefix(deployPrefix) {
+            var whys: [String] = []
+            for s in segs { guard let w = deployHarmless(s.norm) else { return nil }; whys.append(w) }
+            return Array(Set(whys)).sorted().joined(separator: "、")
+        }
         if rule.name == CaptainLink.internalRule {
             var whys: [String] = []
             for s in segs { guard let w = orbitHarmless(raw: s.raw, norm: s.norm) else { return nil }; whys.append(w) }
@@ -85,6 +93,19 @@ public enum HarmlessGate {
         if let ok = r.allowSecond { guard let second = args.first, ok.contains(second) else { return nil } }
         if args.contains(where: { r.forbid.contains($0) }) { return nil }
         return "orbit \(sub)（唯讀）"
+    }
+
+    // MARK: 部署指令只看說明、試跑
+
+    /// 有 --dry-run 而且真的不會動線上的（--dry-run 不認得的工具可能照樣部署，所以只列查過的）
+    static let dryRunOK = [#"\bwrangler(?:@\S+)?\s+(?:-\S+\s+)*(?:deploy|publish|versions\s+(?:deploy|upload))\b"#,
+                           #"^(?:npm|pnpm|bun)\s+(?:-\S+\s+)*publish\b"#, #"\bkubectl\b"#, #"\bhelm\s+(?:install|upgrade|uninstall)\b"#]
+    static func deployHarmless(_ seg: String) -> String? {
+        let toks = Unwrap.tokens(seg)
+        if toks.contains("--help") || toks.contains("-h") { return "部署指令 --help（只印說明）" }
+        let dry = toks.contains { $0 == "--dry-run" || $0.hasPrefix("--dry-run=") && $0 != "--dry-run=none" }
+        if dry, dryRunOK.contains(where: { seg.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }) { return "部署指令 --dry-run（只試跑、不上線）" }
+        return nil
     }
 
     // MARK: (b) rm

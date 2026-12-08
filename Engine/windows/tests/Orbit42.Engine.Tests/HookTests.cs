@@ -130,7 +130,17 @@ public sealed class HookTests : IDisposable
         Assert.Empty(Names("git mv old.swift new.swift"));
         Assert.Empty(Names("git commit -m \"改 rm 規則、mv 也擋\""));
         Assert.Empty(Names("python3 - <<'EOF'\nos.system('rm -rf x')\nEOF"));
-        Assert.Equal(new[] { "擋:firebase 部署" }, Names("firebase deploy --only hosting"));
+        Assert.Equal(new[] { "擋:部署：firebase" }, Names("firebase deploy --only hosting"));
+        // 12-09 T1209040105：Vera 原樣指令、其他平台要擋；本機、唯讀不擋
+        foreach (var c in new[] { "cd worker && npx --yes wrangler@4 deploy 2>&1 | tail -12", "npx --yes wrangler@4 kv key put --binding BOARD --remote \"probe:limit\" \"1\"",
+                                  "npx --yes wrangler@4 d1 execute triplekill --remote --command \"CREATE TABLE x\"", "bunx wrangler secret put K", "pnpm dlx wrangler@3 versions deploy" })
+            Assert.Equal(new[] { "擋:部署：Cloudflare（wrangler）" }, Names(c).Distinct().ToArray());
+        Assert.Equal(new[] { "擋:部署：vercel／netlify／fly 等平台" }, Names("vercel --prod"));
+        Assert.Equal(new[] { "擋:部署：雲端主機與基礎設施" }, Names("gcloud run deploy svc"));
+        Assert.Equal(new[] { "擋:部署：發布套件與映像" }, Names("npm publish"));
+        foreach (var c in new[] { "wrangler dev", "wrangler kv key put k v --binding B --local", "wrangler d1 execute db --command x", "vercel dev", "npm run build", "gcloud config set project p", "kubectl get pods" })
+            Assert.Empty(Names(c));
+        Assert.True(ReleaseWord.Grants("放行！部署", "部署：Cloudflare（wrangler）") && !ReleaseWord.Grants("放行！開 PR", "部署：Cloudflare（wrangler）"));
         Assert.Equal(new[] { "告:App 封裝（xcodebuild archive）" }, Names("xcodebuild -scheme App archive -archivePath /tmp/a"));
         Assert.Equal(new[] { "擋:App 上傳 App Store Connect" }, Names("xcrun altool --upload-app -f a.ipa"));
         foreach (var c in new[] { "xcodebuild -exportArchive -archivePath /tmp/A.xcarchive -exportOptionsPlist opts.plist -exportPath /tmp/out",
@@ -187,10 +197,10 @@ public sealed class HookTests : IDisposable
         var rules = CaptainLink.LoadRules();
         var f = Path.Combine(Board, "guard", "preview.tsv");
         var text = File.ReadAllText(f);
-        Assert.Contains("格式 v6", text);
+        Assert.Contains("格式 v7", text);
         Assert.Contains("Demo User", text);
         Assert.Equal(rules.Count, CaptainLink.ParseRules(text).Count);
-        File.WriteAllText(f, "# 格式 v6\n只有我\t擋\t^foo\\b\n");
+        File.WriteAllText(f, "# 格式 v7\n只有我\t擋\t^foo\\b\n");
         Assert.Equal("只有我", Assert.Single(CaptainLink.LoadRules()).Name);
     }
 

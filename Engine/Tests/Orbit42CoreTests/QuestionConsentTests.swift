@@ -5,7 +5,7 @@ import Testing
 // 11-10 BZW2R：使用者在看板問「開pr能幹嘛」，動作預告的自動放行把它當成同意 gh pr create。問句永遠不算同意
 @Suite("自動放行：問句不算同意")
 struct QuestionConsentTests {
-    let gh = "GitHub 公開發言（gh）", dep = "firebase 部署", line = "LINE 對外傳訊（line_send.py）"
+    let gh = "GitHub 公開發言（gh）", dep = "部署：firebase", line = "LINE 對外傳訊（line_send.py）"
 
     @Test("問句（？／? 或問句詞）一律不放行")
     func questions() {

@@ -110,7 +110,7 @@ final class HarmlessGateTests: XCTestCase {
 
     func testOutwardNeverRelaxed() {
         let p = probe()
-        for cmd in ["python3 ~/.claude/scripts/line_send.py --help", "gh pr create --help --title x", "firebase deploy --help", "npx firebase deploy"] {
+        for cmd in ["python3 ~/.claude/scripts/line_send.py --help", "gh pr create --help --title x", "npx firebase deploy", "npx --yes wrangler@4 deploy", "fly deploy --dry-run"] {
             let before = blocked(cmd)
             XCTAssertFalse(before.isEmpty, cmd)
             XCTAssertEqual(after(cmd, p), before, cmd)

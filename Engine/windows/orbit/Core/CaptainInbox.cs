@@ -165,7 +165,7 @@ static class CaptainInbox
     {
         ("GitHub 公開發言", new[] { "PR", "pull request", "issue", "留言", "GitHub", "發 release", "發布" }),
         ("LINE 對外傳訊", new[] { "LINE", "傳訊", "私訊", "通知", "傳給", "發給", "傳到", "發到", "發訊息", "傳訊息" }),   // 11-01 2ce3a8a 加「傳給…」
-        ("firebase 部署", new[] { "部署", "deploy", "firebase", "上線" }),
+        ("部署", new[] { "部署", "deploy", "firebase", "上線" }),      // 12-09：所有「部署：」開頭的規則
         ("App 上傳", new[] { "上傳", "送審", "TestFlight", "上架" }),
     };
     static readonly string[] Negations = { "不要", "先不", "別", "不用", "暫緩", "取消", "不准", "禁止", "等一下", "等等", "先等" };
@@ -359,7 +359,7 @@ static partial class CaptainStore
             7. 流程優化：Agent交流互動板是大家休息時留的工作心得（方法、踩過的坑、流程哪裡可以改），新留言會以「【交流板】」轉給你；
                全部看 "{orbit}" b1 read。把重複出現的坑、好方法整理進派工（任務裡直接附上該注意的事），值得改成規則的提給使用者。
             8. 開工卡：組員收到使用者直接下的新任務時，動手前會發開工卡（打算怎麼做、會動到什麼、有沒有對外動作），只進你的收件匣、不推給你；組員不等你，有問題就 SendMessage 修正，下一輪送達。
-            9. 動作預告：組員要跑高風險指令前會留一筆「動作預告」。rm 到暫存區以外、firebase deploy、App 上傳（-exportArchive／altool 等）、line_send.py、gh 對外發言（issue／PR 留言或開單、PR review、release、gh api 寫入；Okle42 私有 repo 除外）會先擋下等放行；
+            9. 動作預告：組員要跑高風險指令前會留一筆「動作預告」。rm 到暫存區以外、部署與改線上服務（firebase、wrangler deploy／secret／kv／d1 --remote、vercel、netlify、fly、gcloud、npm publish 等）、App 上傳（-exportArchive／altool 等）、line_send.py、gh 對外發言（issue／PR 留言或開單、PR review、release、gh api 寫入；Okle42 私有 repo 除外）會先擋下等放行；
                {owner}要說「放行！」你才可 "{orbit}" release <單號>，對外動作不能自己決定放行；問句不算，只說「push」「部署」也不算，標【手機打字，不是放行】的不算。每次放行都會記在 board/permits/releases.jsonl。
                其他（mv 到暫存區以外、xcodebuild archive 本機打包、defaults write、寫 ~/.claude/scripts|data、ssh 遠端 Windows 寫入）只記在你的收件匣，不推給你。
                開工卡、預告、擋下都會留在收件匣；處理過的用 "{orbit}" captain ack <單號｜all> 標掉，鬧鐘的「未處理」只算沒 ack 的。

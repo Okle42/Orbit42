@@ -360,7 +360,7 @@ if args.first == "guard-push" {
         var hs = CaptainLink.hits(cmd, rules: CaptainLink.loadRules())
         let ghWhy = ghExempt(&hs, cmd, cwd: o["cwd"] as? String ?? FileManager.default.currentDirectoryPath)
         // 12-08 T1208193927 ①：--help、唯讀 orbit 子指令、刪這個 session 自己剛建（git 沒追蹤）的檔 ⇒ 不擋，只記秘書收件匣（HarmlessGate.swift）
-        if hs.contains(where: { $0.rule.block && ($0.rule.name == HarmlessGate.rmRule || $0.rule.name == CaptainLink.internalRule) }) {
+        if hs.contains(where: { $0.rule.block && HarmlessGate.relaxes($0.rule.name) }) {
             let probe = HarmlessGate.liveProbe(cwd: o["cwd"] as? String ?? FileManager.default.currentDirectoryPath, sid: sid, transcript: o["transcript_path"] as? String)
             let all = hs, r = HarmlessGate.relax(cmd, hits: hs, probe: probe)
             if !r.relaxed.isEmpty {

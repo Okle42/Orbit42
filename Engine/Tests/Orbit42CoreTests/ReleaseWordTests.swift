@@ -6,7 +6,7 @@ import Testing
 extension CaptainLinkTests {
     static let wordTable: [(String, String)] = [
         ("放行！", "latest"), ("放行!", "latest"), ("  放行！ ", "latest"), ("　放行！", "latest"), ("放行！BABCD", "id BABCD"), ("放行! babcd", "id BABCD"),
-        ("放行！BABCD。", "id BABCD"), ("放行！！", "latest"), ("放行！部署", "kind firebase 部署"), ("放行! Deploy!", "kind firebase 部署"), ("放行！開 PR", "kind GitHub 公開發言"), ("放行！開PR。", "kind GitHub 公開發言"),
+        ("放行！BABCD。", "id BABCD"), ("放行！！", "latest"), ("放行！部署", "kind 部署"), ("放行! Deploy!", "kind 部署"), ("放行！開 PR", "kind GitHub 公開發言"), ("放行！開PR。", "kind GitHub 公開發言"),
         ("放行！GitHub 留言", "kind GitHub 公開發言"), ("放行！傳LINE", "kind LINE 對外傳訊"), ("放行！上架", "kind App 上傳"), ("放行！testflight", "kind App 上傳"),
         ("放行！隨便", "bad"), ("放行！push", "bad"), ("放行！刪除", "bad"), ("放行！部署一下", "bad"), ("放行！部署 BABCD", "bad"), ("放行！BABCD 部署", "bad"), ("放行！部署、上架", "bad"), ("放行！部署或 PR", "bad"),
         ("放行！若測試過就部署", "bad"), ("放行！未完成別部署", "bad"), ("放行！沒有要部署", "bad"), ("放行！don't deploy", "bad"), ("放行！部署?", "bad"), ("放行！部署？", "bad"), ("放行！部 署", "bad"), ("放行！部署\u{200B}", "bad"), ("放行！開  PR", "bad"),
@@ -70,9 +70,9 @@ extension CaptainLinkTests {
         #expect(say("放行！隨便").contains("請打：放行！") && say("放行！刪掉吧").hasPrefix("missed"))
         CaptainInbox.recordAnswer(sid: "a", answer: "好，部署", question: nil, now: t0 + 50)
         CaptainInbox.recordAnswer(sid: "a", answer: "【使用者從Orbit42 網頁版】幫我部署", question: nil, now: t0 + 50)
-        #expect(CaptainInbox.usePreapproval(sid: "a", rules: ["firebase 部署"], now: t0 + 61) == nil)
-        #expect(say("放行！部署", .phone) == "recorded firebase 部署")
-        #expect(CaptainInbox.usePreapproval(sid: "a", rules: ["firebase 部署"], now: t0 + 61) != nil && CaptainInbox.usePreapproval(sid: "a", rules: ["firebase 部署"], now: t0 + 62) == nil)
+        #expect(CaptainInbox.usePreapproval(sid: "a", rules: ["部署：firebase"], now: t0 + 61) == nil)
+        #expect(say("放行！部署", .phone) == "recorded 部署")
+        #expect(CaptainInbox.usePreapproval(sid: "a", rules: ["部署：firebase"], now: t0 + 61) != nil && CaptainInbox.usePreapproval(sid: "a", rules: ["部署：firebase"], now: t0 + 62) == nil)
         #expect(say("放行！開 PR，用 LINE 通知對方").hasPrefix("missed") && say("放行！傳 LINE", .card) == "recorded LINE 對外傳訊")
         #expect(CaptainInbox.usePreapproval(sid: "a", rules: ["GitHub 公開發言（gh）"], now: t0 + 61) == nil && CaptainInbox.usePreapproval(sid: "a", rules: ["LINE 對外傳訊（line_send.py）"], now: t0 + 62) != nil)
         // 清單裡每一句本來就過得了舊判斷（不放寬種類），而且只對到自己那一種
@@ -159,7 +159,7 @@ extension CaptainLinkTests {
     func releasePickCardBody(_ dir: URL) {
         let now = t0 + 600
         blockAt("BLOCL", "a", at: t0)                                                                    // 只動本機：直接放
-        blockAt("BDEP2", "a", at: t0 + 1, kinds: ["firebase 部署"], text: "firebase deploy --only hosting")
+        blockAt("BDEP2", "a", at: t0 + 1, kinds: ["部署：firebase"], text: "firebase deploy --only hosting")
         blockAt("BLIN3", "b", at: t0 + 2, kinds: ["LINE 對外傳訊（line_send.py）"], text: "python3 line_send.py 通知學弟")
         blockAt("BGHP4", "b", at: t0 + 3, kinds: ["GitHub 公開發言（gh）"], text: "gh pr create")
         blockAt("BPSH5", "c", at: t0 + 4, kinds: ["push 掃到密鑰／客戶資料"], text: "Orbit42：客戶關鍵字")
@@ -177,7 +177,7 @@ extension CaptainLinkTests {
         #expect(qs.count == 2 && qs.allSatisfy { $0.pickOnly && $0.multi == true } && qs.map { $0.options?.count ?? 0 } == [4, 2])
         #expect(qs[0].picks == ["BDEP2", "BLIN3", "BGHP4", "BPSH5"] && qs[1].picks == ["BAPP6", "BOPQ7"])
         let o0 = qs[0].options![0]
-        #expect(o0.hasPrefix("BDEP2　組員a（專案a）：firebase 部署，送到 Firebase 網站") && o0.contains("firebase deploy"))
+        #expect(o0.hasPrefix("BDEP2　組員a（專案a）：部署：firebase，送到 Firebase 網站") && o0.contains("firebase deploy"))
         #expect(qs[0].options![1].contains("送到 LINE") && qs[0].options![2].contains("送到 GitHub") && qs[0].options![3].contains("送到 GitHub") && qs[1].options![0].contains("App Store Connect"))
         // 再打一次「放行！全部」：同一張單不重發
         _ = CaptainInbox.decide(sid: "captain", text: "放行！全部", speaker: .card, by: "t", byName: "使用者", source: "使用者輸入", now: now + 1)

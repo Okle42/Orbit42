@@ -67,7 +67,22 @@ public enum CaptainLink {
         // 10-31 使用者：mv 可以復原，改成只通知不擋（rm 刪了救不回來，照擋）
         Rule(name: "mv 到非暫存區", block: false,
              pattern: #"^mv\s+(?:[^\n]*?\s)?(?!"# + temp + #")(?![0-9&]*[<>])[^\s]+(?:\s+[0-9&]*[<>]>?\s*\S+)*\s*$"#),
-        Rule(name: "firebase 部署", block: true, pattern: #"^(?:npx\s+)?firebase\s+deploy\b"#),
+        // 12-09 T1209040105（Vera 04:00 npx --yes wrangler@4 deploy 把 triplekill 上線沒被擋）：會改線上服務的部署／寫入都擋，名字一律「部署：」開頭，
+        // 「放行！部署」（ReleaseWord、preapprovalActions 的「部署」）用字首一次涵蓋。npx／bunx／pnpm dlx／npm exec 前綴、@版本 都認（runner）
+        Rule(name: "部署：firebase", block: true,
+             pattern: #"^"# + runner + #"firebase(?:-tools)?(?:@\S+)?\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*(?:deploy|hosting:channel:deploy|hosting:disable|\S+:delete|functions:secrets:(?:set|destroy)|database:(?:set|update|remove|push)|apphosting:\S+:create|appdistribution:distribute)\b"#),
+        Rule(name: "部署：Cloudflare（wrangler）", block: true,
+             // wrangler dev、kv … --local、d1 execute 沒帶 --remote（v4 預設本機）不算；kv／r2 put／delete 沒帶 --local 就當線上（v3 預設線上）
+             pattern: #"^"# + runner + #"wrangler(?:@\S+)?\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*(?:(?:deploy|publish|rollback)\b|versions\s+(?:deploy|upload|secret\s+(?:put|delete|bulk))\b|triggers\s+deploy\b|secret(?::bulk|\s+(?:put|delete|bulk))\b|pages\s+(?:deploy|publish|project\s+(?:create|delete|upload)|secret\s+(?:put|delete|bulk))\b|(?:kv(?::|\s+)(?:key|bulk)|r2\s+object)\s+(?:put|delete)\b(?=.*\s--remote\b|(?!.*\s--local\b))|d1\s+(?:execute|migrations\s+apply)\b(?=.*\s--remote\b)|d1\s+time-travel\s+restore\b|(?:d1|kv(?::|\s+)namespace|r2\s+bucket|queues|vectorize|hyperdrive)\s+(?:create|delete|rename)\b)"#),
+        Rule(name: "部署：vercel／netlify／fly 等平台", block: true,
+             pattern: #"^"# + runner + #"(?:vercel(?:@\S+)?(?![^\n]*?\s(?:dev|login|logout|whoami|ls|list|logs|inspect|build|link|pull|help|switch|teams|init|env\s+(?:ls|pull)|domains\s+ls|project\s+ls)\b)(?:\s|$)|(?:netlify|ntl)(?:@\S+)?\s+(?:-\S+\s+)*(?:deploy|env:(?:set|unset|import|clone)|sites:(?:create|delete)|functions:deploy)\b|(?:fly|flyctl)\s+(?:-\S+\s+)*(?:deploy|launch|scale|secrets\s+(?:set|unset|import)|apps\s+(?:create|destroy)|volumes\s+(?:create|destroy)|machines?\s+(?:run|update|destroy|start|stop|clone))\b|railway\s+(?:up|redeploy|variables\s+set|down)\b|surge\b|gh-pages\b|supabase\s+(?:-\S+\s+)*(?:db\s+(?:push|reset\s+--linked)|functions\s+(?:deploy|delete)|secrets\s+(?:set|unset)|projects\s+(?:create|delete))\b|heroku\s+(?:config:(?:set|unset)|releases:rollback|apps:(?:create|destroy)|ps:scale|container:(?:push|release))\b)"#),
+        Rule(name: "部署：雲端主機與基礎設施", block: true,
+             pattern: #"^"# + runner + #"(?:gcloud\s+(?!config\b|auth\b)(?:\S+\s+)*?(?:deploy|create|delete|update|patch|set-iam-policy|add-iam-policy-binding|remove-iam-policy-binding|replace|import)\b|aws\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*(?:s3\s+(?:cp|sync|mv|rm|rb|mb)\b|s3api\s+(?:put|delete|create)-|cloudformation\s+(?:deploy|create-|update-|delete-)|\S+\s+(?:create|delete|put|update|publish)-)|(?:terraform|tofu)\s+(?:-\S+\s+)*(?:apply|destroy|import)\b|pulumi\s+(?:up|destroy|refresh)\b|cdk\s+(?:deploy|destroy)\b|(?:serverless|sls)\s+(?:deploy|remove)\b|kubectl\s+(?:\S+\s+)*?(?:apply|create|delete|replace|patch|scale|rollout\s+(?:restart|undo)|set|edit|annotate|label)\b|helm\s+(?:install|upgrade|uninstall|rollback|delete)\b)"#),
+        Rule(name: "部署：發布套件與映像", block: true,
+             pattern: #"^"# + runner + #"(?:(?:npm|pnpm|bun)\s+(?:-\S+\s+)*(?:publish|unpublish|deprecate|dist-tag\s+(?:add|rm))\b|yarn\s+(?:npm\s+)?publish\b|docker\s+(?:-\S+\s+)*(?:push|buildx\s+build\b.*\s--push)\b|cargo\s+publish\b|twine\s+upload\b|gem\s+push\b|pod\s+trunk\s+push\b)"#),
+        Rule(name: "部署：package 腳本（npm run deploy…）", block: true,
+                          // npm publish 本身歸「發布套件」；這條只管 package.json 裡叫 deploy／release／ship（或 run publish）的腳本
+             pattern: #"^(?:npm\s+run(?:-script)?\s+|(?:pnpm|yarn|bun)\s+(?:run\s+)?)(?:deploy|release|ship|(?<=run\s)publish)(?:[:\-_]\S*)?(?:\s|$)"#),
         // 10-31 使用者：xcodebuild archive 只是本機打包、不對外，改成只通知；真正會上傳的 -exportArchive／altool 等照擋
         Rule(name: "App 封裝（xcodebuild archive）", block: false, pattern: #"^xcodebuild\b(?!.*\s-exportArchive\b).*\barchive\b"#),
         Rule(name: "App 上傳 App Store Connect", block: true,
@@ -85,8 +100,10 @@ public enum CaptainLink {
         Rule(name: "遠端 Windows 寫入（ssh \(h)）", block: false,
              pattern: #"^ssh\s+"# + NSRegularExpression.escapedPattern(for: h) + #"\b.*\b(?:Set-|Remove-|New-Item|Rename-|Move-Item|Copy-Item|Stop-|Restart-|Install-|Uninstall-|reg(?:\.exe)?\s+(?:add|delete|import))"#)
     } }
-    /// preview.tsv 格式版本（舊格式的檔案會被換成新的預設）
-    static let rulesVersion = "格式 v6"
+    /// 套件執行器前綴：npx／bunx／pnpx（含 --yes、-p 套件 這類參數）、pnpm／yarn／bun dlx|exec|x、npm exec（--）；路徑（node_modules/.bin/）也認
+    static let runner = #"(?:(?:npx|bunx|pnpx)\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*|(?:pnpm|yarn|bun)\s+(?:dlx|exec|x)\s+(?:-\S+\s+)*|npm\s+exec\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*(?:--\s+)?)?(?:\S*/)?"#
+    /// preview.tsv 格式版本（舊格式的檔案會被換成新的預設）。v7：12-09 部署規則擴大（wrangler、vercel⋯），名字改成「部署：」開頭
+    static let rulesVersion = "格式 v7"
 
     public static var rulesFile: URL {
         if let p = TestEnv.path("ORBIT_PREVIEW_RULES") { return URL(fileURLWithPath: p) }
@@ -585,7 +602,7 @@ extension CaptainInbox {
                          // 通知／傳給「別人」才算；通知我、發給我看、通知一下都是對 AI 說的，不是要它對外傳
                          #"(通知|告訴|私訊|傳給|發給|傳訊息給|發訊息給)\s*(?!我|你|一下)[^\s]"#,
                          #"(傳到|發到)\s*\S*群"#]),
-        ("firebase 部署", [#"(部署|上線|(?<![a-z])deploy(?![a-z]))(?!的|前|之前|時|後)"#]),
+        ("部署", [#"(部署|上線|(?<![a-z])deploy(?![a-z]))(?!的|前|之前|時|後)"#]),      // 12-09：所有「部署：」開頭的規則
         ("App 上傳", [#"(上傳|送審|上架|(?<![a-z])testflight(?![a-z]))(?!的|前|之前|時|後)"#]),
     ]
     /// 否定（regex）：「別」後面接人／的／組／家／處是名詞（別人、別的），不算否定

@@ -72,7 +72,13 @@ static partial class CaptainLink
             // mv 可以復原，只通知不擋（rm 刪了救不回來，照擋）
             new("mv 到非暫存區", false,
                 @"^mv\s+(?:[^\n]*?\s)?(?!" + Temp + @")(?![0-9&]*[<>])[^\s]+(?:\s+[0-9&]*[<>]>?\s*\S+)*\s*$"),
-            new("firebase 部署", true, @"^(?:npx\s+)?firebase\s+deploy\b"),
+            // 12-09 T1209040105（同 Swift CaptainLink.rules）：會改線上服務的部署／寫入都擋，名字一律「部署：」開頭，「放行！部署」用字首一次涵蓋
+            new("部署：firebase", true, @"^" + Runner + @"firebase(?:-tools)?(?:@\S+)?\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*(?:deploy|hosting:channel:deploy|hosting:disable|\S+:delete|functions:secrets:(?:set|destroy)|database:(?:set|update|remove|push)|apphosting:\S+:create|appdistribution:distribute)\b"),
+            new("部署：Cloudflare（wrangler）", true, @"^" + Runner + @"wrangler(?:@\S+)?\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*(?:(?:deploy|publish|rollback)\b|versions\s+(?:deploy|upload|secret\s+(?:put|delete|bulk))\b|triggers\s+deploy\b|secret(?::bulk|\s+(?:put|delete|bulk))\b|pages\s+(?:deploy|publish|project\s+(?:create|delete|upload)|secret\s+(?:put|delete|bulk))\b|(?:kv(?::|\s+)(?:key|bulk)|r2\s+object)\s+(?:put|delete)\b(?=.*\s--remote\b|(?!.*\s--local\b))|d1\s+(?:execute|migrations\s+apply)\b(?=.*\s--remote\b)|d1\s+time-travel\s+restore\b|(?:d1|kv(?::|\s+)namespace|r2\s+bucket|queues|vectorize|hyperdrive)\s+(?:create|delete|rename)\b)"),
+            new("部署：vercel／netlify／fly 等平台", true, @"^" + Runner + @"(?:vercel(?:@\S+)?(?![^\n]*?\s(?:dev|login|logout|whoami|ls|list|logs|inspect|build|link|pull|help|switch|teams|init|env\s+(?:ls|pull)|domains\s+ls|project\s+ls)\b)(?:\s|$)|(?:netlify|ntl)(?:@\S+)?\s+(?:-\S+\s+)*(?:deploy|env:(?:set|unset|import|clone)|sites:(?:create|delete)|functions:deploy)\b|(?:fly|flyctl)\s+(?:-\S+\s+)*(?:deploy|launch|scale|secrets\s+(?:set|unset|import)|apps\s+(?:create|destroy)|volumes\s+(?:create|destroy)|machines?\s+(?:run|update|destroy|start|stop|clone))\b|railway\s+(?:up|redeploy|variables\s+set|down)\b|surge\b|gh-pages\b|supabase\s+(?:-\S+\s+)*(?:db\s+(?:push|reset\s+--linked)|functions\s+(?:deploy|delete)|secrets\s+(?:set|unset)|projects\s+(?:create|delete))\b|heroku\s+(?:config:(?:set|unset)|releases:rollback|apps:(?:create|destroy)|ps:scale|container:(?:push|release))\b)"),
+            new("部署：雲端主機與基礎設施", true, @"^" + Runner + @"(?:gcloud\s+(?!config\b|auth\b)(?:\S+\s+)*?(?:deploy|create|delete|update|patch|set-iam-policy|add-iam-policy-binding|remove-iam-policy-binding|replace|import)\b|aws\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*(?:s3\s+(?:cp|sync|mv|rm|rb|mb)\b|s3api\s+(?:put|delete|create)-|cloudformation\s+(?:deploy|create-|update-|delete-)|\S+\s+(?:create|delete|put|update|publish)-)|(?:terraform|tofu)\s+(?:-\S+\s+)*(?:apply|destroy|import)\b|pulumi\s+(?:up|destroy|refresh)\b|cdk\s+(?:deploy|destroy)\b|(?:serverless|sls)\s+(?:deploy|remove)\b|kubectl\s+(?:\S+\s+)*?(?:apply|create|delete|replace|patch|scale|rollout\s+(?:restart|undo)|set|edit|annotate|label)\b|helm\s+(?:install|upgrade|uninstall|rollback|delete)\b)"),
+            new("部署：發布套件與映像", true, @"^" + Runner + @"(?:(?:npm|pnpm|bun)\s+(?:-\S+\s+)*(?:publish|unpublish|deprecate|dist-tag\s+(?:add|rm))\b|yarn\s+(?:npm\s+)?publish\b|docker\s+(?:-\S+\s+)*(?:push|buildx\s+build\b.*\s--push)\b|cargo\s+publish\b|twine\s+upload\b|gem\s+push\b|pod\s+trunk\s+push\b)"),
+            new("部署：package 腳本（npm run deploy…）", true, @"^(?:npm\s+run(?:-script)?\s+|(?:pnpm|yarn|bun)\s+(?:run\s+)?)(?:deploy|release|ship|(?<=run\s)publish)(?:[:\-_]\S*)?(?:\s|$)"),
             // xcodebuild archive 只是本機打包、不對外，只通知；真正會上傳的 -exportArchive／altool 等照擋
             new("App 封裝（xcodebuild archive）", false, @"^xcodebuild\b(?!.*\s-exportArchive\b).*\barchive\b"),
             new("App 上傳 App Store Connect", true,
@@ -93,7 +99,9 @@ static partial class CaptainLink
     }
 
     /// preview.tsv 格式版本（舊格式的檔案會被換成新的預設）
-    const string RulesVersion = "格式 v6";
+    /// 套件執行器前綴（npx／bunx／pnpm dlx／npm exec⋯），同 Swift CaptainLink.runner
+    const string Runner = @"(?:(?:npx|bunx|pnpx)\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*|(?:pnpm|yarn|bun)\s+(?:dlx|exec|x)\s+(?:-\S+\s+)*|npm\s+exec\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*(?:--\s+)?)?(?:\S*/)?";
+    const string RulesVersion = "格式 v7";
 
     public static string RulesFile => HookPaths.Env("ORBIT_PREVIEW_RULES") ?? Path.Combine(HookPaths.Board, "guard", "preview.tsv");
 
