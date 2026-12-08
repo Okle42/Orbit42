@@ -669,13 +669,40 @@ function okSGR(params) {
 // 進畫面前把那幾個方塊字換成點字空白 U+2800（一樣佔 1 格、畫出來是空的，也拿掉眼睛的黑底），
 // 再找畫面上那一塊 U+2800，把動態夜視娃娃（clawd_nv.js）疊在同一位置；捲動時跟著走、捲出去就收起來。
 // 一個位元組一個字元：方塊字 U+2580–259F＝E2 96 80–9F，點字空白 U+2800＝E2 A0 80（同樣 3 位元組）
-// 11-24 Windows（ConPTY）：顏色碼後面先接 \r\n 才是方塊字、空白也可能變成 ESC[nC（游標右移）、行尾 ESC[K ⇒ 這些都要算在同一塊裡
-const CLAWD_RE = /\x1b\[38;2;215;119;87m((?:\xe2\x96[\x80-\x9f]| |\r|\n|\x1b\[[0-9;]*[mCK])+)/g;
+// 12-08 T1208171629（Keng「logo 一堆箭頭亂碼」，選「夜視娃娃修好後留著」）：Claude Code 2.1.339 更新後第一次開會播進場動畫，
+// 一格一格重畫娃娃，方塊字之間夾 ESC[4G（跳欄）、ESC[1B（下移）、先設底色再設字色⋯⋯舊的整段比對只認 m/C/K，一斷掉後面的方塊字就沒藏到，
+// 深色換成白，疊在夜視娃娃上變成白方塊＋小字。改成逐字追蹤字色：只要目前字色是娃娃的橘（215;119;87），方塊字就換成點字空白，
+// 中間夾什麼控制碼都不影響；眼睛的純黑底色（48;2;0;0;0）在橘色前後出現就拿掉。字色狀態跨資料塊記住（每顆衛星各一份）
 const BLANK = "\xe2\xa0\x80";
-function hideClawd(s) {
-  return s.replace(CLAWD_RE, (m, body) => /\xe2\x96/.test(body)
-    ? "\x1b[38;2;215;119;87m" + body.replace(/\x1b\[48;2;0;0;0m/g, "").replace(/\xe2\x96[\x80-\x9f]/g, BLANK) : m);
+const clawdState = new Map();            // 衛星 id → 目前字色是不是娃娃橘
+function clawdFg(ps, on) {               // 照一個 SGR 參數串更新「是不是娃娃橘」
+  const p = ps === "" ? ["0"] : ps.split(/[;:]/);
+  for (let i = 0; i < p.length; i++) {
+    const k = p[i];
+    if (k === "38" && p[i + 1] === "2") { on = p[i + 2] === "215" && p[i + 3] === "119" && p[i + 4] === "87"; i += 4; }
+    else if (k === "38" && p[i + 1] === "5") { on = false; i += 2; }
+    else if (k === "48" || k === "58") { i += p[i + 1] === "2" ? 4 : p[i + 1] === "5" ? 2 : 0; }
+    else if (k === "0" || k === "" || k === "39" || (+k >= 30 && +k <= 37) || (+k >= 90 && +k <= 97)) on = false;
+  }
+  return on;
 }
+function hideClawd(id, s) {
+  if (!s.includes("\xe2\x96")) { if (s.includes("215;119;87") || clawdState.get(id)) clawdState.set(id, trackClawd(id, s)); return s; }
+  let on = !!clawdState.get(id), out = "", i = 0;
+  const re = /\x1b\[([0-9;:]*)m|\xe2\x96[\x80-\x9f]/g; let m;
+  while ((m = re.exec(s))) {
+    out += s.slice(i, m.index); i = re.lastIndex;
+    if (m[1] !== undefined) {
+      const was = on; on = clawdFg(m[1], on);
+      // 眼睛的黑底：橘色前後的單獨 48;2;0;0;0 拿掉（不然淺色主題留黑格）
+      if (m[1] === "48;2;0;0;0" && (was || s.startsWith("\x1b[38;2;215;119;87m", re.lastIndex))) continue;
+      out += m[0];
+    } else out += on ? BLANK : m[0];
+  }
+  clawdState.set(id, on);
+  return out + s.slice(i);
+}
+function trackClawd(id, s) { let on = !!clawdState.get(id); for (const m of s.matchAll(/\x1b\[([0-9;:]*)m/g)) on = clawdFg(m[1], on); return on; }
 const dollColor = () => themeName === "dark" ? "#ffffff" : "#d7261b";      // 11-24 深色綠白對調：娃娃原本綠 ⇒ 白
 function attachDoll(t) {
   if (!window.mountClawdNV) return;
@@ -866,9 +893,9 @@ function okColors(id, bytes) {
   let st = sgrState.get(id); if (!st) sgrState.set(id, st = { fg: "39", hint: false });
   let s = carry.get(id) || "";           // 一個位元組一個字元（UTF-8 原封不動，只動 ASCII 的顏色碼）
   for (let i = 0; i < bytes.length; i += 30000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 30000));
-  const tail = s.match(/\x1b(\[[0-9;:]*)?$/); carry.set(id, tail ? tail[0] : "");
+  const tail = s.match(/\x1b(\[[0-9;:]*)?$|\xe2\x96?$/); carry.set(id, tail ? tail[0] : "");   // 12-08：方塊字被切在兩塊之間也留到下一塊
   if (tail) s = s.slice(0, s.length - tail[0].length);
-  s = hideClawd(s);
+  s = hideClawd(id, s);
   s = s.replace(/\x1b\[([0-9;]*)m/g, (m, ps) => {
     // 11-24 深色綠白對調：一般字變綠後，Claude Code 的提示字（單獨 ESC[2m＝預設字色淡化）會變淡綠；Keng「灰字繼續維持」⇒ 固定成灰，ESC[22m 結束時一起還原字色
     // 11-25 Keng「You 框亮灰不一」：22 也是「粗體結束」。灰色粗體的 You 標籤一結束就被一起清掉字色，後面的框線掉回預設綠，
@@ -881,7 +908,7 @@ function okColors(id, bytes) {
   const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out;
 }
 window.orbitData = (id, data) => { const t = terms.get(id) || makeTerm(id); t.term.write(okColors(id, b64(data)), () => { t.placeDoll?.(); t.paintYou?.(); }); };
-window.orbitReplay = (id, data) => { const t = terms.get(id); if (t && !t.term.buffer.active.length) { carry.delete(id); sgrState.delete(id); t.term.write(okColors(id, b64(data)), () => { t.placeDoll?.(); t.paintYou?.(); }); } };
+window.orbitReplay = (id, data) => { const t = terms.get(id); if (t && !t.term.buffer.active.length) { carry.delete(id); sgrState.delete(id); clawdState.delete(id); t.term.write(okColors(id, b64(data)), () => { t.placeDoll?.(); t.paintYou?.(); }); } };
 // 11-24 iPhone 淺色終端機：切深淺後清空重來（App 從頭重抓 Mac 的輸出，用新色票重新換顏色；已經畫上去的字不會自己變色）
 // 11-25 答案卡打進終端機：現在的畫面（solid＝拿掉淡色字，輸入框的提示字是淡色）
 window.orbitScreen = id => {
@@ -896,7 +923,7 @@ window.orbitScreen = id => {
 };
 // 還沒有視窗就先接上（背景 session 自動 /clear）：大小照主程式給的，等真的打開視窗才量
 window.orbitHeadless = (id, cols, rows) => { const t = terms.get(id) || makeTerm(id); t.headless = true; t.term.resize(cols, rows); };
-window.orbitReset = id => { const t = terms.get(id); if (!t) return; carry.delete(id); sgrState.delete(id); t.term.reset(); };
+window.orbitReset = id => { const t = terms.get(id); if (!t) return; carry.delete(id); sgrState.delete(id); clawdState.delete(id); t.term.reset(); };
 window.orbitExit = (id, code) => { terms.get(id)?.term.write(`\r\n\x1b[90m[已結束 ${code}] 點衛星可以重新開\x1b[0m\r\n`); const t = terms.get(id); if (t) t.started = false; };
 window.orbitOpened = id => openTerm(id);
 
