@@ -17,9 +17,14 @@ mkdir -p "${LOG:h}"
 # 12-08 T1208193927 ③：先判斷這次需不需要重開、印理由（脫離終端機之前印，叫的人看得到）。
 # 不需要（只動 orbit 指令、App 沒用到的 Core、球體／答案卡網頁⋯）⇒ 不重開、記一筆就結束；
 # 要為了別的原因重開（畫面壞了要恢復、卡住）⇒ ORBIT_RESTART_FORCE="原因" scripts/restart_app.sh
-if [[ "${ORBIT_RESTART_DETACHED:-}" != 1 ]]; then
+# 12-08 20:47 秘書實測：以前用環境變數 ORBIT_RESTART_DETACHED=1 標「已脫離終端機」，但 open 會把環境帶給 Orbit42，
+# 它開的衛星（秘書、組員）全都繼承到 ⇒ 以為自己已經脫離，跳過判斷和脫離直接重開。改成用第一個參數 --detached-child 標，環境裡的一律不認
+DETACHED=0
+if [[ "${1:-}" == --detached-child ]]; then DETACHED=1; shift; fi
+unset ORBIT_RESTART_DETACHED
+if (( ! DETACHED )); then
   NEED_RC=0; NEED=$(/usr/bin/python3 -I "${0:A:h}/restart_need.py" --app "$APP" 2>&1) || NEED_RC=$?
-  (( NEED_RC == 0 || NEED_RC == 10 )) || { NEED="這次需要重開：判斷失敗（當成要重開）：${NEED##*$'\n'}"; NEED_RC=10; }
+  (( NEED_RC == 0 || NEED_RC == 10 )) || { NEED="這次需要重開：判斷失敗（當成要重開，exit $NEED_RC）：${NEED//$'\n'/ ⏎ }"; NEED_RC=10; }
   echo "$NEED"
   if (( NEED_RC == 0 )) && [[ -z "${ORBIT_RESTART_FORCE:-}" ]]; then
     echo "$(date '+%m-%d %H:%M:%S') 略過重開：${NEED%%$'\n'*}｜原因：${1:-（沒寫）}" >> "$LOG"
@@ -29,14 +34,13 @@ if [[ "${ORBIT_RESTART_DETACHED:-}" != 1 ]]; then
   [[ -n "${ORBIT_RESTART_FORCE:-}" ]] && (( NEED_RC == 0 )) && echo "照樣重開（ORBIT_RESTART_FORCE：$ORBIT_RESTART_FORCE）"
   export ORBIT_RESTART_NEED="${NEED%%$'\n'*}"
 fi
-if [[ "${ORBIT_RESTART_DETACHED:-}" != 1 ]]; then
-  export ORBIT_RESTART_DETACHED=1
+if (( ! DETACHED )); then
   exec /usr/bin/python3 -I -c '
 import os, sys
 if os.fork(): sys.exit(0)
 os.setsid()
 if os.fork(): os._exit(0)
-os.execv("/bin/zsh", ["/bin/zsh"] + sys.argv[1:])
+os.execv("/bin/zsh", ["/bin/zsh", sys.argv[1], "--detached-child"] + sys.argv[2:])
 ' "$0" "$@"
 fi
 exec >>"$LOG" 2>&1 </dev/null
@@ -86,6 +90,7 @@ fi
 sleep 1
 cur=($(pids))
 if (( ${#cur} )); then say "已經有人先打開了（程序 $cur），不重複開"; exit 0; fi
-open "$APP"; sleep 3
+# 打開時不把這支腳本的環境變數帶給 Orbit42（open 會帶過去，衛星再全部繼承）
+env -u ORBIT_RESTART_DETACHED -u ORBIT_RESTART_NEED -u ORBIT_RESTART_FORCE open "$APP"; sleep 3
 new=($(pids))
 if (( ${#new} )); then say "已重開（程序 $new）"; /usr/bin/python3 -I "${0:A:h}/installed_record.py" restart --app "$APP" --who "$WHO" --pid "${new[1]}" || true; /usr/bin/python3 -I "${0:A:h}/swap_app.py" clean; else say "打開失敗：找不到新的 Orbit42 程序"; exit 1; fi

@@ -119,5 +119,11 @@ struct RestartNeedTests {
         #expect(rc == 0 && out.contains("這次不需要重開") && out.contains("沒有重開"), "\(out)")
         let l = try String(contentsOf: log, encoding: .utf8)
         #expect(l.contains("略過重開") && l.contains("原因：測試"), "\(l)")
+        // 12-08 20:47 秘書實測：Orbit42 是被上一次 restart_app 帶著 ORBIT_RESTART_DETACHED=1 打開的，衛星全都繼承 ⇒
+        // 以前以為自己已經脫離終端機，跳過判斷直接重開。繼承到這個變數也要照樣先判斷
+        let (rc2, out2) = try sh(["/bin/zsh", dir.appendingPathComponent("scripts/restart_app.sh").path, "繼承"],
+                                 env: ["ORBIT_RESTART_APP": app.path, "ORBIT_RESTART_LOG": log.path, "ORBIT_RESTART_DETACHED": "1"])
+        #expect(rc2 == 0 && out2.contains("這次不需要重開") && out2.contains("沒有重開"), "\(out2)")
+        #expect(try String(contentsOf: log, encoding: .utf8).contains("原因：繼承"))
     }
 }
