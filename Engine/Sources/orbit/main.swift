@@ -221,6 +221,11 @@ if args.first == "title" {
         if event == "UserPromptSubmit", let s = o["session_id"] as? String, CaptainStore.captain()?.sessionId == s { CaptainStore.stamp(sid: s, pid: Handover.claudePID()) }
         prompt = o["prompt"] as? String
         cwdPath = o["cwd"] as? String
+        // T1210014519：PostToolUse＝指令真的跑了 ⇒ 放行單這時才標已用（gate 那邊只記 tried；被別道守衛擋掉的不會有 PostToolUse）
+        if event == "PostToolUse", let s = o["session_id"] as? String, o["tool_name"] as? String == "Bash",
+           let c = (o["tool_input"] as? [String: Any])?["command"] as? String {
+            CaptainInbox.confirmRan(sid: s, command: c, now: Date())
+        }
     }
     // 開工卡（T1024033803 ①）：使用者直接下的指令 ⇒ 提醒動手前先發；秘書自己不用（秘書只審不做）；local.json 的 noKickoffRepos（例如 LINE 秘書）不發
     //   距上一道使用者指令超過 10 分鐘＝完整提醒；10 分鐘內＝只在換了任務時才發
@@ -248,12 +253,12 @@ if args.first == "title" {
             if let cap = CaptainStore.captain(), cap.sessionId != sid, let to = Peer.find(cap.sessionId) {
                 _ = Peer.send(to: to, text: "【已放行 \(i.id)】使用者在 \(who) 的終端機放行：\(i.text)", fromName: "Orbit42（動作預告）")
             }
-            return "使用者剛放行了單號 \(i.id)（\(i.text)）。現在可以再跑一次剛才被擋下的同一個指令（30 分鐘內有效、只能用一次）。"
+            return "使用者剛放行了單號 \(i.id)（\(i.text)）。現在可以再跑一次剛才被擋下的同一個指令（30 分鐘內有效；真的跑成功一次就用掉，被別道關卡擋掉沒跑的可以照原樣再跑）。"
         case .releasedAll(let xs, let asking):
             CaptainInbox.announceAll(xs, asking: asking, except: sid, whereSaid: "在 \(NicknameStore.get(sid)?.name ?? "使用者") 的終端機")
             let mine = xs.filter { $0.sid == sid }.map(\.id)
             return "使用者打了「放行！全部」。" + CaptainInbox.allDetail(xs, asking: asking) + "\n"
-                + (mine.isEmpty ? "" : "你自己的是 \(mine.joined(separator: "、"))：現在可以再跑一次剛才被擋下的同一個指令（30 分鐘內有效、只能用一次）。")
+                + (mine.isEmpty ? "" : "你自己的是 \(mine.joined(separator: "、"))：現在可以再跑一次剛才被擋下的同一個指令（30 分鐘內有效；真的跑成功一次就用掉，被別道關卡擋掉沒跑的可以照原樣再跑）。")
                 + (asking.isEmpty ? "" : "對外的單在 Orbit42 的勾選答案卡上等使用者勾選確認，不要替他答、不要撤回那張卡。")
                 + "請把上面的明細照抄回報給使用者。之後才出現的新單不算，照樣要再放行。"
         case .recorded(let k): return "使用者事先放行了：\(k)（30 分鐘內、一次）。"
@@ -378,7 +383,7 @@ if args.first == "guard-push" {
             let name = NicknameStore.get(sid)?.name ?? String(sid.prefix(8))
             let blocks = hits.filter(\.block), notices = hits.filter { !$0.block }
             // 放行單只查一次：consume 會把單記成已用，兩個分支各查一次的話，第一次用掉、第二次查不到又開新單（B3PZF→BQYPM）
-            let released = !blocks.isEmpty && CaptainInbox.consume(sid: sid, fingerprint: fp, now: now)
+            let released = !blocks.isEmpty && CaptainInbox.consume(sid: sid, fingerprint: fp, now: now, command: cmd)
             if !blocks.isEmpty, !released,
                let pre = CaptainInbox.usePreapproval(sid: sid, rules: blocks.map(\.name), now: now) {
                 // 使用者事先放行（放行！種類）：記成已放行＋已用、通知秘書，照常往下跑
@@ -427,7 +432,7 @@ if args.first == "guard-push" {
         if e.verdict == .block, let sid {
             let now = Date(), repo = e.repo, name = e.name ?? String(sid.prefix(8))
             let project = CaptainStore.roster()?.entries.first { $0.sessionId == sid }?.project
-            let why = PushGuard.gate(&e, consume: { CaptainInbox.consume(sid: sid, fingerprint: $0, now: now) }, open: { fp, text in
+            let why = PushGuard.gate(&e, consume: { CaptainInbox.consume(sid: sid, fingerprint: $0, now: now, command: cmd) }, open: { fp, text in
                 var item = CaptainInbox.waiting(sid: sid, fingerprint: fp, now: now)
                     ?? CaptainInboxItem(id: CaptainInbox.newID(.block), kind: .block, at: now, sid: sid, name: name, project: project,
                                         kinds: ["push 掃到密鑰／客戶資料"], text: "\(repo)：\(text)", fingerprint: fp)

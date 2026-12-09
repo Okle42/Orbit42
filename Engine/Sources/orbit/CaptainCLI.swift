@@ -61,7 +61,7 @@ enum CaptainCLI {
             }
             out("已放行 \(i.id)：\(CaptainLink.label(i.name, i.project))・\(i.text)（30 分鐘內、限一次）")
             if let r = Peer.find(i.sid) {
-                _ = Peer.send(to: r, text: "【已放行 \(i.id)】秘書轉述使用者的決定放行了：\(i.text)。現在可以再跑一次剛才被擋下的同一個指令（30 分鐘內、只能用一次）。", fromName: "Orbit42（動作預告）")
+                _ = Peer.send(to: r, text: "【已放行 \(i.id)】秘書轉述使用者的決定放行了：\(i.text)。現在可以再跑一次剛才被擋下的同一個指令（30 分鐘內有效；真的跑成功一次就用掉，被別道關卡擋掉沒跑的可以照原樣再跑）。", fromName: "Orbit42（動作預告）")
             }
             return 0
         case "roster":

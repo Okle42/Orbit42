@@ -220,8 +220,11 @@ public sealed class HookTests : IDisposable
         var t = Obj(HookCli.Title(Prompt("S3", "放行！"), null, T0.AddSeconds(10), "/x/orbit"));
         Assert.StartsWith($"使用者剛放行了單號 {id1}", t["hookSpecificOutput"]!["additionalContext"]!.GetValue<string>());
         Assert.Null(HookCli.GuardPush(Stdin("S3", cmd), T0.AddSeconds(20), NoGit, NoView));                // 放行一次
+        Assert.Null(CaptainInbox.Item(id1!)!.Used);                                                       // T1210014519：還沒確認真的跑了
+        var post = new JsonObject { ["session_id"] = "S3", ["hook_event_name"] = "PostToolUse", ["tool_name"] = "Bash", ["tool_input"] = new JsonObject { ["command"] = cmd } }.ToJsonString();
+        Assert.Equal("", HookCli.Title(post, null, T0.AddSeconds(21), "/x/orbit"));                       // PostToolUse：真的跑了 ⇒ 用掉
         var item = CaptainInbox.Item(id1!)!;
-        Assert.True(item.Released == T0.AddSeconds(10) && item.Used == T0.AddSeconds(20));
+        Assert.True(item.Released == T0.AddSeconds(10) && item.Used == T0.AddSeconds(21));
         var id2 = DenyId(HookCli.GuardPush(Stdin("S3", cmd), T0.AddSeconds(30), NoGit, NoView));           // 再跑又擋
         Assert.NotEqual(id1, id2);
         var log = Assert.Single(CaptainInbox.Releases());
@@ -268,13 +271,34 @@ public sealed class HookTests : IDisposable
         Assert.Null(CaptainInbox.Release(null, "b", "b", "使用者", "使用者輸入", T0.AddSeconds(20)));
         Assert.NotNull(CaptainInbox.Release("baaaa", null, "cap", "秘書", "release 指令", T0.AddSeconds(20)));
         Assert.False(CaptainInbox.Consume("a", CaptainLink.Fingerprint("rm -rf src"), T0.AddSeconds(30)));
-        Assert.True(CaptainInbox.Consume("a", fp, T0.AddSeconds(30)));
+        Assert.True(CaptainInbox.Consume("a", fp, T0.AddSeconds(30), "rm -rf build"));
+        Assert.Equal(1, CaptainInbox.ConfirmRan("a", "rm -rf build", T0.AddSeconds(35)));      // T1210014519：真的跑了（PostToolUse）才用掉
         Assert.False(CaptainInbox.Consume("a", fp, T0.AddSeconds(40)));
         CaptainInbox.Save(It("BCCCC", "x"));
         Assert.Equal(1, CaptainInbox.Ack("bcccc", T0.AddSeconds(70)));
         Assert.DoesNotContain(CaptainInbox.Pending(T0.AddSeconds(70)), i => i.Id == "BCCCC");
         Assert.Contains("秘書轉述Demo User的決定", CaptainLink.DenyReason(CaptainInbox.Item("BAAAA")!));
         Assert.Contains("orbit release BAAAA", CaptainLink.BlockText(CaptainInbox.Item("BAAAA")!));
+    }
+
+    [Fact] // T1210014519（同 Mac ReleaseReuseTests）：放行後第一次被別道守衛擋掉沒跑 ⇒ 同一條指令 30 分鐘內可以再跑；PostToolUse 確認跑了才用掉
+    public void ReleaseSurvivesOtherGuard()
+    {
+        const string cmd = "cd C:/w/Board && rm View/A.cs ./Source/B.cs";
+        var fp = CaptainLink.Fingerprint(cmd);
+        CaptainInbox.Save(new InboxItem { Id = "BX8ZN", Kind = "block", At = T0, Sid = "a", Name = "對方", Kinds = new() { "rm 刪除（暫存區以外）" }, Text = "rm …", Fingerprint = fp });
+        Assert.NotNull(CaptainInbox.Release("BX8ZN", null, "k", "使用者", "使用者輸入", T0.AddSeconds(10)));
+        Assert.True(CaptainInbox.Consume("a", fp, T0.AddSeconds(20), cmd));      // 放過，但被 worktree 隔離守衛擋掉（沒有 PostToolUse）
+        Assert.Null(CaptainInbox.Item("BX8ZN")!.Used);
+        Assert.True(CaptainInbox.Consume("a", fp, T0.AddSeconds(60), cmd));      // 改前：false，再跑就開新單
+        Assert.Equal(0, CaptainInbox.ConfirmRan("a", "ls", T0.AddSeconds(61)));
+        Assert.Equal(0, CaptainInbox.ConfirmRan("b", cmd, T0.AddSeconds(61)));
+        // hook 入口：PostToolUse 的 orbit title 標已用、不輸出任何東西
+        var post = new System.Text.Json.Nodes.JsonObject { ["session_id"] = "a", ["hook_event_name"] = "PostToolUse", ["tool_name"] = "Bash", ["tool_input"] = new System.Text.Json.Nodes.JsonObject { ["command"] = cmd } }.ToJsonString();
+        Assert.Equal("", HookCli.Title(post, null, T0.AddSeconds(62), "/x"));
+        Assert.Equal(T0.AddSeconds(62), CaptainInbox.Item("BX8ZN")!.Used);
+        Assert.False(CaptainInbox.Consume("a", fp, T0.AddSeconds(70), cmd));
+        Assert.False(CaptainInbox.Consume("a", fp, T0.AddSeconds(10 + 1801), cmd));
     }
 
     [Fact] // 同 Mac 的 ④c：超過一天沒放行的舊單不沿用；重試開新單，打「放行」放得到新單（11-07 Surface 的 BCU9J）
@@ -502,7 +526,7 @@ public sealed class InstallerHookTests : IDisposable
     public void InstallUpgradeUninstall()
     {
         Assert.Equal("merged", Installer.InstallHooks(Settings, Exe));
-        Assert.Equal(13, Installer.CountOurs(Settings));                                      // 11-02 加 permit、ctx-wrapup
+        Assert.Equal(14, Installer.CountOurs(Settings));                                      // 11-02 加 permit、ctx-wrapup；T1210014519 加 PostToolUse title
         var pre = Hooks()["PreToolUse"]!.AsArray();
         Assert.Equal("other-tool check", Cmd(pre[0]));                                       // 別人的留在原位
         Assert.Equal("\"C:/Users/Demo User/AppData/Local/Orbit42/bin/orbit.exe\" guard-push", Cmd(pre[^1]));
@@ -523,9 +547,9 @@ public sealed class InstallerHookTests : IDisposable
             h[ev] = new JsonArray(keep);
         }
         File.WriteAllText(Settings, root0.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
-        Assert.Equal(10, Installer.CountOurs(Settings));                                      // 11-02：emit 那幾組多了 permit、ctx-wrapup
+        Assert.Equal(11, Installer.CountOurs(Settings));                                      // 11-02：emit 那幾組多了 permit、ctx-wrapup
         Assert.Equal("merged", Installer.InstallHooks(Settings, Exe));
-        Assert.Equal(13, Installer.CountOurs(Settings));                                      // 11-02 加 permit、ctx-wrapup
+        Assert.Equal(14, Installer.CountOurs(Settings));                                      // 11-02 加 permit、ctx-wrapup
         Assert.Equal("other-tool check", Cmd(Hooks()["PreToolUse"]!.AsArray()[0]));
 
         // 移除：回到原本的位元組

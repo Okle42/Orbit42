@@ -82,7 +82,8 @@ static partial class Installer
             // PermissionRequest fires as the dialog opens. (Answer within 6 s and the Notification never comes.)
             // 11-02：permit 等你在Orbit42收件匣按允許／拒絕（最久 1 小時，同 Mac 的 3660 秒）；跟 emit input 分開兩組，各跑各的
             ["PermissionRequest"] = new JsonArray(Group(null, "input")[0]!.DeepClone(), Sub(null, "permit", 3660)),
-            ["PostToolUse"] = Group("*", "working", async: true),
+            // T1210014519：Bash 跑完（PostToolUse）才把放行單標成已用（orbit title 只做這件事就走）
+            ["PostToolUse"] = new JsonArray(Group("*", "working", async: true)[0]!.DeepClone(), Sub("Bash", "title", 2)),
             // 11-02：ctx 到門檻就請它收尾（Mac 是使用者自己的 hook_ctx_wrapup.py；Windows 做進 orbit）
             ["Stop"] = new JsonArray(Group(null, "done")[0]!.DeepClone(), Sub(null, "ctx-wrapup", 5)),
             // permission prompts / questions only — the 60 s idle reminder would turn green into red

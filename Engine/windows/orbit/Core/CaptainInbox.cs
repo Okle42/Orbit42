@@ -24,6 +24,8 @@ sealed class InboxItem
     public DateTime? Released;            // 擋下的：放行時間
     public DateTime? Used;                // 放行後真的跑了
     public DateTime? Acked;               // 秘書處理過（orbit captain ack）
+    public DateTime? Tried;               // T1210014519：放行後 gate 放過的時間（還不知道有沒有真的跑：可能被別道守衛擋掉）
+    public string? TriedCommand;          // 放過的那條指令的指紋（CaptainLink.Fingerprint）；PostToolUse 拿同一條指令來確認
 
     /// Swift 的 synthesized Codable：非 Optional 的欄位（kinds、delivered）一定要寫，Mac 才讀得回去
     public JsonObject ToJson()
@@ -35,6 +37,7 @@ sealed class InboxItem
         o.Put("fingerprint", Fingerprint);
         o["delivered"] = Delivered;
         o.Put("released", Released); o.Put("used", Used); o.Put("acked", Acked);
+        o.Put("tried", Tried); o.Put("triedCommand", TriedCommand);
         return o;
     }
 
@@ -46,6 +49,7 @@ sealed class InboxItem
         {
             Id = id, Kind = o.Str("kind")!, At = at, Sid = sid, Name = name, Project = o.Str("project"), Kinds = o.Strs("kinds"), Text = text,
             Fingerprint = o.Str("fingerprint"), Delivered = o.Bool("delivered"), Released = o.Date("released"), Used = o.Date("used"), Acked = o.Date("acked"),
+            Tried = o.Date("tried"), TriedCommand = o.Str("triedCommand"),
         };
     }
 
@@ -122,14 +126,28 @@ static class CaptainInbox
         return xs.Count;
     }
 
-    /// 這個 session 的這個指令有沒有有效的放行；有就用掉（回 true＝可以跑）
-    public static bool Consume(string sid, string fp, DateTime now)
+    /// 這個 session 的這個指令有沒有有效的放行（回 true＝可以跑）。
+    /// T1210014519（同 Mac）：這裡只記「放過了」（Tried），不標已用——同一次呼叫可能被別道守衛擋掉、根本沒跑；
+    /// 真的跑了由 PostToolUse 的 ConfirmRan 標 Used。沒確認到之前，30 分鐘內同一條指令可以再跑。
+    public static bool Consume(string sid, string fp, DateTime now, string? command = null)
     {
         var i = All().LastOrDefault(i => i.Kind == "block" && i.Sid == sid && i.Fingerprint == fp && i.Used == null
                                          && i.Released is { } r && now - r < ReleaseTTL);
         if (i == null) return false;
-        i.Used = now; Save(i);
+        i.Tried = now;
+        if (command != null) i.TriedCommand = CaptainLink.Fingerprint(command);
+        Save(i);
         return true;
+    }
+
+    /// PostToolUse（指令真的執行了才會有）：放行過、放過了這條指令的單 ⇒ 標已用。回傳標了幾張
+    public static int ConfirmRan(string sid, string command, DateTime now)
+    {
+        var fp = CaptainLink.Fingerprint(command);
+        var xs = All().Where(i => i.Kind == "block" && i.Sid == sid && i.Used == null && i.TriedCommand == fp
+                                  && i.Tried is { } t && now >= t && now - t < ReleaseTTL).ToList();
+        foreach (var i in xs) { i.Used = now; Save(i); }
+        return xs.Count;
     }
 
     /// 還在等放行的同一個指令（重試時不再開新單）

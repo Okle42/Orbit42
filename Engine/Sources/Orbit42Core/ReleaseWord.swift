@@ -102,7 +102,9 @@ extension CaptainInbox {
             return .released(i)
         case .allOpen:
             // 只放按下這一刻已經在等的（所有 session）；每張照單張放行寫一筆紀錄、一樣 30 分鐘一次。不留任何「一直開著」的狀態，之後的新單照擋
-            let xs = all().filter { $0.kind == .block && $0.released == nil && now.timeIntervalSince($0.at) < blockWindow }
+            // T1210014519：秘書 ack 過的不算；push 類過時的（那個 commit 已不在本機分支／已推上去）先自動結案，不再列（12-10 BCSQE 還被列進勾選卡）
+            closeStalePushes(now: now)
+            let xs = all().filter { $0.kind == .block && $0.released == nil && $0.acked == nil && now.timeIntervalSince($0.at) < blockWindow }
             guard !xs.isEmpty else { return miss("沒有單可放") }
             // 11-28 Keng：對外的（部署、LINE、GitHub⋯）不直接放，改發多選答案卡讓他勾（ReleasePick）；只動本機的照放
             let local = xs.filter { !ReleasePick.isOutward($0) }, outward = xs.filter(ReleasePick.isOutward)
@@ -132,7 +134,7 @@ extension CaptainInbox {
         for (owner, mine) in Dictionary(grouping: xs, by: \.sid) where owner != sid {
             guard let to = Peer.find(owner) else { continue }
             _ = Peer.send(to: to, text: "【已放行 \(mine.map(\.id).joined(separator: "、"))】使用者\(whereSaid)\(how)，你被擋下的已放行："
-                          + mine.map(\.text).joined(separator: "；") + "。現在可以再跑一次剛才被擋下的同一個指令（30 分鐘內有效、只能用一次）。", fromName: "Orbit42（動作預告）")
+                          + mine.map(\.text).joined(separator: "；") + "。現在可以再跑一次剛才被擋下的同一個指令（30 分鐘內有效；真的跑成功一次就用掉，被別道關卡擋掉沒跑的可以照原樣再跑）。", fromName: "Orbit42（動作預告）")
         }
         if let cap, cap != sid, xs.count + asking.count > 0, let to = Peer.find(cap) {
             _ = Peer.send(to: to, text: "【放行！全部】使用者\(whereSaid)\(how)：\n" + allDetail(xs, asking: asking), fromName: "Orbit42（動作預告）")

@@ -143,8 +143,9 @@ extension CaptainLinkTests {
         let rs = CaptainInbox.releases()
         #expect(rs.map(\.id) == ["BAAAA", "BBBBB", "BCCCC"] && rs.map(\.target) == ["a", "b", "a"])
         #expect(rs.allSatisfy { $0.source.contains("放行！全部") && $0.byName.contains("放行！全部，共 3 張") })
-        // 各自的 session 重跑一次可以、第二次不行（跟單張放行一樣只能用一次）
-        #expect(CaptainInbox.consume(sid: "b", fingerprint: "BBBBB", now: now + 5) && !CaptainInbox.consume(sid: "b", fingerprint: "BBBBB", now: now + 6))
+        // 各自的 session 重跑一次可以、真的跑過（PostToolUse）之後第二次不行（跟單張放行一樣）
+        #expect(CaptainInbox.consume(sid: "b", fingerprint: "BBBBB", now: now + 5, command: "rm -rf BBBBB") && CaptainInbox.confirmRan(sid: "b", command: "rm -rf BBBBB", now: now + 5.5) == 1
+                && !CaptainInbox.consume(sid: "b", fingerprint: "BBBBB", now: now + 6))
 
         // 之後才出現的新單：不會被剛才那句放掉，也沒有一直開著的放行
         blockAt("BNEWW", "a", at: now + 30)

@@ -325,7 +325,7 @@ public enum CaptainLink {
     public static func denyReason(_ item: CaptainInboxItem) -> String {
         let owner = LocalConfig.current.ownerName
         return "⛔️ 這個指令需要放行才能跑（\(item.kinds.joined(separator: "、"))，單號 \(item.id)）。已通知秘書，不要重試、不要換寫法繞過，也不要自己跑 orbit release。\n"
-            + "要放行請秘書轉述\(owner)的決定（秘書跑 orbit release \(item.id)），或\(owner)在這個 session 打：放行！\(item.id)（一次放行所有在等的單＝放行！全部；要用打的、要有驚嘆號；說「部署」「push」不算，語音聽寫通常沒有驚嘆號）。放行後再跑一次同一個指令（30 分鐘內有效、只能用一次）。\n"
+            + "要放行請秘書轉述\(owner)的決定（秘書跑 orbit release \(item.id)），或\(owner)在這個 session 打：放行！\(item.id)（一次放行所有在等的單＝放行！全部；要用打的、要有驚嘆號；說「部署」「push」不算，語音聽寫通常沒有驚嘆號）。放行後再跑一次同一個指令（30 分鐘內有效；真的跑成功一次就用掉，被別道關卡擋掉沒跑的可以照原樣再跑）。\n"
             + (item.kinds.contains(opaqueRule) ? "這次是看不出要跑什麼：請把當指令用的變數、eval、sh -c \"$變數\"、管線餵給 sh 這類寫法，換成實際的指令直接寫出來再跑，就會照內容判斷（這不算繞過）。\n" : "")
             + (CaptainStore.captain()?.sessionId == item.sid ? "等的時候用 orbit card --status blocked 回報卡在哪"
                // T1130205236：組員卡也放「放行！單號」⇒ 同一張單在 Keng 面前出現兩次、按兩次
@@ -448,8 +448,10 @@ public struct CaptainInboxItem: Codable, Sendable, Equatable {
     public var fingerprint: String?       // 擋下的指令指紋
     public var delivered = false          // 送到秘書了
     public var released: Date?            // 擋下的：放行時間
-    public var used: Date?                // 放行後真的跑了
+    public var used: Date?                // 放行後真的跑了（T1210014519：PostToolUse 確認指令有執行才標，見 confirmRan）
     public var acked: Date?               // 秘書處理過（orbit captain ack）：不再算「未處理」
+    public var tried: Date?               // T1210014519：放行後 gate 放過的時間（還不知道指令有沒有真的跑：可能被別道守衛擋掉）
+    public var triedCommand: String?      // 放過的那條指令的指紋（CaptainLink.fingerprint）；PostToolUse 拿同一條指令來確認
     public init(id: String, kind: Kind, at: Date, sid: String, name: String, project: String?, kinds: [String] = [], text: String, fingerprint: String? = nil) {
         self.id = id; self.kind = kind; self.at = at; self.sid = sid; self.name = name; self.project = project; self.kinds = kinds; self.text = text; self.fingerprint = fingerprint
     }
@@ -531,12 +533,67 @@ public enum CaptainInbox {
         return xs.count
     }
 
-    /// 這個 session 的這個指令有沒有有效的放行；有就用掉（回 true＝可以跑）
-    public static func consume(sid: String, fingerprint fp: String, now: Date) -> Bool {
+    /// 這個 session 的這個指令有沒有有效的放行（回 true＝可以跑）。
+    /// T1210014519：這裡只記「放過了」（tried），不標已用——同一次呼叫可能被別道守衛擋掉、根本沒跑
+    ///（12-10 BX8ZN：Orbit42 放過、Claude Code 的 worktree 隔離守衛把路徑裡的 Source/ 當成 source 指令擋掉，再跑就變新單 BY6WJ）。
+    /// 真的跑了由 PostToolUse 的 confirmRan 標 used；沒確認到之前，30 分鐘內同一條指令可以再跑。
+    /// command：這次的完整指令（PostToolUse 用來對；nil＝呼叫端沒有指令字串，例如測試）
+    public static func consume(sid: String, fingerprint fp: String, now: Date, command: String? = nil) -> Bool {
         guard var i = all().last(where: { $0.kind == .block && $0.sid == sid && $0.fingerprint == fp && $0.used == nil
             && $0.released.map { now.timeIntervalSince($0) < releaseTTL } == true }) else { return false }
-        i.used = now; save(i)
+        i.tried = now
+        if let command { i.triedCommand = CaptainLink.fingerprint(command) }
+        save(i)
         return true
+    }
+
+    // MARK: T1210014519 過時的 push 擋單自動結案
+
+    /// 跑 git（測試換成假的）；預設 /usr/bin/git -C dir
+    nonisolated(unsafe) public static var git: PushGuard.Git = { dir, args in
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/git"); p.arguments = ["-C", dir] + args
+        let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return (-1, "") }
+        let d = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        return (p.terminationStatus, String(decoding: d, as: UTF8.self))
+    }
+
+    /// push 掃到密鑰／客戶資料的擋單（指紋 push-scan|資料夾|HEAD）是不是已經過時：
+    /// 那個 commit 不在了、本機分支已經不含它（改寫過，例如 12-09 BCSQE 的 163e6ba 改寫成 2e954e5）、或它已經在上游（推上去了）。
+    /// 看不出來（不是 git 資料夾、git 跑不起來）一律不算過時，照舊等放行
+    public static func stalePush(_ i: CaptainInboxItem, git: PushGuard.Git) -> Bool {
+        guard i.kind == .block, i.released == nil, let fp = i.fingerprint, fp.hasPrefix("push-scan|") else { return false }
+        let parts = fp.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3, !parts[1].isEmpty, !parts[2].isEmpty else { return false }
+        let dir = parts[1], head = parts[2]
+        guard git(dir, ["rev-parse", "--git-dir"]).code == 0 else { return false }
+        if git(dir, ["cat-file", "-e", head + "^{commit}"]).code != 0 { return true }                  // commit 不在了
+        if git(dir, ["merge-base", "--is-ancestor", head, "HEAD"]).code == 1 { return true }           // 本機分支已改寫、不含它
+        let up = git(dir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])
+        let u = up.out.trimmingCharacters(in: .whitespacesAndNewlines)
+        if up.code == 0, !u.isEmpty, git(dir, ["merge-base", "--is-ancestor", head, u]).code == 0 { return true }   // 已經推上去
+        return false
+    }
+
+    /// 過時的 push 擋單標成已處理（acked），不再列進未處理、放行！全部。回傳結案的單
+    @discardableResult
+    public static func closeStalePushes(now: Date, git: PushGuard.Git? = nil) -> [CaptainInboxItem] {
+        let run = git ?? Self.git
+        var done: [CaptainInboxItem] = []
+        for var i in all() where i.kind == .block && i.released == nil && i.acked == nil && now.timeIntervalSince(i.at) < blockWindow && stalePush(i, git: run) {
+            i.acked = now; save(i); done.append(i)
+        }
+        return done
+    }
+
+    /// PostToolUse（指令真的執行了才會有）：這個 session 放行過、放過了這條指令的單 ⇒ 標已用（之後要再跑得重新放行）。回傳標了幾張
+    @discardableResult
+    public static func confirmRan(sid: String, command: String, now: Date) -> Int {
+        let fp = CaptainLink.fingerprint(command)
+        let xs = all().filter { $0.kind == .block && $0.sid == sid && $0.used == nil && $0.triedCommand == fp
+            && $0.tried.map { now.timeIntervalSince($0) < releaseTTL && now >= $0 } == true }
+        for var i in xs { i.used = now; save(i) }
+        return xs.count
     }
 
     /// 還在等放行的同一個指令（重試時不再開新單）；超過 blockWindow 的舊單不沿用，開新單

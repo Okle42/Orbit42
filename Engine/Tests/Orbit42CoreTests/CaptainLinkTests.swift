@@ -156,7 +156,9 @@ struct CaptainLinkTests {
         #expect(r.released == t0 + 20)
         #expect(!CaptainInbox.consume(sid: "a", fingerprint: CaptainLink.fingerprint("rm -rf src"), now: t0 + 30))   // 換指令不算
         #expect(CaptainInbox.consume(sid: "a", fingerprint: fp, now: t0 + 30))
-        #expect(!CaptainInbox.consume(sid: "a", fingerprint: fp, now: t0 + 40))                      // 只能用一次
+        #expect(CaptainInbox.confirmRan(sid: "a", command: "rm -rf build", now: t0 + 35) == 0)          // T1210014519：consume 沒帶指令 ⇒ 對不上
+        #expect(CaptainInbox.consume(sid: "a", fingerprint: fp, now: t0 + 36, command: "rm -rf build") && CaptainInbox.confirmRan(sid: "a", command: "rm -rf build", now: t0 + 37) == 1)
+        #expect(!CaptainInbox.consume(sid: "a", fingerprint: fp, now: t0 + 40))                      // 真的跑過（PostToolUse）就用掉
         let log = CaptainInbox.releases()
         #expect(log.count == 1 && log[0].id == "BAAAA" && log[0].by == "cap" && log[0].source == "release 指令" && log[0].target == "a")
         CaptainInbox.save(item("BBBBB", .block, sid: "a", at: t0, fp: fp))

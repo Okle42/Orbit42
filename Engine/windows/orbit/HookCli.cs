@@ -222,6 +222,12 @@ static class HookCli
         var o = HookInput(stdin);
         var sid = envSid ?? (o.Str("session_id") is { Length: > 0 } s ? s : null);
         var ev = o.Str("hook_event_name"); var prompt = o.Str("prompt"); var cwd = o.Str("cwd");
+        // T1210014519：PostToolUse＝指令真的跑了 ⇒ 放行單這時才標已用（guard-push 只記 Tried；被別道守衛擋掉的不會有 PostToolUse）
+        if (ev == "PostToolUse")
+        {
+            if (sid != null && o.Str("tool_name") == "Bash" && o?["tool_input"].Str("command") is { } ran) CaptainInbox.ConfirmRan(sid, ran, now);
+            return "";
+        }
         string? nag = null, handoverNote = null;
         if (ev == "UserPromptSubmit" && o.Str("session_id") is { Length: > 0 } js && CaptainStore.Captain() == js) CaptainStore.Stamp(js, ClaudePid(), now);
         // 放行只認「放行！」開頭（ReleaseWord）；其他話不記任何放行。其他 session／系統訊息（NeedsStart 擋掉的 <…> 標籤）不算
@@ -299,7 +305,7 @@ static class HookCli
                     Kinds = hits.Select(r => r.Name).ToList(), Text = text, Fingerprint = fp,
                 };
                 // 放行單只查一次：consume 會把單記成已用，兩個分支各查一次的話，第一次用掉、第二次查不到又開新單
-                bool released = blocks.Count > 0 && CaptainInbox.Consume(sid, fp, now);
+                bool released = blocks.Count > 0 && CaptainInbox.Consume(sid, fp, now, cmd);
                 Preapproval? pre = blocks.Count > 0 && !released ? CaptainInbox.UsePreapproval(sid, blocks.Select(r => r.Name).ToList(), now) : null;
                 if (pre != null)
                 {

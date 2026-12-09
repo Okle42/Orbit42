@@ -475,7 +475,7 @@ public enum PushGuard {
         let id = open(fp, e.reasons.joined(separator: "；"))
         return "🛡️ push 前掃到密鑰或客戶資料，已擋下（單號 \(id)）。\n原因：\n" + e.reasons.map { "・" + $0 }.joined(separator: "\n")
             + "\n能處理的先處理（改寫那幾個 commit、移掉金鑰或檔案）再推；不要換個寫法繞過。"
-            + "確定要推，請\(LocalConfig.current.ownerName)在這個 session 打：放行！\(id)（要有驚嘆號），放行後再推一次（30 分鐘內有效、只能用一次；改了 commit 要重新放行）。"
+            + "確定要推，請\(LocalConfig.current.ownerName)在這個 session 打：放行！\(id)（要有驚嘆號），放行後再推一次（30 分鐘內有效；真的推成功一次就用掉；改了 commit 要重新放行）。"
     }
 
     // MARK: 放行一次（Kang 在保全面板按）
