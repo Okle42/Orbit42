@@ -22,6 +22,8 @@ static class Cli
     {
         try
         {
+            // T1210011003（Mac bfadc3e）：內部子指令帶 --help／-h 一律只印用法就結束（放行閘門把這種當無害直接放行，這裡要保證真的什麼都不做）
+            if (HarmlessGate.InternalHelp(args) is { } help) { using var so = Console.OpenStandardOutput(); so.Write(Encoding.UTF8.GetBytes(help)); return 0; }
             if (args.Length >= 1 && HookCli.Handles(args[0])) { HookCli.ClaudePid = ClaudePid; return HookCli.Run(args); }
             if (args.Length >= 2 && args[0] == "emit") Emit(args);
             else if (args.Length >= 2 && args[0] == "console") return Consoles(args);

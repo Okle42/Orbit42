@@ -240,6 +240,8 @@ static class HookCli
             var p = prompt!.Trim();
             var who = NicknameStore.Get(sid)?.Name ?? "使用者";
             var (freed, kinds, missed) = CaptainInbox.Decide(sid, prompt!, sid, $"使用者（在 {who} 的終端機）", "使用者輸入", null, now);
+            // T1210011003（Mac 7b84472 ②）：回話點名一張真的擋單、自己卡上那題提到它 ⇒ 撤那題（「放行」開頭的不算，走上面的放行）
+            ReleaseWithdraw.AnsweredInTerminal(sid, prompt, CaptainStore.Captain(), now);
             if (freed is { } i)
             {
                 if (CaptainStore.Captain() is { } cap && cap != sid && Peer.Find(cap) is { } to)
@@ -291,12 +293,29 @@ static class HookCli
         {
             var hs = CaptainLink.Hits(cmd, CaptainLink.LoadRules());
             var ghWhy = GhExempt(hs, cmd, cwd, git, view);
+            var project = CaptainStore.Project(sid);
+            var name = NicknameStore.Get(sid)?.Name ?? sid[..Math.Min(8, sid.Length)];
+            // T1210011003（Mac bfadc3e＋c22500d）：--help、唯讀 orbit 子指令、刪這個 session 自己剛建（git 沒追蹤）的檔、部署 --help／--dry-run
+            // ⇒ 不擋，只記秘書收件匣（HarmlessGate.cs）
+            if (hs.Any(h => h.Rule.Block && HarmlessGate.Relaxes(h.Rule.Name)))
+            {
+                var all = hs;
+                var r = HarmlessGate.Relax(cmd, hs, HarmlessGate.LiveProbe(cwd, sid, o.Str("transcript_path"), git, ClaudePid()));
+                if (r.Relaxed.Count > 0)
+                {
+                    hs = r.Kept;
+                    CaptainInbox.Save(new InboxItem
+                    {
+                        Id = CaptainInbox.NewID("notice"), Kind = "notice", At = now, Sid = sid, Name = name, Project = project,
+                        Kinds = r.Relaxed.Select(x => x.Rule + "（無害，直接放行）").ToList(),
+                        Text = CaptainLink.HitSummary(cmd, all.Where(h => r.Relaxed.Any(x => x.Rule == h.Rule.Name)).ToList()) + "｜" + string.Join("；", r.Relaxed.Select(x => x.Why)),
+                    });
+                }
+            }
             var hits = hs.Select(h => h.Rule).ToList();
             if (hits.Count > 0)
             {
                 var fp = CaptainLink.BlockFingerprint(cmd, hits);
-                var project = CaptainStore.Project(sid);
-                var name = NicknameStore.Get(sid)?.Name ?? sid[..Math.Min(8, sid.Length)];
                 var blocks = hits.Where(r => r.Block).ToList();
                 var notices = hits.Where(r => !r.Block).ToList();
                 InboxItem NewBlock(string text) => new()

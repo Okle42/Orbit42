@@ -220,7 +220,11 @@ static class CaptainInbox
             case "id":
                 if (Release(v, sid, by, byName, source, now) is { } it) return (it, null, null);
                 // T1130205236：已經放行過的（例如在另一張卡上按過）明講，不說找不到
-                if (ReleaseWithdraw.AlreadyReleased(v, now) is { } done) return Miss(done + "（這次沒有再放行一次；剛才被擋的指令放行後 30 分鐘內可以重跑一次）");
+                if (ReleaseWithdraw.AlreadyReleased(v, now) is { } done)
+                {
+                    ReleaseWithdraw.Sweep(new[] { v }, byName, now);      // T1210011003（Mac 7b84472）：已放行過還掛著的同單號題順手撤掉
+                    return Miss(done + "（這次沒有再放行一次；剛才被擋的指令放行後 30 分鐘內可以重跑一次）");
+                }
                 return Miss($"找不到單號 {v}（打錯、別的 session 的、或超過一天）");
             case "kind":
                 RecordAnswer(sid, text, question, now);
