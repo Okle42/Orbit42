@@ -407,10 +407,10 @@ if args.first == "guard-push" {
             }
         }
     }
-    guard cmd.contains("push") else { exit(0) }
-    let calls = PushGuard.calls(command: cmd, cwd: o["cwd"] as? String ?? FileManager.default.currentDirectoryPath)
-    if calls.isEmpty { exit(0) }
+    guard cmd.contains("push") || cmd.contains("git") else { exit(0) }       // git 也要看：alias（git p）指令裡可能沒有 push 字樣（T1209203508）
     let git: PushGuard.Git = hookGit
+    let calls = PushGuard.calls(command: cmd, cwd: o["cwd"] as? String ?? FileManager.default.currentDirectoryPath).compactMap { PushGuard.resolve($0, git: git) }
+    if calls.isEmpty { exit(0) }
     let sid = o["session_id"] as? String
     let kw = PushGuard.list(PushGuard.dir.appendingPathComponent("keywords.txt"))
     let strict = PushGuard.list(PushGuard.dir.appendingPathComponent("strict-repos.txt"))

@@ -19,6 +19,62 @@ struct PushGuardTests {
         #expect(PushGuard.repoName("https://github.com/Okle42/Orbit42.git") == "Okle42/Orbit42")
     }
 
+    // MARK: T1209203508：看不出 repo 一律擋（寧可多擋不可漏擋）
+
+    @Test("迴圈、if、{ }、子 shell、pushd：跟得到實際資料夾；子 shell／popd 出來就回原處")
+    func callsControlFlow() {
+        #expect(PushGuard.calls(command: "for d in /r/a; do cd $d && git push; done", cwd: "/w").map { $0.dir.contains("$d") } == [true], "迴圈變數展不開 ⇒ check 擋")
+        #expect(PushGuard.calls(command: "if true; then cd /r/a && git push; fi", cwd: "/w").map(\.dir) == ["/r/a"])
+        #expect(PushGuard.calls(command: "while true; do cd /r/a && git push; break; done", cwd: "/w").map(\.dir) == ["/r/a"])
+        #expect(PushGuard.calls(command: "{ cd /r/a && git push; }", cwd: "/w").map(\.dir) == ["/r/a"])
+        #expect(PushGuard.calls(command: "(cd /r/a && git push); git push", cwd: "/w").map(\.dir) == ["/r/a", "/w"])
+        #expect(PushGuard.calls(command: "pushd /r/a && git push && popd && git push", cwd: "/w").map(\.dir) == ["/r/a", "/w"])
+        #expect(PushGuard.calls(command: "cd - && git push", cwd: "/w").first?.dir.contains("$") == true)
+        #expect(PushGuard.calls(command: "cd $OLDPWD && git push; cd $PWD/x && git push", cwd: "/w").allSatisfy { $0.dir.contains("$") }, "hook 自己的 PWD／OLDPWD 不信")
+        #expect(PushGuard.calls(command: "cd $HOME/x && git push", cwd: "/w").first?.dir.contains("$") == false)
+        #expect(PushGuard.calls(command: "export D=/r/a; cd $D && git push", cwd: "/w").map(\.dir) == ["/r/a"])
+        #expect(PushGuard.calls(command: "cd $(git rev-parse --show-toplevel) && git push", cwd: "/w").first?.dir.contains("$(") == true)
+    }
+
+    @Test("bash -c／sh -c／eval 拆開來看；xargs、python、GIT_DIR、--git-dir、inline alias ⇒ opaque")
+    func callsWrapped() {
+        #expect(PushGuard.calls(command: "bash -c \"cd /r/a && git push\"", cwd: "/w") == [PushCall(dir: "/r/a", args: [])])
+        #expect(PushGuard.calls(command: "sh -lc 'git -C /r/a push origin main'", cwd: "/w") == [PushCall(dir: "/r/a", args: ["origin", "main"])])
+        #expect(PushGuard.calls(command: "eval \"cd /r/a && git push\"", cwd: "/w").map(\.dir) == ["/r/a"])
+        for cmd in ["echo /r/a | xargs -I{} git -C {} push", "find /r -name .git -exec git -C {} push \\;",
+                    "python3 -c \"import subprocess; subprocess.run(['git','push'])\"", "timeout 60 git push",
+                    "GIT_DIR=/r/a/.git git push", "export GIT_DIR=/r/a/.git; git push", "git --git-dir=/r/a/.git push",
+                    "git --work-tree /r/a push", "git -c alias.x=push x", "env -C /r/a git push", "bash push-script.sh git push"] {
+            let cs = PushGuard.calls(command: cmd, cwd: "/w")
+            #expect(!cs.isEmpty && cs.allSatisfy { $0.opaque != nil }, "\(cmd)")
+        }
+        // 只是寫到 git push 的字：不算
+        for cmd in ["git commit -m \"fix git push guard\"", "echo 'git push'", "grep -rn \"git push\" .", "gh pr create --body \"git push 之後\"",
+                    "git status && git log -1", "git -c core.pager=cat log"] {
+            #expect(PushGuard.calls(command: cmd, cwd: "/w").isEmpty, "\(cmd)")
+        }
+        // 不認得的子指令 ⇒ alias 候選（resolve 再查）
+        #expect(PushGuard.calls(command: "git p", cwd: "/w") == [PushCall(dir: "/w", args: [], alias: "p")])
+    }
+
+    @Test("opaque 一律擋；alias 是 push 的照常檢查，跟 push 無關的不管")
+    func opaqueAndAlias() {
+        let r = Repo(name: "ProjectA")
+        r.commit("cfg.txt", "key = \"" + "AKIA" + "ABCDEFGHIJKLMNOP\"\n")
+        let o = PushGuard.check(PushCall(dir: r.work, args: [], opaque: "xargs 包起來的 git push"), git: r.git, keywords: [], strict: [])
+        #expect(o.verdict == .block && o.reasons.first?.contains("看不出要推的是哪個 repo") == true && o.contentOnly == nil)
+        _ = r.git(r.work, ["config", "alias.p", "push"])
+        _ = r.git(r.work, ["config", "alias.sp", "!git status && git push"])
+        _ = r.git(r.work, ["config", "alias.st", "status -sb"])
+        let p = PushGuard.resolve(PushCall(dir: r.work, args: ["origin", "main"], alias: "p"), git: r.git)
+        #expect(p == PushCall(dir: r.work, args: ["origin", "main"]))
+        #expect(p.map { PushGuard.check($0, git: r.git, keywords: [], strict: []).verdict } == .block, "alias 推出去的一樣掃到金鑰")
+        #expect(PushGuard.resolve(PushCall(dir: r.work, args: [], alias: "sp"), git: r.git)?.opaque != nil)
+        #expect(PushGuard.resolve(PushCall(dir: r.work, args: [], alias: "st"), git: r.git) == nil)
+        #expect(PushGuard.resolve(PushCall(dir: r.work, args: [], alias: "nosuch"), git: r.git) == nil)
+        #expect(PushGuard.resolve(PushCall(dir: r.work, args: ["-f"]), git: r.git) == PushCall(dir: r.work, args: ["-f"]))
+    }
+
     /// 真的 git：一個 bare 遠端＋一個 clone
     final class Repo {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pg-\(UUID().uuidString)").path

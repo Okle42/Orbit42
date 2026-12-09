@@ -13,7 +13,13 @@ import Foundation
 public struct PushCall: Sendable, Equatable {
     public var dir: String
     public var args: [String]        // push 後面的參數
-    public init(dir: String, args: [String]) { self.dir = dir; self.args = args }
+    /// 看得出「有 push」但看不出推哪個 repo（xargs／python 這類包裝、GIT_DIR、--git-dir、inline alias⋯）⇒ check 一律擋，這裡放原因（T1209203508）
+    public var opaque: String? = nil
+    /// 不認得的 git 子指令（可能是 alias）：resolve 查 git config alias.<名字>，是 push 才檢查
+    public var alias: String? = nil
+    public init(dir: String, args: [String], opaque: String? = nil, alias: String? = nil) {
+        self.dir = dir; self.args = args; self.opaque = opaque; self.alias = alias
+    }
 }
 
 public struct PushEvent: Codable, Sendable, Equatable {
@@ -47,9 +53,10 @@ public enum PushGuard {
     // MARK: 從 Bash 指令找出 git push
 
     /// 簡單的 shell 斷詞：引號、跳脫；&& || ; | 換行 當成獨立的分隔符號
-    static func tokenize(_ s: String) -> [String] {
+    /// - Parameter parens: ( ) 也當成獨立符號（子 shell）；$( ⋯ ) 整段留在同一個字裡。只有 calls 用（OutboundScan／GHGuard 照舊）
+    static func tokenize(_ s: String, parens: Bool = false) -> [String] {
         var out: [String] = [], cur = "", has = false
-        var q: Character? = nil, esc = false
+        var q: Character? = nil, esc = false, subst = 0
         let cs = Array(s)
         var i = 0
         func flush() { if has { out.append(cur) }; cur = ""; has = false }
@@ -60,7 +67,16 @@ public enum PushGuard {
                 if c == qq { q = nil } else if c == "\\" && qq == "\"" { esc = true } else { cur.append(c) }
                 i += 1; continue
             }
+            if subst > 0 {                                            // $( ⋯ ) 裡面原樣收（不拆字）
+                cur.append(c)
+                if c == "(" { subst += 1 } else if c == ")" { subst -= 1 }
+                i += 1; continue
+            }
             switch c {
+            case "(" where parens && cur.hasSuffix("$"):
+                cur.append(c); subst = 1; has = true
+            case "(" where parens, ")" where parens:
+                flush(); out.append(String(c))
             case "\\": esc = true; has = true
             case "'", "\"": q = c; has = true
             case " ", "\t": flush()
@@ -78,13 +94,42 @@ public enum PushGuard {
         return out
     }
 
-    /// 指令裡每一個 git push（跟著 cd 與 -C 算出在哪個資料夾跑）
+    /// 不會 push 的 git 子指令；不在這裡的當成可能的 alias（resolve 查 git config）
+    static let gitBuiltins: Set<String> = [
+        "status", "log", "diff", "add", "commit", "fetch", "pull", "checkout", "switch", "branch", "merge", "rebase", "reset", "show",
+        "stash", "tag", "remote", "rev-parse", "config", "init", "clone", "worktree", "cherry-pick", "restore", "rm", "mv", "ls-files",
+        "grep", "blame", "describe", "submodule", "rev-list", "for-each-ref", "symbolic-ref", "cat-file", "apply", "am", "format-patch",
+        "clean", "gc", "reflog", "notes", "bisect", "shortlog", "archive", "ls-remote", "ls-tree", "update-index", "hash-object",
+        "show-ref", "check-ignore", "name-rev", "merge-base", "range-diff", "sparse-checkout", "maintenance", "lfs", "help", "version",
+        "var", "write-tree", "read-tree", "update-ref", "commit-tree", "fsck", "prune", "count-objects", "verify-commit", "revert",
+        "cherry", "whatchanged", "difftool", "mergetool", "mktree", "check-attr", "check-ref-format", "column", "credential", "bundle",
+    ]
+    /// 只是印字／搜尋的指令：參數裡寫到 git push 不算要推（其他指令的參數裡有 git ⋯ push 一律當成包起來的 push 擋）
+    static let textOnly: Set<String> = ["echo", "printf", "git", "grep", "egrep", "fgrep", "rg", "cat", "sed", "awk", "head", "tail", "jq",
+                                        "orbit", "less", "wc", "sort", "tr", "cut", "gh", "man", "which", "type", "true", "false", "test", "[", "[[", "#"]
+    static let shells: Set<String> = ["bash", "sh", "zsh", "dash", "ksh"]
+
+    /// 一段字裡有 git ⋯ push（包起來的 push：xargs、find -exec、python -c、$( )⋯）
+    static func mentionsPush(_ s: String) -> Bool {
+        s.range(of: #"(?<![A-Za-z0-9_-])git(?![A-Za-z0-9_-])[\s\S]*?(?<![A-Za-z0-9_-])push(?![A-Za-z0-9_-])"#, options: .regularExpression) != nil
+    }
+
+    /// 指令裡每一個 git push（跟著 cd／pushd／-C／子 shell 算出在哪個資料夾跑）。
+    /// T1209203508：看不出 repo 一律擋（寧可多擋不可漏擋）：迴圈與 if 的 do／then、{ }、( )、pushd 照算；
+    /// bash -c／sh -c／eval 拆開來看；GIT_DIR、--git-dir／--work-tree、-c alias、xargs／find／python 這類包起來的 ⇒ opaque（擋）
     public static func calls(command: String, cwd: String) -> [PushCall] {
-        guard command.contains("push") else { return [] }
+        calls(command: command, cwd: cwd, depth: 0)
+    }
+
+    static func calls(command: String, cwd: String, depth: Int) -> [PushCall] {
+        guard command.contains("push") || command.contains("git") else { return [] }
         var dir = cwd, out: [PushCall] = []
         var seg: [String] = []
-        var vars = ProcessInfo.processInfo.environment
-        // $X、${X}：前面 X=… 設過的或環境變數；展不開的留著 $（check 會因為找不到 repo 而擋）
+        var stack: [String] = [], pushd: [String] = []
+        var gitEnv: String?                              // 前面設過 GIT_DIR／GIT_WORK_TREE ⇒ 之後的 push 看不出 repo
+        // 環境變數：hook 跟那個 shell 是同一個 claude 生的，大多一樣（CLAUDE_JOB_DIR⋯）；但 PWD／OLDPWD／CDPATH 是 hook 自己的、
+        // GIT_* 會改 git 看哪個 repo ⇒ 這幾個不信，展不開就留著 $（check 擋）。10-27 Sam 推 scratchpad/pubwork 沒被擋就是變數展得開、照常檢查
+        var vars = ProcessInfo.processInfo.environment.filter { k, _ in !["PWD", "OLDPWD", "CDPATH"].contains(k) && !k.hasPrefix("GIT_") }
         func expand(_ s: String) -> String {
             guard s.contains("$") else { return s }
             var r = s
@@ -97,40 +142,137 @@ public enum PushGuard {
             let e = (expand(p) as NSString).expandingTildeInPath
             return e.hasPrefix("/") ? (e as NSString).standardizingPath : ((base as NSString).appendingPathComponent(e) as NSString).standardizingPath
         }
+        func isGitEnv(_ k: String) -> Bool { k == "GIT_DIR" || k == "GIT_WORK_TREE" || k.hasPrefix("GIT_CONFIG") }
+        let keywords: Set<String> = ["do", "then", "else", "elif", "if", "while", "until", "{", "}", "!", "done", "fi",
+                                     "command", "time", "nohup", "exec", "sudo"]
         func handle(_ seg: [String]) {
             var t = seg[...]
-            while let f = t.first, f.contains("=") && !f.hasPrefix("-") && !f.hasPrefix("/") {               // FOO=bar
-                let kv = f.split(separator: "=", maxSplits: 1).map(String.init)
-                if kv.count == 2, kv[0].allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) { vars[kv[0]] = expand(kv[1]) }
-                t.removeFirst()
+            var local: String? = nil                     // 只對這一個指令的 GIT_DIR=… 前綴
+            func assignments(export: Bool) {
+                while let f = t.first, f.contains("="), !f.hasPrefix("-"), !f.hasPrefix("/") {               // FOO=bar
+                    let kv = f.split(separator: "=", maxSplits: 1).map(String.init)
+                    guard kv.count == 2, !kv[0].isEmpty, kv[0].allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else { break }
+                    vars[kv[0]] = expand(kv[1])
+                    if isGitEnv(kv[0]) { if export || t.count == 1 { gitEnv = kv[0] } else { local = kv[0] } }
+                    t.removeFirst()
+                }
             }
-            while let f = t.first, ["command", "env", "time", "nohup", "exec", "sudo"].contains(f) { t.removeFirst() }
+            // 控制字（迴圈、if、{ }、!）跟前綴指令剝掉，剩下的才是真正要跑的
+            while true {
+                assignments(export: false)
+                guard let f = t.first else { return }
+                if keywords.contains(f) { t.removeFirst(); continue }
+                if ["export", "declare", "typeset", "local", "readonly"].contains(f) {
+                    t.removeFirst(); while t.first?.hasPrefix("-") == true { t.removeFirst() }
+                    assignments(export: true); return
+                }
+                if f == "env" {
+                    t.removeFirst()
+                    if let o = t.first, o.hasPrefix("-") {                                   // env -C 目錄、env -i ⋯：不追了
+                        if mentionsPush(t.joined(separator: " ")) { out.append(PushCall(dir: dir, args: [], opaque: "env \(o) 包起來的 git push")) }
+                        return
+                    }
+                    continue
+                }
+                break
+            }
             guard let g = t.first else { return }
-            if g == "cd" { if t.count >= 2 { dir = resolve(t[t.startIndex + 1], from: dir) }; return }
-            guard g == "git" || g.hasSuffix("/git") else { return }
+            if g == "for" || g == "case" || g == "select" { return }                    // for d in ⋯：之後用到 $d 展不開 ⇒ 擋
+            if g == "cd" || g == "pushd" {
+                var rest = Array(t.dropFirst())
+                while let f = rest.first, f.hasPrefix("-"), f != "-" { rest.removeFirst() }   // cd -P／cd --
+                if g == "pushd" { pushd.append(dir) }
+                if let p = rest.first { dir = p == "-" ? "$OLDPWD" : resolve(p, from: dir) }
+                else { dir = g == "cd" ? (vars["HOME"] ?? "$HOME") : "$PUSHD" }
+                return
+            }
+            if g == "popd" { dir = pushd.popLast() ?? "$POPD"; return }
+            if shells.contains(g) {                                                   // bash -c "⋯"：拆開來看
+                var rest = Array(t.dropFirst())
+                while let f = rest.first, f.hasPrefix("-"), !(f.hasPrefix("-") && !f.hasPrefix("--") && f.contains("c")) { rest.removeFirst() }
+                if rest.count >= 2, rest[0].hasPrefix("-"), depth < 4 {
+                    out += calls(command: rest[1], cwd: dir, depth: depth + 1).map { c in
+                        var c = c
+                        if let k = gitEnv, c.opaque == nil { c.opaque = "前面設了 \(k)" }
+                        return c
+                    }
+                } else if mentionsPush(t.joined(separator: " ")) {
+                    out.append(PushCall(dir: dir, args: [], opaque: "\(g) 包起來的 git push"))
+                }
+                return
+            }
+            if g == "eval" {
+                if depth < 4 { out += calls(command: t.dropFirst().joined(separator: " "), cwd: dir, depth: depth + 1) }
+                return
+            }
+            guard g == "git" || g.hasSuffix("/git") else {
+                // xargs、find -exec、python -c、ssh、timeout⋯：參數裡有 git ⋯ push 就擋（看不出推哪裡）
+                if !textOnly.contains(g), mentionsPush(t.joined(separator: " ")) {
+                    out.append(PushCall(dir: dir, args: [], opaque: "\(g) 包起來的 git push"))
+                } else if t.contains(where: { ($0.contains("$(") || $0.contains("`")) && mentionsPush($0) }) {
+                    out.append(PushCall(dir: dir, args: [], opaque: "$( ) 裡的 git push"))
+                }
+                return
+            }
             t.removeFirst()
             var d = dir
+            var opaque: String? = local.map { "\($0)=… 指定了別的 repo" } ?? gitEnv.map { "前面設了 \($0)" }
+            var inline: [String: String] = [:]
             while let f = t.first, f.hasPrefix("-") {
                 t.removeFirst()
                 if f == "-C", let v = t.first { d = resolve(v, from: d); t.removeFirst() }
-                else if f == "-c", t.first != nil { t.removeFirst() }
+                else if f.hasPrefix("-C"), f.count > 2 { d = resolve(String(f.dropFirst(2)), from: d) }
+                else if f == "-c", let v = t.first {
+                    t.removeFirst()
+                    if v.lowercased().hasPrefix("alias."), let eq = v.firstIndex(of: "=") {
+                        inline[String(v[v.index(v.startIndex, offsetBy: 6)..<eq]).lowercased()] = String(v[v.index(after: eq)...])
+                    }
+                } else if f == "--git-dir" || f == "--work-tree" {
+                    if !t.isEmpty { t.removeFirst() }
+                    opaque = opaque ?? "git \(f) 指定了別的 repo"
+                } else if f.hasPrefix("--git-dir=") || f.hasPrefix("--work-tree=") {
+                    opaque = opaque ?? "git \(f.split(separator: "=")[0]) 指定了別的 repo"
+                }
             }
-            guard t.first == "push" else { return }
-            // 去掉轉向（2>&1、> log、>>x）
+            guard let sub = t.first else { return }
             var args: [String] = [], skip = false
-            for x in t.dropFirst() {
+            for x in t.dropFirst() {                                                  // 去掉轉向（2>&1、> log、>>x）
                 if skip { skip = false; continue }
                 if ["<", ">", ">>", "2>", "&>"].contains(x) { skip = true; continue }
                 if x.first.map({ $0 == "<" || $0 == ">" || $0.isNumber && x.dropFirst().first.map { $0 == ">" || $0 == "<" } == true }) == true || x.hasPrefix("&>") { continue }
                 args.append(x)
             }
-            out.append(PushCall(dir: d, args: args))
+            if sub == "push" { out.append(PushCall(dir: d, args: args, opaque: opaque)); return }
+            if let v = inline[sub.lowercased()] {
+                if v.contains("push") { out.append(PushCall(dir: d, args: args, opaque: "git -c alias.\(sub)=\(v)（inline alias 的 push）")) }
+                return
+            }
+            if !gitBuiltins.contains(sub), !sub.contains("$") { out.append(PushCall(dir: d, args: args, opaque: opaque, alias: sub)) }
         }
-        for tok in tokenize(command) {
-            if [";", "&&", "||", "|", "&"].contains(tok) { handle(seg); seg = [] } else { seg.append(tok) }
+        for tok in tokenize(command, parens: true) {
+            switch tok {
+            case ";", "&&", "||", "|", "&": handle(seg); seg = []
+            case "(": handle(seg); seg = []; stack.append(dir)                       // 子 shell：裡面的 cd 出來就不算
+            case ")": handle(seg); seg = []; dir = stack.popLast() ?? dir
+            default: seg.append(tok)
+            }
         }
         handle(seg)
         return out
+    }
+
+    /// alias 候選（不認得的 git 子指令）：查 git config alias.<名字>；跟 push 無關回 nil（不檢查）；
+    /// 就是 push ⇒ 換成真的 push 參數照常檢查；「!」開頭的 shell alias 或只是裡面有 push ⇒ opaque（擋）。不是 alias 候選的照原樣回
+    public static func resolve(_ c: PushCall, git: Git) -> PushCall? {
+        guard let a = c.alias else { return c }
+        let base = c.dir.contains("$") ? NSHomeDirectory() : c.dir                   // 資料夾看不出來：至少查得到全域 alias
+        let v = git(base, ["config", "--get", "alias.\(a)"]).out.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard v.contains("push") else { return nil }
+        let words = v.split(whereSeparator: \.isWhitespace).map(String.init)
+        if words.first == "push", !v.contains("!"), !v.contains(";"), !v.contains("&") {
+            return PushCall(dir: c.dir, args: Array(words.dropFirst()) + c.args, opaque: c.opaque)
+        }
+        return PushCall(dir: c.dir, args: c.args, opaque: c.opaque ?? "git \(a) 是 alias「\(v)」，裡面有 push")
     }
 
     // MARK: 檢查
@@ -214,6 +356,10 @@ public enum PushGuard {
     public static func check(_ c: PushCall, git: Git, keywords: [String], strict: [String], now: Date = Date()) -> PushEvent {
         let a = parse(c.args.map { $0 })
         var block: [String] = [], warn: [String] = [], secret = false
+        if let why = c.opaque {
+            return PushEvent(at: now, repo: (c.dir as NSString).lastPathComponent, dir: c.dir, refs: [], commits: 0, verdict: .block,
+                             reasons: ["保全看不出要推的是哪個 repo（\(why)）；請 cd 到實際路徑、直接寫 git push，不要包在別的指令裡，再推一次"])
+        }
         // 看不出在哪個 repo（路徑用了展不開的變數、或不是 git 資料夾）就擋：不能檢查的 push 不放行
         if c.dir.contains("$") || c.dir.contains("`") || git(c.dir, ["rev-parse", "--git-dir"]).code != 0 {
             return PushEvent(at: now, repo: (c.dir as NSString).lastPathComponent, dir: c.dir, refs: [], commits: 0, verdict: .block,
