@@ -29,6 +29,7 @@
     <Compile Include="..\..\Shared\CoolGuard.cs" Link="CoolGuard.cs" />
     <Compile Include="..\..\Shared\LoginOnce.cs" Link="LoginOnce.cs" />
     <Compile Include="..\..\Shared\ClaudeTrust.cs" Link="ClaudeTrust.cs" />
+    <Compile Include="..\..\Shared\ShellPath.cs" Link="ShellPath.cs" />
     <!-- W5 hook 端（orbit card／title／guard-push）：純邏輯都在 orbit\Core，HookCli 只讀寫 stdin／stdout -->
     <Compile Include="..\..\orbit\Core\*.cs" LinkBase="Hooks" />
     <Compile Include="..\..\orbit\HookCli.cs" Link="Hooks\HookCli.cs" />

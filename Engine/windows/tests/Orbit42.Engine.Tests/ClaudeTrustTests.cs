@@ -48,4 +48,32 @@ public sealed class ClaudeTrustTests : IDisposable
         Assert.Contains("讀不懂", ClaudeTrust.Ensure(Path.Combine(root, "other"), DateTime.UtcNow));
         Assert.Equal("{壞掉", File.ReadAllText(Cfg));                                            // 壞檔原樣
     }
+
+    [Fact] // T1210011003 追 Mac 5ce8b1c：sat new --cwd 指定的資料夾也標；家目錄不標；備份只留 5 份；讀回少了原本的鍵要報
+    public void EnsureAnyFolderSkipsHomePrunesBackups()
+    {
+        var home = Path.Combine(root, "home");
+        Directory.CreateDirectory(home);
+        File.WriteAllText(Cfg, """{"projects":{}}""");
+        Assert.Contains("家目錄", ClaudeTrust.Ensure(home, DateTime.UtcNow, home));
+        Assert.False(ClaudeTrust.IsTrusted(File.ReadAllText(Cfg), ClaudeTrust.Key(home)));
+        for (int i = 0; i < 7; i++) File.WriteAllText(Cfg + $".orbit42-bak-2026010{i}-000000", "{}");
+        var proj = Path.Combine(root, "某專案");                                                  // 不是 WorkDir 的任意資料夾
+        Assert.StartsWith("已替", ClaudeTrust.Ensure(proj, new DateTime(2026, 12, 10, 3, 0, 0, DateTimeKind.Utc), home));
+        Assert.True(ClaudeTrust.IsTrusted(File.ReadAllText(Cfg), ClaudeTrust.Key(proj)));
+        var baks = Directory.GetFiles(root, ".claude.json.orbit42-bak-*").Select(Path.GetFileName).OrderBy(f => f, StringComparer.Ordinal).ToList();
+        Assert.Equal(5, baks.Count);
+        Assert.Contains(baks, f => f!.StartsWith(".claude.json.orbit42-bak-202612"));               // 這次的備份留著、最舊的刪掉
+        Assert.DoesNotContain(".claude.json.orbit42-bak-20260100-000000", baks);
+    }
+
+    [Fact]
+    public void KeepsEverythingChecksTopKeysAndProjects()
+    {
+        const string o = """{"a":1,"projects":{"C:/x":{"hasTrustDialogAccepted":true}}}""";
+        Assert.True(ClaudeTrust.KeepsEverything(o, """{"a":1,"b":2,"projects":{"C:/x":{},"C:/y":{}}}"""));
+        Assert.False(ClaudeTrust.KeepsEverything(o, """{"projects":{"C:/x":{}}}"""));
+        Assert.False(ClaudeTrust.KeepsEverything(o, """{"a":1,"projects":{"C:/y":{}}}"""));
+        Assert.False(ClaudeTrust.KeepsEverything(o, "{壞"));
+    }
 }

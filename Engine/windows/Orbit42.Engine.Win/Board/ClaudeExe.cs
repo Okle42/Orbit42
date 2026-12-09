@@ -10,7 +10,8 @@ public static class ClaudeExe
         var h = BoardReader.DefaultHome;
         var native = Path.Combine(h, ".local", "bin", "claude.exe");
         if (File.Exists(native)) return (native, new());
-        var path = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        // T1210011003 追 Mac 6af2c4f：Windows 讀登錄檔最新的 Path（App 開著時才裝的也找得到）
+        var path = (OperatingSystem.IsWindows() ? ShellPath.Current() : Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
         foreach (var d in path)
         {
             var exe = Path.Combine(d, OperatingSystem.IsWindows() ? "claude.exe" : "claude");

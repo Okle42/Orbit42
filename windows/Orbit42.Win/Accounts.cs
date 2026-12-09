@@ -89,6 +89,7 @@ static class Accounts
             var psi = new ProcessStartInfo(Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe", $"/d /s /c \"{cmd}\"")
             { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
               StandardOutputEncoding = System.Text.Encoding.UTF8 };
+            psi.Environment["Path"] = ShellPath.Current();   // T1210011003 追 Mac 6af2c4f：剛裝好的 claude／npm 查得到（登錄檔重讀）
             foreach (var k in psi.Environment.Keys.Where(k => k == "CLAUDECODE" || k.StartsWith("CLAUDE_CODE_") && k != "CLAUDE_CODE_GIT_BASH_PATH").ToList()) psi.Environment.Remove(k);
             using var p = Process.Start(psi)!;
             var o = p.StandardOutput.ReadToEndAsync();

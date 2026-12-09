@@ -143,6 +143,7 @@ sealed class ConPty : IDisposable
     {
         var d = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables()) d[(string)e.Key] = (string?)e.Value ?? "";
+        d["Path"] = ShellPath.Current();          // T1210011003 追 Mac 6af2c4f：App 開著時才裝的 claude／npm 衛星也找得到
         // 在 Claude Code 裡開 Orbit42（測試）時，衛星的 claude 不要以為自己是子程序
         foreach (var k in d.Keys.Where(k => k == "CLAUDECODE" || k.StartsWith("CLAUDE_CODE_", StringComparison.Ordinal) && k != "CLAUDE_CODE_GIT_BASH_PATH").ToList()) d.Remove(k);
         if (extra != null) foreach (var (k, v) in extra) d[k] = v;

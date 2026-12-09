@@ -37,6 +37,7 @@
     <Compile Include="..\Shared\CoolGuard.cs" Link="CoolGuard.cs" />
     <Compile Include="..\Shared\LoginOnce.cs" Link="LoginOnce.cs" />
     <Compile Include="..\Shared\ClaudeTrust.cs" Link="ClaudeTrust.cs" />
+    <Compile Include="..\Shared\ShellPath.cs" Link="ShellPath.cs" />
     <!-- 11-02 P8：Orbit42的動作要用 hook 端已轉寫的 Peer（收件匣直送）、CaptainInbox（放行／事先放行）、Nickname、PushGuard：
          直接連原始檔（namespace Orbit42.Hooks；orbit.exe 那份是 internal，不會撞名） -->
     <Compile Include="..\orbit\Core\*.cs" LinkBase="Hooks" />

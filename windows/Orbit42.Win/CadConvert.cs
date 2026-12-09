@@ -41,7 +41,7 @@ static class CadConvert
             catch { }
         }
         if (hit == null)
-            foreach (var d in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var d in ShellPath.Current().Split(';', StringSplitOptions.RemoveEmptyEntries))
                 try { var f = Path.Combine(d.Trim(), "freecadcmd.exe"); if (File.Exists(f)) { hit = f; break; } } catch { }
         lock (gate) { tool = hit; looked = true; }
         return hit;
