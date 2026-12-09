@@ -8,6 +8,7 @@ import { h, Icon } from "./dom.js";
 import { Inbox, Permit, RunProgress, CaptainTaskState, inboxAgo, timeShort, nowSec } from "./core.js";
 import { KuboArt } from "../scene/builder.js";
 import { fileDrop } from "./panels.js";
+import { TalkPending } from "./talk.js";
 
 const tint = m => KuboArt.tint(m).css;
 const firstName = t => String(t ?? "").split("-")[0] || String(t ?? "");
@@ -263,13 +264,13 @@ function CaptainPanel({ captain, busy, thread, tasks, onSend, onFocus, person, o
   const name = captain ? firstName(captain.title) || "秘書" : "秘書";
   const thinking = captain?.column === "active";
   const shown = st.showReports ? thread : thread.filter(l => l.role !== "report" && l.role !== "tool");
-  // 秘書那邊出現了剛送的話：拿掉「送出中」
-  if (st.pending && (thread.some(l => l.role === "kang" && l.text === st.pending.text) || nowSec() - st.pending.at > 180)) st.pending = null;
+  // 剛送的話：對方 transcript 出現了（去前綴、contains 比對）或逾時就拿掉；送達與否由 C# 的 talkSent 標（office.js → TalkPending.ack）
+  st.pending = TalkPending.settle(st.pending, thread, nowSec());
   const send = () => {
     const t = Inbox.message(st.text);
     if (!t || busy) return;
-    st.text = ""; st.pending = { text: t, at: nowSec() };
-    onSend(t);
+    st.text = ""; st.pending = TalkPending.start(t, nowSec(), `talk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`);
+    onSend(t, st.pending.id);
   };
   const head = h("div.row.cp-head",
     person ? h("button.plain", { title: "回到秘書對話", "aria-label": "回到秘書對話", on: { click: onBack } }, Icon("chevron.backward", 14)) : null,
@@ -293,7 +294,7 @@ function CaptainPanel({ captain, busy, thread, tasks, onSend, onFocus, person, o
   if (!shown.length && !st.pending) sc.append(h("div.caption.sec", { style: { padding: "8px 0" } },
     person ? "讀取對話中⋯（還沒有對話的話，在下面打一句話給它）" : !captain ? "還沒有秘書。在下面打一句話，Orbit42會開一個秘書來接。" : "還沒有對話。在下面打一句話交給秘書。"));
   for (const l of shown) sc.append(CaptainBubble(l, person ? name : "秘書"));
-  if (st.pending) sc.append(CaptainBubble({ id: "pending", at: st.pending.at, role: "kang", text: st.pending.text, via: "送出中⋯" }, name));
+  if (st.pending) sc.append(CaptainBubble({ id: "pending", at: st.pending.at, role: "kang", text: st.pending.text, via: TalkPending.label(st.pending) }, name));
   requestAnimationFrame(() => { sc.scrollTop = sc.scrollHeight; });
   parts.push(sc);
   if (tasks.length) {
@@ -327,6 +328,10 @@ function CaptainPanel({ captain, busy, thread, tasks, onSend, onFocus, person, o
     rerender();
   });
   function rerender() { panel.replaceWith(CaptainPanel({ captain, busy, thread, tasks, onSend, onFocus, person, onBack, onJump, runs, st, captainModelTitle, paths })); }
+  // 不靠 thread 變化：到期自己重畫一次（逾時、沒送出的氣泡都會消失）；只留最新一次畫的計時器
+  clearTimeout(st.timer); st.timer = null;
+  const wait = TalkPending.nextCheck(st.pending, nowSec());
+  if (wait != null) st.timer = setTimeout(() => { st.timer = null; if (panel.isConnected) rerender(); }, wait * 1000 + 50);
   return panel;
 }
 

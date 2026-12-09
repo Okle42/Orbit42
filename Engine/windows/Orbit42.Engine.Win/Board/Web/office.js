@@ -14,6 +14,7 @@ import { h, replace } from "./ui/dom.js";
 import { Mood, AttentionSummary, TowerIndex, Inbox, OfficeLighting, WeatherSite, TowerThemeTitle, cityAlerts, nowSec } from "./ui/core.js";
 import { AttentionBar, FloorRail, Controls, WeatherPlaces, HoverCard, AnswerCard, GuardHover, GuardCard, B1BoardCard, CityCard, CityHoverCard, showMenu } from "./ui/panels.js";
 import { InboxPanel, Store } from "./ui/inbox.js";
+import { TalkPending } from "./ui/talk.js";
 import { OfficeSCNView } from "./ui/sceneview.js";
 import { OfficeDemo } from "./ui/demo.js";
 
@@ -406,21 +407,21 @@ function inbox(close) {
       render();
     },
     onJump: jump, onFocus: id => focusAttention([id], false),
-    onCaptain: text => {
+    onCaptain: (text, talkId) => {
       if (demoMode || !host) { toast(`測試：不交給秘書「${text}」`); return; }
-      S.captainBusy = true; send("askCaptain", { text }); renderInbox();
+      S.captainBusy = true; send("askCaptain", { text, talkId }); renderInbox();
     },
     onClose: close, captainBusy: S.captainBusy || !!d.captainBusy,
     thread: demo ? demo.captainThread() : d.captainThread ?? [],
     tasks: demo ? demo.captainTasks : d.captainTasks ?? [],
     person: S.talkingTo ? c.find(x => x.id === S.talkingTo) ?? null : null,
     personThread: demo ? demo.personThread() : d.sessionThread ?? [],
-    onPersonSend: text => {
+    onPersonSend: (text, talkId) => {
       const p = S.talkingTo ? c.find(x => x.id === S.talkingTo) : null;
-      if (!p) return;
+      if (!p) { talkSent(talkId, false); return; }
       if (demoMode || !host) { toast(`測試：不送出「${text}」`); return; }
       S.answered[p.sessionId] = nowSec();
-      send("answer", { id: p.id, sessionId: p.sessionId, text });
+      send("answer", { id: p.id, sessionId: p.sessionId, text, talkId });
     },
     onBack: () => { talk(null); render(); }, runs: d.runs ?? [], captainModelTitle: d.captainModelTitle ?? "Opus 5.5", paths,
   });
@@ -509,6 +510,17 @@ addEventListener("resize", () => { const w = innerWidth >= 1300; if (w !== S.wid
 
 // MARK: - C# 的訊息
 
+/** 對話窗格剛送的那句：C# 送完回 talkSent ⇒ 標已送達／沒送出（沒送出就把字放回輸入框）。T1209201941 */
+function talkSent(talkId, ok) {
+  if (!talkId) return;
+  for (const [k, st] of store.m) {
+    if (!k.startsWith("talk:") || st.pending?.id !== talkId) continue;
+    if (!ok && !(st.text ?? "").trim()) st.text = st.pending.text;
+    st.pending = TalkPending.ack(st.pending, ok, nowSec());
+    renderInbox();
+  }
+}
+
 function onMessage(m) {
   if (!m || typeof m !== "object") return;
   switch (m.type) {
@@ -517,6 +529,7 @@ function onMessage(m) {
     case "visible": view.setHostVisible(m.visible !== false); break;       // 視窗被蓋住／縮小（C# 另外通知）
     case "toast": toast(String(m.text ?? "")); if (m.captainDone) { S.captainBusy = false; renderInbox(); } break;
     case "captainBusy": S.captainBusy = !!m.busy; renderInbox(); break;
+    case "talkSent": talkSent(m.talkId, !!m.ok); break;
     case "b1Posts": S.b1Posts = m.posts ?? []; renderOverlay(); break;
     case "weatherResults": S.weatherResults = m.results ?? []; S.weatherNote = m.note ?? null; renderBar(); break;
     case "dropPaths": { const r = dropWaiters.get(m.key); if (r) { dropWaiters.delete(m.key); r(m.paths ?? []); } break; }

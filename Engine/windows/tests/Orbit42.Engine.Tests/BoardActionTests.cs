@@ -258,6 +258,17 @@ public sealed class BoardActionTests : IDisposable
     public void BoardTextStripsOldAndNewRules(string tail) =>
         Assert.Equal("修球", CaptainThread.BoardTextOf(CaptainThread.BoardPrefix + "修球\n" + tail));
 
+    [Theory] // T1209201941：對話窗格的氣泡「已送達／沒送出」照 Answer／AskCaptain 回的字判
+    [InlineData("已送進「Orbit42」", true)]
+    [InlineData("已送給「Orbit42」", true)]
+    [InlineData("已交給秘書", true)]
+    [InlineData("已拷貝到剪貼簿；找不到那個視窗，請自己切過去貼上。", false)]
+    [InlineData("已拷貝，並跳到那個視窗；貼上後按 Enter。", false)]
+    [InlineData("送不到秘書：timeout", false)]
+    [InlineData("秘書剛開，還在暖機；過半分鐘再送一次", false)]
+    [InlineData(null, false)]
+    public void DeliveredOnlyWhenReallySent(string? msg, bool ok) => Assert.Equal(ok, BoardActions.Delivered(msg));
+
     [Fact]
     public void AskCaptainWithALiveCaptainSendsDirectly()
     {

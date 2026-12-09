@@ -200,6 +200,11 @@ static class BoardActions
         return new(false, FocusWindow(c) ? "已拷貝，並跳到那個視窗；貼上後按 Enter。" : "已拷貝到剪貼簿；找不到那個視窗，請自己切過去貼上。");
     }
 
+    /// Answer／AskCaptain 回的字算不算「送到了」：打進終端機（已送進）、直送對方 session（已送給）、交給秘書（已交給秘書）。
+    /// 拷貝到剪貼簿、找不到人、秘書暖機中都不算（對話窗格的氣泡改「沒送出」、字放回輸入框；T1209201941）
+    public static bool Delivered(string? msg) =>
+        msg is { } s && (s.StartsWith("已送進", StringComparison.Ordinal) || s.StartsWith("已送給", StringComparison.Ordinal) || s.StartsWith("已交給秘書", StringComparison.Ordinal));
+
     /// 3D 辦公室直接回答：先打字送進輸入框（TermSend）；打不進去就走看板直送（Peer，跟派工同一條），兩條都不通才退回拷貝。
     /// 不先動剪貼簿（Mac 10-18：蓋掉他的剪貼簿）
     public static string Answer(BoardCard c, string text, DateTime? now = null)

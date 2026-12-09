@@ -798,6 +798,14 @@ sealed class BoardForm : Form
         Post(o);
     }
 
+    /// 對話窗格送的那句（帶 talkId）送完了：告訴網頁標「已送達」或「沒送出」，不用等對方 transcript 出現同一句（T1209201941）
+    /// m 是 WebView 傳來的 JsonElement：Run 完才用，先把 talkId 取出來
+    void PostTalkSent(JsonElement m, string? msg)
+    {
+        if (Str(m, "talkId") is not { Length: > 0 } id) return;
+        Post(new System.Text.Json.Nodes.JsonObject { ["type"] = "talkSent", ["talkId"] = id, ["ok"] = BoardActions.Delivered(msg) });
+    }
+
     /// 背景跑（打字進終端機、送收件匣、開 session 會等），做完回 UI 執行緒
     void Run<T>(Func<T> work, Action<T> done) =>
         Task.Run(work).ContinueWith(t =>
@@ -822,9 +830,9 @@ sealed class BoardForm : Form
             case "answer":
             {
                 var text = Str(m, "text") ?? "";
-                if (CardOf(m) is not { } c || text.Trim().Length == 0) { PostToast("找不到這張卡片（可能剛結束）"); return; }
-                if (DemoCard(c)) { PostToast($"示範資料：不送出（{text.Length} 字）"); return; }
-                Run(() => BoardActions.Answer(c, text), msg => { PostToast(msg ?? ""); Refresh_(); });
+                if (CardOf(m) is not { } c || text.Trim().Length == 0) { PostToast("找不到這張卡片（可能剛結束）"); PostTalkSent(m, null); return; }
+                if (DemoCard(c)) { PostToast($"示範資料：不送出（{text.Length} 字）"); PostTalkSent(m, null); return; }
+                Run(() => BoardActions.Answer(c, text), msg => { PostToast(msg ?? ""); PostTalkSent(m, msg); Refresh_(); });
                 return;
             }
             case "permit":
@@ -848,7 +856,7 @@ sealed class BoardForm : Form
             case "askCaptain":
             {
                 var text = Str(m, "text") ?? "";
-                if (BoardWindowTestMode) { PostToast("測試：不交給秘書", captainDone: true); return; }
+                if (BoardWindowTestMode) { PostToast("測試：不交給秘書", captainDone: true); PostTalkSent(m, null); return; }
                 captainBusy = true;
                 Post(new System.Text.Json.Nodes.JsonObject { ["type"] = "captainBusy", ["busy"] = true });
                 Run(() => BoardActions.AskCaptain(text), msg =>
@@ -856,6 +864,7 @@ sealed class BoardForm : Form
                     captainBusy = false;
                     BoardHistory.Append(new Dictionary<string, string> { ["ev"] = "tocaptain", ["text"] = text });
                     PostToast(msg ?? "送不到秘書", captainDone: true);
+                    PostTalkSent(m, msg);
                     Refresh_();
                 });
                 return;
