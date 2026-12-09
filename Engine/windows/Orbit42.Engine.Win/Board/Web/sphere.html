@@ -3061,11 +3061,11 @@ canvas.addEventListener("pointermove", e => {
 // 11-26 衛星右鍵選單（放行、派工、退回⋯；原生端彈 NSMenu，平常看不到）。手機沒有
 canvas.addEventListener("contextmenu", e => {
   const s = moonAt(e) ? null : satAt(e); if (!s?.c?.sessionId || PHONE) return;
-  e.preventDefault(); post({ action: "cardMenu", sessionId: s.c.sessionId });
+  e.preventDefault(); post({ action: "cardMenu", sessionId: s.c.sessionId, x: e.clientX, y: e.clientY });
 });
 $("teamRows").addEventListener("contextmenu", e => {
   const row = e.target.closest(".row"), c = row && (data.team || [])[+row.dataset.i]; if (!c?.sessionId || PHONE) return;
-  e.preventDefault(); post({ action: "cardMenu", sessionId: c.sessionId });
+  e.preventDefault(); post({ action: "cardMenu", sessionId: c.sessionId, x: e.clientX, y: e.clientY });   // T1210：滑鼠不在視窗裡（自動化、鍵盤叫出）時原生端照這個位置開
 });
 let holdTimer = null, listening = false, heard = "", heardFinal = null, heardDone = false;
 canvas.addEventListener("pointerdown", e => {

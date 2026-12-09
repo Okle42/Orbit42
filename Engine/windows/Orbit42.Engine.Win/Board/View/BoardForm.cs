@@ -443,8 +443,8 @@ sealed class BoardForm : Form
             // T1210010827：大樓卡片上的動作搬到衛星右鍵（Mac CardMenu.swift）
             case "cardMenu":
             {
-                if (Card() is not { } c) { Say("這個 session 已經不在了"); return; }
-                ShowCardMenu(c);
+                if (Card() is not { } c) { Log.Note($"BOARD cardMenu no card sid={Str(m, "sessionId")}"); Say("這個 session 已經不在了"); return; }
+                ShowCardMenu(c, PagePoint(m));
                 return;
             }
             // T1210010827：工具列「新任務⋯」搬到球體的「＋新衛星」（Mac 同一個 action）
@@ -471,7 +471,10 @@ sealed class BoardForm : Form
     }
 
     /// 衛星右鍵：放行、派工給它⋯、退回並補指示⋯、丟回待辦⋯、重新審核、拷貝 Session ID（項目見 CardMenu.Items）
-    void ShowCardMenu(BoardCard c)
+    /// T1210 Surface：背景秘書 Jade 右鍵沒選單（log 有 cardMenu、沒有「session 不在了」⇒ 卡片有找到、選單開了又被收掉）。
+    /// ToolStripDropDown 在 Orbit42 不是前景程式時一開就被系統關掉（剛關設定窗、焦點在別的程式、或從自動化送右鍵）；
+    /// 一般衛星那次剛開過衛星視窗、Orbit42 在前景所以正常。⇒ 開之前先拿前景、選單掛在主視窗上；滑鼠不在視窗裡就用網頁給的列座標。
+    void ShowCardMenu(BoardCard c, Point? page = null)
     {
         var menu = new ContextMenuStrip { ShowImageMargin = false, RenderMode = ToolStripRenderMode.System };
         foreach (var it in CardMenu.Items(c, Reviewer.Shared.IsRunning(c.SessionId)))
@@ -482,8 +485,25 @@ sealed class BoardForm : Form
             mi.Click += (_, _) => BeginInvoke(() => CardAction(id, c));     // 等選單收掉再開對話框
             menu.Items.Add(mi);
         }
-        menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
-        menu.Show(Cursor.Position);
+        var sid = c.SessionId[..Math.Min(8, c.SessionId.Length)];
+        menu.Opened += (_, _) => Log.Note($"BOARD cardMenu opened {sid}");
+        menu.Closed += (_, e) => { Log.Note($"BOARD cardMenu closed {sid} {e.CloseReason}"); BeginInvoke(menu.Dispose); };
+        var cur = Cursor.Position;
+        var at = page is { } pg && !RectangleToScreen(ClientRectangle).Contains(cur) ? pg : cur;
+        var top = TopLevelControl as Form ?? this;            // Orbit42 把看板嵌在主視窗裡：前景看最外層那個視窗
+        bool fg = GetForegroundWindow() == top.Handle;
+        if (!fg) { top.Activate(); SetForegroundWindow(top.Handle); }
+        Log.Note($"BOARD cardMenu show {sid} kind={c.Kind ?? "-"} captain={c.Captain} fg={fg} at={at.X},{at.Y}{(at == cur ? "" : " (page)")}");
+        menu.Show(this, PointToClient(at));
+    }
+
+    /// 網頁送來的右鍵位置（CSS px，球體網頁左上角為原點）→ 螢幕座標；沒帶就 null
+    Point? PagePoint(JsonElement m)
+    {
+        if (sphere?.View is not { } v) return null;
+        if (!m.TryGetProperty("x", out var xe) || !m.TryGetProperty("y", out var ye) || xe.ValueKind != JsonValueKind.Number || ye.ValueKind != JsonValueKind.Number) return null;
+        double k = v.DeviceDpi / 96.0;
+        return v.PointToScreen(new Point((int)Math.Round(xe.GetDouble() * k), (int)Math.Round(ye.GetDouble() * k)));
     }
 
     void CardAction(string id, BoardCard c)
