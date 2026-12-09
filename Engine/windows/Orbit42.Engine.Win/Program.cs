@@ -14,11 +14,8 @@ namespace Orbit42;
 ///   Orbit42Agent.exe --install-autostart | --uninstall-autostart     HKCU Run
 ///   Orbit42Agent.exe --status
 ///   Orbit42Agent.exe --board-dump                Orbit42看板目前的卡片（JSON，唯讀，不開視窗；比照 Mac 的 --board-dump）
-///   Orbit42Agent.exe --city-dump                 跑一輪城市資料來源，印出真實的 CityState（磁碟、雲端、主機、防火牆⋯；唯讀）
-///   Orbit42Agent.exe --office-dump [--board-demo]   推給 3D 網頁的 office2 JSON（唯讀：不寫名冊、不呼叫 claude）
-///   Orbit42Agent.exe --board-window [--board-demo] [--board-tower|--board-cards] [--size 820x700] [--shot a.png [--exit-after-shot]] [--topmost]
-///                                                只開Orbit42視窗（不開 pipe、不發光，比照 Mac）；--board-demo 用固定的示範卡片（截圖驗收）；
-///                                                --board-tower 一開就看 3D 大樓（W6，WebView2）
+///   Orbit42Agent.exe --board-window [--board-demo] [--size 820x700] [--shot a.png [--exit-after-shot]] [--topmost]
+///                                                只開 Orbit42 球體視窗（不開 pipe、不發光，比照 Mac）；--board-demo 用固定的示範卡片（截圖驗收）
 ///   Orbit42Agent.exe --term-send <sessionId|pid> <字>|--b64 X|--text-file F [--no-enter]|--keys down,enter   把字打進那個 Claude Code（TermSend）
 ///   Orbit42Agent.exe --term-idle <sessionId|pid> [--key-idle 秒]   現在能不能送（結束碼 0＝能）
 /// W0 debugging:
@@ -50,7 +47,6 @@ static class Program
             case "--install-autostart": return Report(() => { Installer.SetAutostart(true, self); return "on"; });
             case "--uninstall-autostart": return Report(() => { Installer.SetAutostart(false, self); return "off"; });
             case "--board-dump": return BoardDump();
-            case "--city-dump" or "--office-dump": return OfficeCli.Run(args);
             case "--term-inject": return TermSend.InjectMain(args);
             case "--term-send" or "--term-idle": return TermCli(args);
             case "--board-window" or "--board-demo": return BoardWindow(args);
@@ -155,8 +151,7 @@ static class Program
         if (Arg("--size") is { } sz && sz.Split('x') is [var w, var h] && int.TryParse(w, out var wi) && int.TryParse(h, out var hi)) size = new Size(wi, hi);
         var opt = new BoardForm.Options(
             Demo: args.Contains("--board-demo") || Environment.GetEnvironmentVariable("ORBIT_BOARD_DEMO") is "1",
-            Size: size, Shot: Arg("--shot"), ExitAfterShot: args.Contains("--exit-after-shot"), TopMost: args.Contains("--topmost"),
-            Tower: args.Contains("--board-tower") ? true : args.Contains("--board-cards") ? false : null);
+            Size: size, Shot: Arg("--shot"), ExitAfterShot: args.Contains("--exit-after-shot"), TopMost: args.Contains("--topmost"));
         CatchUiErrors(boardOnly: true);
         ApplicationConfiguration.Initialize();
         Application.Run(new BoardForm(opt));
@@ -171,7 +166,7 @@ static class Program
         Application.ThreadException += (_, e) =>
         {
             var st = e.Exception.StackTrace ?? "";
-            bool board = boardOnly || new[] { "BoardForm", "IslandCardView", "IslandArt", "KuboArt", "UsageBar", "ViewSwitch", "OfficeHost", "WebView2" }.Any(st.Contains);
+            bool board = boardOnly || new[] { "BoardForm", "SphereHost", "AskFloatHost", "WebView2" }.Any(st.Contains);
             Log.Note($"UI exception board={board}: {e.Exception}");
             OrbitEmbed.UiError?.Invoke(e.Exception);          // T1202175425 B：Orbit42 記成當機回報
             if (board) BoardForm.CloseAfterError();

@@ -83,7 +83,6 @@ public class BoardReaderTests : IDisposable
         var cards = reader.Cards(reader.Read(), DateTime.UtcNow).ToDictionary(c => c.SessionId);
         Assert.Equal("Alex-Windows 實測", cards["S5"].Name);
         Assert.Equal("Bella", cards["S6"].Name);
-        Assert.Equal(("Alex", "Windows 實測"), OfficeNames.Assign(cards.Values)[cards["S5"].Id]);
     }
 
     [Fact] // 增量讀 cwd：第二次只讀新增的行，沒寫完的半行等下次

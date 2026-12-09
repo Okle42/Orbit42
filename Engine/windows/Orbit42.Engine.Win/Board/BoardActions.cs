@@ -70,7 +70,7 @@ public static class Tools
 {
     /// claude 在哪（同 DecorRunner.claude：原生 claude.exe、PATH、npm 全域包著的 claude.exe）
     public static (string exe, List<string> pre)? Claude() =>
-        Environment.GetEnvironmentVariable("ORBIT_CLAUDE_EXE") is { Length: > 0 } x ? (x, new()) : DecorRunner.claude();
+        Environment.GetEnvironmentVariable("ORBIT_CLAUDE_EXE") is { Length: > 0 } x ? (x, new()) : ClaudeExe.Find();
 
     /// 跑一個指令，等它結束（呼叫端自己放在背景執行緒）
     public static (int code, string @out, string err) Run(string exe, IEnumerable<string> args, string? cwd = null, IReadOnlyDictionary<string, string>? env = null,

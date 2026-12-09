@@ -124,7 +124,7 @@ sealed class MorningService : IDisposable
     /// claude -p（prompt 從 stdin 送）；失敗回 null。ORBIT_REVIEWER=1：orbit hook 早退（不上看板、不發光）
     static string? Claude(List<string> args, string stdin, int timeoutSec)
     {
-        if (DecorRunner.claude() is not { } c) { Log.Note("MORNING 找不到 claude"); return null; }
+        if (ClaudeExe.Find() is not { } c) { Log.Note("MORNING 找不到 claude"); return null; }
         try
         {
             var cwd = Path.Combine(Path.GetTempPath(), "orbit42-morning"); Directory.CreateDirectory(cwd);

@@ -301,6 +301,54 @@ public sealed class BoardActionTests : IDisposable
         Assert.Contains("使用者交辦的第一件事：做報表", CaptainLaunch.Bootstrap("C:/x/orbit.exe", "做報表"));
     }
 
+    // MARK: T1210010827 拆掉 3D 辦公室後搬家的動作
+
+    [Fact] // 衛星右鍵（Mac CardMenu.swift）：待審才有放行、秘書不能派工給它、審核中不能再審、沒動靜的不能審
+    public void CardMenuMatchesMac()
+    {
+        static List<string> Ids(BoardCard c, bool reviewing = false) => CardMenu.Items(c, reviewing).Select(i => i.Id).ToList();
+        var review = new BoardCard { SessionId = "s1", Column = BoardColumn.Review, LastActivity = DateTime.UtcNow };
+        Assert.Equal(new[] { "approve", "dispatch", "sendBack", "park", "review", "-", "copyId" }, Ids(review));
+        var captain = new BoardCard { SessionId = "s2", Column = BoardColumn.Active, Captain = true, LastActivity = DateTime.UtcNow };
+        Assert.Equal(new[] { "sendBack", "park", "review", "-", "copyId" }, Ids(captain));
+        Assert.Equal("拷貝 Session ID", CardMenu.Items(review, false).Last().Title);
+        var busy = CardMenu.Items(review, reviewing: true).Single(i => i.Id == CardMenu.Review);
+        Assert.False(busy.Enabled);
+        Assert.Equal("審核中⋯", busy.Title);
+        var idle = new BoardCard { SessionId = "s3", Column = BoardColumn.Done, LastActivity = null };
+        Assert.False(CardMenu.Items(idle, false).Single(i => i.Id == CardMenu.Review).Enabled);
+    }
+
+    [Fact] // 設定窗「保全」：巡邏開關沿用大樓時代的鍵、立即掃描沒腳本時說原因、放行一次寫進 push 放行清單
+    public void GuardServiceActions()
+    {
+        Environment.SetEnvironmentVariable("ORBIT_PREFS", Path.Combine(root, "prefs.json"));
+        Assert.False(GuardService.PatrolOn);
+        GuardService.PatrolOn = true;
+        Assert.True(BoardPrefs.Bool("office.guardPatrol", false));
+        Assert.Equal("測試模式不掃描真的網路", GuardService.ScanNow(testMode: true));
+        Environment.SetEnvironmentVariable("ORBIT_WIFIWATCH_SCRIPT", Path.Combine(root, "nope.ps1"));
+        Assert.Contains("沒有 Wi-Fi 掃描腳本", GuardService.ScanNow(testMode: false));
+        GuardService.Patrol(official: true);                           // 沒腳本：到時間也不掃
+        Assert.False(GuardService.Scanning);
+        var blocked = new GuardPushEvent { Dir = @"C:\repo", Head = "abc123", Repo = "me/repo", Verdict = GuardPushEvent.PushVerdict.block };
+        Assert.Contains("已放行一次：me/repo", GuardService.AllowOnce(blocked));
+        Assert.Single(PushGuard.Allows(), a => a.Dir == @"C:\repo" && a.Head == "abc123");
+        Assert.Equal("這筆紀錄沒有 commit，放行不了", GuardService.AllowOnce(blocked with { Head = null }));
+    }
+
+    [Fact] // pushes.jsonl 的路徑跟大樓時代一樣（SupportDir\board\guard），24 小時前的不算
+    public void GuardRecentPushes()
+    {
+        var now = new DateTime(2026, 12, 10, 1, 0, 0, DateTimeKind.Utc);
+        var data = """{"at":"2026-12-10T00:30:00Z","repo":"a/b","dir":"C:\\x","verdict":"block","head":"h1","secret":true}""" + "\n"
+                 + """{"at":"2026-12-08T00:30:00Z","repo":"old","dir":"C:\\y","verdict":"ok"}""" + "\n" + "壞掉的一行\n";
+        var xs = GuardSource.recentPushes(data, now.AddDays(-1));
+        Assert.Single(xs);
+        Assert.True(xs[0].Secret);
+        Assert.EndsWith(Path.Combine("board", "guard", "pushes.jsonl"), GuardPaths.pushes);
+    }
+
     // MARK: 設定、ctx 收尾、保全巡邏
 
     [Fact]
@@ -499,10 +547,6 @@ public sealed class BoardActionTests : IDisposable
         var c2 = Board.Build(new[] { s }, new Dictionary<string, TranscriptInfo> { ["sid-x"] = t }, new Dictionary<int, WorkState>(), Array.Empty<TeamConfig>(),
                              Array.Empty<TeamMessage>(), late, "/h", _ => false).Single();
         Assert.Equal((BoardColumn.Active, "交辦中，等子 agent 回來"), (c2.Column, c2.Reason));
-        // office2 的 card 跟 Mac 同形狀
-        var j = CardMirror.Of(c);
-        Assert.Equal("delegating", j["activity"]!.GetValue<string>());
-        Assert.Equal(15, j["tokens"]!["input"]!.GetValue<long>() + j["tokens"]!["output"]!.GetValue<long>());
     }
 
     [Fact]

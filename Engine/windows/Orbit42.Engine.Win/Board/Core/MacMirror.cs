@@ -84,7 +84,6 @@ public static class MacMirror
             case decimal m: return JsonValue.Create(R((double)m, 1e6));
             case int or long or short or byte or sbyte or uint or ushort or ulong: return JsonValue.Create(Convert.ToInt64(v));
             case JsonNode n: return n.DeepClone();
-            case BoardCard bc: return CardMirror.Of(bc);          // Windows 的 BoardCard 欄位跟 Mac 不完全一樣：照 Mac 的 28 個欄位寫
         }
         var t = v.GetType();
         if (v is IDictionary dict)

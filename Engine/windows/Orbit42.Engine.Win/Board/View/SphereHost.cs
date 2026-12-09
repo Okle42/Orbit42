@@ -46,7 +46,7 @@ sealed class SphereHost : IDisposable
         started = true;
         try
         {
-            var folder = OfficeHost.WebFolder() is { } f && File.Exists(Path.Combine(f, "sphere.html")) ? f
+            var folder = WebRuntime.Folder() is { } f && File.Exists(Path.Combine(f, "sphere.html")) ? f
                        : throw new FileNotFoundException("sphere.html 不在 Web\\ 也不在內嵌資源");
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Wire.SupportDir, "WebView2"));
             if (disposed) return;
@@ -72,7 +72,7 @@ sealed class SphereHost : IDisposable
             {
                 if (!e.IsSuccess && !ready && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) Fail($"sphere.html 載入失敗：{e.WebErrorStatus}");
             };
-            Log.Note($"SPHERE start runtime={OfficeHost.RuntimeVersion} folder={folder} test={testMode}");
+            Log.Note($"SPHERE start runtime={WebRuntime.Version} folder={folder} test={testMode}");
             // 11-23 Orbit42：多帶 ?orbit=1（顯示 Orbit42 才有的按鈕：＋新衛星、全螢幕、帳號）
             if (OrbitEmbed.Active) OrbitEmbed.Sphere = this;
             core.Navigate(OrbitEmbed.Active ? $"https://{HostName}/sphere.html?orbit=1" : $"https://{HostName}/sphere.html");

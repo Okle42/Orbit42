@@ -7,7 +7,7 @@ using Microsoft.Win32;
 
 namespace Orbit42;
 
-/// Settings window, same structure as the Mac SettingsPanel: pages 「光暈」 and 「一般」, everything applies the
+/// Settings window, same structure as the Mac SettingsPanel: pages 「光暈」, 「一般」 and 「保全」, everything applies the
 /// moment you change it. Created on demand and disposed on close (the agent stays small while nobody looks).
 /// Follows the Windows app theme (dark/light) when it opens.
 sealed class SettingsWindow : Form
@@ -43,8 +43,8 @@ sealed class SettingsWindow : Form
     bool syncing;                                          // updating controls from settings: don't write back
     bool autostartOn = Installer.Autostart() != null;      // the registry, read on open and after a change (not per slider tick)
 
-    readonly RadioButton tabGlow, tabGeneral;
-    readonly Panel glowPage, generalPage;
+    readonly RadioButton tabGlow, tabGeneral, tabGuard;
+    readonly Panel glowPage, generalPage, guardPage;
     readonly GlowPreview[] previews = new GlowPreview[3];
     readonly Toggle[] switches = new Toggle[3];
     readonly Label[] names = new Label[3];
@@ -52,7 +52,13 @@ sealed class SettingsWindow : Form
     readonly Button colorButton, reset;
     readonly ComboBox style;
     readonly (TrackBar bar, Label value)[] sliders = new (TrackBar, Label)[3];
-    readonly CheckBox autoArrange, autostart;
+    readonly CheckBox autoArrange, autostart, review, wrapUp, patrol;
+    readonly ComboBox ctxLimit;
+    readonly Label guardSummary, guardPushTitle, guardNote;
+    readonly ListView pushList;
+    readonly Button scanNow, allowOnce;
+    readonly System.Windows.Forms.Timer guardTick = new() { Interval = 5000 };
+    List<GuardPushEvent> pushShown = new();
     readonly RadioButton inward, outward;
     readonly Font bold;
 
@@ -75,12 +81,15 @@ sealed class SettingsWindow : Form
         // page switcher: two flat toggle buttons, like the Mac toolbar tabs
         tabGlow = Tab("光暈", 20);
         tabGeneral = Tab("一般", 110);
+        tabGuard = Tab("保全", 200);
         Controls.Add(new Panel { Bounds = new Rectangle(0, 52, 680, 1), BackColor = th.Border });
 
         glowPage = new Panel { Bounds = new Rectangle(0, 53, 680, 567), BackColor = th.Back };
         generalPage = new Panel { Bounds = glowPage.Bounds, BackColor = th.Back, Visible = false };
+        guardPage = new Panel { Bounds = glowPage.Bounds, BackColor = th.Back, Visible = false };
         Controls.Add(glowPage);
         Controls.Add(generalPage);
+        Controls.Add(guardPage);
 
         // 光暈: three live preview cards side by side (click one to tune it below)
         for (int i = 0; i < 3; i++)
@@ -181,6 +190,54 @@ sealed class SettingsWindow : Form
         };
         generalPage.Controls.Add(open);
 
+        // T1210010827：拆掉 Orbit42 視窗的卡片工具列後，AI 審核／自動收尾／ctx 門檻搬到這裡
+        generalPage.Controls.Add(new Panel { Bounds = new Rectangle(20, 266, 640, 1), BackColor = th.Border });
+        review = Check("AI 審核", 282);
+        review.CheckedChanged += (_, _) => { if (!syncing) Reviewer.Shared.Enabled = review.Checked; };
+        generalPage.Controls.Add(Note($"AI 做完、進「待審」時，請 {Reviewer.Model} 獨立審一次（走你的訂閱額度）。", 310));
+        wrapUp = Check("自動收尾", 346);
+        wrapUp.CheckedChanged += (_, _) => { if (!syncing) CtxGuard.Shared.AutoWrapUp = wrapUp.Checked; };
+        generalPage.Controls.Add(Note("AI 記憶量到門檻時，等它停下來就請它 commit、規則允許才 push、更新交接。", 374));
+        generalPage.Controls.Add(new Label { Text = "記憶量門檻：", Bounds = new Rectangle(20, 410, 110, 28), TextAlign = ContentAlignment.MiddleLeft });
+        ctxLimit = new ComboBox { Bounds = new Rectangle(130, 410, 160, 28), DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
+                                  BackColor = th.Input, ForeColor = th.Text, AccessibleName = "記憶量門檻" };
+        ctxLimit.Items.AddRange(CtxGuard.TokenPresets.Select(v => (object)($"{v / 1000}k" + (v == Hooks.ContextGuard.DefaultTokenLimit ? "（建議）" : ""))).ToArray());
+        ctxLimit.SelectedIndexChanged += (_, _) => { if (!syncing && ctxLimit.SelectedIndex >= 0) CtxGuard.SetTokenLimit(CtxGuard.TokenPresets[ctxLimit.SelectedIndex]); };
+        generalPage.Controls.Add(ctxLimit);
+        generalPage.Controls.Add(Note("AI 記憶量用到這麼多就通知你；開著自動收尾時，也請那個 AI 收尾。", 442));
+
+        // 保全（T1210010827：原本在 3D 辦公室的前台；同 Mac bd80517 設定窗「保全」分頁）：Wi-Fi 狀態、立即掃描、定時巡邏、push 守門
+        guardSummary = new Label { Bounds = new Rectangle(20, 18, 640, 48), Font = bold };
+        guardPage.Controls.Add(guardSummary);
+        guardNote = new Label { Bounds = new Rectangle(20, 490, 640, 44), ForeColor = th.Secondary };
+        guardPage.Controls.Add(guardNote);
+        scanNow = Button_("立即掃描", new Rectangle(20, 72, 140, 30));
+        scanNow.Click += (_, _) => { guardNote.Text = GuardService.ScanNow(testMode: Engine.Current == null); GuardFromStatus(); };
+        guardPage.Controls.Add(scanNow);
+        patrol = new CheckBox { Text = "定時巡邏（每 30 分鐘掃一次）", Bounds = new Rectangle(180, 74, 400, 26), ForeColor = th.Text, BackColor = th.Back };
+        patrol.CheckedChanged += (_, _) => { if (!syncing) GuardService.PatrolOn = patrol.Checked; };
+        guardPage.Controls.Add(patrol);
+        guardPage.Controls.Add(new Panel { Bounds = new Rectangle(20, 116, 640, 1), BackColor = th.Border });
+        guardPushTitle = new Label { Bounds = new Rectangle(20, 126, 640, 26), Font = bold };
+        guardPage.Controls.Add(guardPushTitle);
+        pushList = new ListView { Bounds = new Rectangle(20, 156, 640, 280), View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false,
+                                  BackColor = th.Input, ForeColor = th.Text, BorderStyle = BorderStyle.FixedSingle, AccessibleName = "最近 24 小時的 push" };
+        pushList.Columns.Add("時間", 80);
+        pushList.Columns.Add("誰", 90);
+        pushList.Columns.Add("repo", 170);
+        pushList.Columns.Add("結果", 60);
+        pushList.Columns.Add("原因", 236);
+        guardPage.Controls.Add(pushList);
+        allowOnce = Button_("放行一次", new Rectangle(20, 446, 140, 30));
+        allowOnce.Enabled = false;
+        allowOnce.Click += (_, _) => { if (SelectedPush() is { } ev) guardNote.Text = GuardService.AllowOnce(ev); };
+        pushList.SelectedIndexChanged += (_, _) => allowOnce.Enabled = CanAllow(SelectedPush());
+        guardPage.Controls.Add(allowOnce);
+        guardPage.Controls.Add(new Label { Text = "選一筆被擋下的 push：放行同一個資料夾、同一個 commit 的下一次 push（30 分鐘內）。",
+                                           Bounds = new Rectangle(170, 446, 490, 30), TextAlign = ContentAlignment.MiddleLeft, ForeColor = th.Secondary });
+        guardTick.Tick += (_, _) => { if (guardPage.Visible) GuardFromStatus(); };
+        GuardService.Changed += GuardChanged;
+
         ResumeLayout(false);
         settings.Changed += FromSettings;
         FromSettings();
@@ -231,6 +288,10 @@ sealed class SettingsWindow : Form
             inward.Checked = settings.Inward;
             outward.Checked = !settings.Inward;
             autostart.Checked = autostartOn;                            // the registry is the truth
+            review.Checked = Reviewer.Shared.Enabled;
+            wrapUp.Checked = CtxGuard.Shared.AutoWrapUp;
+            ctxLimit.SelectedIndex = Array.IndexOf(CtxGuard.TokenPresets, CtxGuard.TokenPresets.OrderBy(v => Math.Abs(v - CtxGuard.TokenLimit)).First());
+            patrol.Checked = GuardService.PatrolOn;
         }
         finally { syncing = false; }
     }
@@ -253,6 +314,50 @@ sealed class SettingsWindow : Form
         FromSettings();            // always: when the write failed SetGeneral changes nothing, fires nothing, and the box would lie
     }
 
+    // MARK: 保全
+
+    void GuardChanged() { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(GuardFromStatus); } catch { } }
+
+    GuardPushEvent? SelectedPush() => pushList.SelectedIndices.Count == 1 && pushList.SelectedIndices[0] < pushShown.Count ? pushShown[pushList.SelectedIndices[0]] : null;
+    static bool CanAllow(GuardPushEvent? e) => e is { Verdict: GuardPushEvent.PushVerdict.block } && !string.IsNullOrEmpty(e.Head);
+
+    /// 保全分頁跟著 GuardService（名冊、紀錄、pushes.jsonl）：開著時每 5 秒，以及掃描開始／結束時
+    void GuardFromStatus()
+    {
+        if (IsDisposed) return;
+        var g = GuardService.Status();
+        var scan = g.LastScan is { } ls ? $"上次掃描 {ls.ToLocalTime():MM-dd HH:mm}" : "還沒掃描過";
+        guardSummary.Text = $"Wi-Fi 保全：{g.Level.title()}　{(g.Summary.Length > 0 ? g.Summary : "沒有 wifiwatch 名冊")}\n{scan}"
+                          + (g.HasData ? $"　名冊 {g.KnownCount} 台、在線 {g.OnlineCount} 台、要注意 {g.Flagged.Count} 台" : "");
+        guardSummary.ForeColor = g.Level == GuardLevel.alert ? Color.FromArgb(0xE0, 0x40, 0x40) : th.Text;
+        scanNow.Enabled = !GuardService.Scanning;
+        scanNow.Text = GuardService.Scanning ? "掃描中⋯" : "立即掃描";
+        guardPushTitle.Text = $"push 守門（最近 24 小時）：檢查 {g.PushChecked} 次、擋下 {g.PushBlocked} 次";
+        var keep = SelectedPush();
+        pushShown = g.PushRecent;
+        pushList.BeginUpdate();
+        pushList.Items.Clear();
+        foreach (var e in pushShown)
+        {
+            var verdict = e.Verdict switch { GuardPushEvent.PushVerdict.block => "擋下", GuardPushEvent.PushVerdict.warn => "提醒", _ => "通過" };
+            var it = new ListViewItem(new[] { e.At.ToLocalTime().ToString("HH:mm"), e.Name ?? "", e.Repo.Length > 0 ? e.Repo : e.Dir, verdict, string.Join("；", e.Reasons) });
+            if (e.Secret) it.ForeColor = Color.FromArgb(0xE0, 0x40, 0x40);
+            pushList.Items.Add(it);
+            if (keep != null && e.At == keep.At && e.Dir == keep.Dir) it.Selected = true;
+        }
+        pushList.EndUpdate();
+        allowOnce.Enabled = CanAllow(SelectedPush());
+        syncing = true;
+        try { patrol.Checked = GuardService.PatrolOn; } finally { syncing = false; }
+    }
+
+    Button Button_(string text, Rectangle r)
+    {
+        var b = new Button { Text = text, Bounds = r, FlatStyle = FlatStyle.Flat, BackColor = th.Card, ForeColor = th.Text };
+        b.FlatAppearance.BorderColor = th.Border;
+        return b;
+    }
+
     // MARK: building blocks
 
     RadioButton Tab(string text, int x)
@@ -270,6 +375,8 @@ sealed class SettingsWindow : Form
             if (!r.Checked) return;
             glowPage.Visible = r == tabGlow;
             generalPage.Visible = r == tabGeneral;
+            guardPage.Visible = r == tabGuard;
+            if (guardPage.Visible) { GuardFromStatus(); guardTick.Start(); } else guardTick.Stop();
             foreach (var p in previews) p.Animate(glowPage.Visible);
         };
         Controls.Add(r);
@@ -338,6 +445,8 @@ sealed class SettingsWindow : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         settings.Changed -= FromSettings;
+        GuardService.Changed -= GuardChanged;
+        guardTick.Dispose();
         settings.Flush();
         if (instance == this) instance = null;
         base.OnFormClosed(e);

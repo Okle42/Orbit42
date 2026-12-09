@@ -46,7 +46,7 @@ sealed class AskFloatHost : IDisposable
     {
         try
         {
-            var folder = OfficeHost.WebFolder() is { } f && File.Exists(Path.Combine(f, "ask.html")) ? f : throw new FileNotFoundException("ask.html 不在 Web\\");
+            var folder = WebRuntime.Folder() is { } f && File.Exists(Path.Combine(f, "ask.html")) ? f : throw new FileNotFoundException("ask.html 不在 Web\\");
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Wire.SupportDir, "WebView2"));
             if (disposed) return;
             await view.EnsureCoreWebView2Async(env);

@@ -66,10 +66,8 @@ dotnet build -c Release                                  # 同時 build orbit.ex
 bin\Release\net8.0-windows\Orbit42Agent.exe --install    # 複製到 %LOCALAPPDATA%\Orbit42\bin、合併 hooks、開機啟動、啟動 agent
 bin\Release\net8.0-windows\Orbit42Agent.exe --status
 bin\Release\net8.0-windows\Orbit42Agent.exe --board-dump | Out-String   # Orbit42看板卡片 JSON（唯讀；WinExe 要接管線 PowerShell 才會等它）
-bin\Release\net8.0-windows\Orbit42Agent.exe --board-window               # 只開Orbit42視窗（唯讀，不開 pipe、不發光）；agent 裡從系統匣「Orbit42…」開
-bin\Release\net8.0-windows\Orbit42Agent.exe --city-dump --out city.json   # 城市資料來源跑一輪（磁碟、雲端、ssh 主機、防火牆、港口、額度、天氣），寫出真實的 CityState（唯讀）
-bin\Release\net8.0-windows\Orbit42Agent.exe --office-dump [--board-demo] --out office.json   # 推給 3D 網頁的 office2 JSON（唯讀：不寫名冊、不呼叫 claude）
-bin\Release\net8.0-windows\Orbit42Agent.exe --board-window --board-demo --size 820x700 --shot a.png --exit-after-shot   # 示範卡片截圖驗收
+bin\Release\net8.0-windows\Orbit42Agent.exe --board-window               # 只開 Orbit42 球體視窗（不送出、不出聲，不開 pipe、不發光）；agent 裡從系統匣「Orbit42…」開
+bin\Release\net8.0-windows\Orbit42Agent.exe --board-window --board-demo --size 820x700 --shot a.png --exit-after-shot   # 示範卡片的球體截圖驗收
 bin\Release\net8.0-windows\Orbit42Agent.exe --uninstall  # 停 agent、移除 hooks（settings.json 回到原本位元組）、移除開機啟動
 
 # W0：光暈跟隨（會開兩個測試視窗並自動移動它們；-Direction inward（預設）或 outward）
@@ -81,25 +79,17 @@ dotnet build -c Release ..\tests\Sw42Probe
 powershell -ExecutionPolicy Bypass -File ..\tests\w1_e2e.ps1
 ```
 
-Orbit42（唯讀版，`Orbit42.Engine.Win\Board\View\`）：部門島卡片格、Kubo、影分身、右側對話框、工具列 5 小時／7 天流量表。
-每 1.5 秒重讀，沒變不重畫；島的動畫 8 fps，只 Invalidate 島本身，地板／桌子／島身先畫成點陣圖快取；縮小、被完全蓋住（自己算 z-order 遮擋）、
-別的虛擬桌面、「在 Windows 中顯示動畫」關掉時都停。新任務、交給秘書、AI 審核、自動收尾、退回、放行、丟待辦都還沒做（會動到別的東西）。
-測試用：`ORBIT_BOARD_DEMO=1`（示範卡片）、`ORBIT_BOARD_THEME=light|dark`、`ORBIT_REDUCE_MOTION=1`、`ORBIT_OPEN_BOARD=1`（agent 啟動就開Orbit42），都不改系統設定。
-`--shot a.png` 存兩張：`a.png` 是螢幕實拍（先叫到最上層，拍得到「沒重畫」和系統捲軸的真樣子）、`a.pw.png` 是 PrintWindow 對照，log 記兩張的差異比例。
-`ORBIT_BOARD_FAULT=paint`（畫島時丟例外，驗不跳對話框、只關Orbit42）、`ORBIT_EXIT_AFTER=N`（測試 agent N 秒後正常結束，不在系統匣留殘影）。
-修正與驗收數字見 `Orbit42-結果.md`。
-
-3D 辦公大樓（W6，`Orbit42.Engine.Win\Board\Office.cs`＋`Board\View\OfficeHost.cs`＋`Board\Web\`）：Orbit42左上「卡片／大樓」切換（記在 `board\board-view.txt`）。
-- 資料：`Office.cs`（純邏輯、測試直接連）把卡片組成 JSON（樓層、AI、狀態、英文名、任務、主題、狀態色），`PostWebMessageAsJson` 推給頁面；頁面只畫、不讀檔。
-  樓層號固定（`board\tower.json`，第一次看到的順序發號）；全部 AI 離開 2 小時內樓層留著（燈暗），之後降到閒置薄層。點角色 → 頁面 `postMessage({type:"select"})` → 左下角浮出那個人的卡片（沿用 IslandCardView）。
-- 網頁：three.js r170（MIT，`Board\Web\vendor\three-r170\`，離線可用、不從 CDN 載）。`dotnet build` 複製到 exe 旁的 `Web\`；單一 exe 從內嵌資源解到 `%LOCALAPPDATA%\Orbit42\office-web\`。
-  WebView2 用 `SetVirtualHostNameToFolderMapping`（`https://office.orbit42.invalid/`），只准看自己的頁面。
-- 退路：WebView2 Runtime 不在（`ORBIT_OFFICE_NO_WEBVIEW=1` 可模擬）、初始化或頁面載入失敗、瀏覽器行程掛掉 ⇒ 退回卡片、切換鈕變灰，不跳例外。
-- 省電：靜態東西合併成少數幾個 mesh、陰影只在重建／換燈光時算一次、沒動畫不渲染；有人在打字／等你時 12 fps；視窗看不到時把 WebView2 藏起來。
-- 不靠 Windows 看：`cd windows\Orbit42.Engine.Win\Board\Web && python3 -m http.server 8000`，開 `http://127.0.0.1:8000/office.html?demo=1`（`&light=day|night`）。
-- 測試用：`--board-window --board-tower`、`ORBIT_BOARD_VIEW=tower|cards`、`ORBIT_OFFICE_DEVTOOLS=1`（開 F12）。
-- 跟 Mac 比還沒做：角色閒晃（休息上頂樓、拜訪別層）、搬家動畫、真實天氣、城市細節（電廠、航班看板）、地下室 B1、保全 WiFi 面板、樓層索引列、收件匣、
-  重新裝潢（問 AI 挑主題；Windows 只用專案名關鍵字＋雜湊穩定挑）、WASD 走動。
+Orbit42 視窗（`Orbit42.Engine.Win\Board\View\BoardForm.cs`）：只有智能體球體（WebView2＋`Board\Web\sphere.html`，SphereHost）。
+T1210010827 照 Mac af97483／bd80517 拆掉了卡片畫面（部門島）和 3D 辦公大樓，還要用的動作搬家：
+- 放行、派工給它⋯、退回並補指示⋯、丟回待辦⋯、重新審核、拷貝 Session ID ⇒ 衛星／戰情列右鍵（`cardMenu`，項目在 `Board\CardMenu.cs`）
+- 新任務 ⇒ 球體「＋新衛星」（`newTask`）；交給秘書 ⇒ 球體的輸入框
+- 保全（Wi-Fi 狀態、立即掃描、定時巡邏、push 守門紀錄與「放行一次」）⇒ 設定窗「保全」分頁（`Board\Core\Guard.cs` 的 GuardService）
+- AI 審核、自動收尾、ctx 門檻 ⇒ 設定窗「一般」
+- 天氣、城市、知識圖譜、重新裝潢、B1 留言板、閒晃：跟 Mac 一樣拿掉
+每 1.5 秒重讀看板；只有正式 agent 會自動審核、派工回報、ctx 收尾、保全巡邏。視窗看不到時把 WebView2 藏起來。
+WebView2 Runtime 不在（`ORBIT_NO_WEBVIEW=1` 可模擬）或球體頁面壞掉 ⇒ 視窗中間一段說明，不跳例外。
+網頁檔：`dotnet build` 複製到 exe 旁的 `Web\`；單一 exe 從內嵌資源解到 `%LOCALAPPDATA%\Orbit42\office-web\<版本>\`（資料夾名沿用舊的）。
+測試用：`ORBIT_BOARD_DEMO=1`（示範卡片）、`ORBIT_BOARD_THEME=light|dark`、`ORBIT_OPEN_BOARD=1`（agent 啟動就開 Orbit42）、`ORBIT_EXIT_AFTER=N`。
 
 偵錯：環境變數 `ORBIT_DEBUG=1` ⇒ `%LOCALAPPDATA%\Orbit42\agent.log`；`ORBIT_STATUS_FILE` ⇒ agent 狀態 JSON；
 `ORBIT_PIPE`／`ORBIT_HOME` ⇒ 測試用的獨立 pipe 名稱與資料夾；`ORBIT_CLAUDE_DIR` ⇒ 看板讀哪一份 `.claude`（預設 `%USERPROFILE%\.claude`）。設了 `ORBIT_PIPE` 的測試 agent 不會排版，
