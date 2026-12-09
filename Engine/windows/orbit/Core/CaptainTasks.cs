@@ -30,6 +30,8 @@ sealed class CaptainTask
     public string? After;                // 這張是哪張單的下一棒
     public string? Notified;             // 已經通知秘書到哪個狀態（同一個狀態只通知一次）
     public string? SendError;            // 直送失敗的原因
+    public List<KengNote>? Notes;        // 11-28 Mac：使用者在卡片上的回答原話（Windows 還不寫，Mac 寫的照樣讀、照樣存回去）
+    public List<TaskEvent>? Log;         // 12-08 T1208192213：組員每次 --task 回報的歷史（TaskNews.cs 拿來告訴秘書「上一輪之後」的新消息）
 
     public static string Title(string state) => state switch
     {
@@ -47,6 +49,8 @@ sealed class CaptainTask
         o["createdAt"] = HookJson.Iso(CreatedAt); o["updatedAt"] = HookJson.Iso(UpdatedAt);
         o.Put("thenTo", ThenTo); o.Put("thenText", ThenText); o.Put("followUp", FollowUp); o.Put("after", After);
         o.Put("notified", Notified); o.Put("sendError", SendError);
+        if (Notes != null) o["notes"] = new JsonArray(Notes.Select(n => (JsonNode?)n.ToJson()).ToArray());
+        if (Log != null) o["log"] = new JsonArray(Log.Select(e => (JsonNode?)e.ToJson()).ToArray());
         return o;
     }
 
@@ -59,6 +63,8 @@ sealed class CaptainTask
             Id = id, From = from, To = to, ToSession = o.Str("toSession"), Project = o.Str("project"), Text = text, State = st, Summary = o.Str("summary"),
             Ask = o.Str("ask"), CreatedAt = c, UpdatedAt = u, ThenTo = o.Str("thenTo"), ThenText = o.Str("thenText"), FollowUp = o.Str("followUp"),
             After = o.Str("after"), Notified = o.Str("notified") is { } n && States.Contains(n) ? n : null, SendError = o.Str("sendError"),
+            Notes = o?["notes"] is JsonArray ns ? ns.Select(KengNote.From).OfType<KengNote>().ToList() : null,
+            Log = o?["log"] is JsonArray ls ? ls.Select(TaskEvent.From).OfType<TaskEvent>().ToList() : null,
         };
     }
 }

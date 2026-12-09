@@ -27,6 +27,8 @@ sealed class CardReport
     public string? Handoff;          // --handoff 交接文件絕對路徑（wrapup 必帶）
     public string? Touch;            // 會動到哪些檔／repo／系統設定
     public string? Outward;          // 要不要 push、部署、對外傳訊息
+    /// T1210011003（Mac 65f9a40 答案卡少重複問）：換句話／改選項重發同一題 ⇒ 沿用原題的 askId（答案卡不再跳）。Windows 才有的欄位，Mac 讀到會略過
+    public string? AskId;
     public DateTime At;
     public bool IsStart => Kind == "start";
     public bool IsWrapup => Kind == "wrapup";
@@ -118,6 +120,7 @@ sealed class CardReport
         if (Options != null) o["options"] = HookJson.Arr(Options);
         if (Waiting == true) o["waiting"] = true;
         o.Put("how", How); o.Put("kind", Kind); o.Put("handoff", Handoff); o.Put("touch", Touch); o.Put("outward", Outward);
+        if (Ask != null) o.Put("askId", AskId);
         o["at"] = HookJson.Iso(At);
         return o;
     }
@@ -130,7 +133,7 @@ sealed class CardReport
         {
             Status = st, Progress = o.Int("progress"), Confidence = o.Int("confidence"), Summary = o.Str("summary"), Ask = o.Str("ask"), Report = o.Str("report"),
             Task = o.Str("task"), Doing = o.Str("doing"), Options = o?["options"] is JsonArray ? o.Strs("options") : null, How = o.Str("how"), Kind = o.Str("kind"),
-            Handoff = o.Str("handoff"), Touch = o.Str("touch"), Outward = o.Str("outward"), At = at,
+            Handoff = o.Str("handoff"), Touch = o.Str("touch"), Outward = o.Str("outward"), AskId = o.Str("askId"), At = at,
             Waiting = o?["waiting"] is JsonValue w && w.TryGetValue<bool>(out var wb) && wb ? true : null,
         };
     }

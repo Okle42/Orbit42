@@ -32,6 +32,8 @@ public sealed record SelfReport
     /// --status waiting（存成 Blocked＋Waiting）：在等外部的事，不算卡住（Mac 635529f）
     public bool? Waiting { get; init; }
     public bool IsWaiting => Status == ReportStatus.Blocked && Waiting == true;
+    /// T1210011003：orbit card 併題時沿用的原題 askId（AskDedup.Merge）；沒有就照 session＋時間＋題目算
+    public string? AskId { get; init; }
     public DateTime At { get; init; }
 
     public static int Clamp(int v) => Math.Clamp(v, 0, 100);

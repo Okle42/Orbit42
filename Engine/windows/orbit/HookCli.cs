@@ -89,7 +89,7 @@ static class HookCli
                 case "roster":
                     return Report(RosterCli(args.Contains("--json"), now));
                 case "tasks":
-                    return Report(TasksCli(args.Contains("--all"), now));
+                    return Report(TasksCli(args.Contains("--all"), now, EnvSid));
                 case "task":
                     return Report(TaskCli(args.Skip(1).ToList(), EnvSid, now, OrbitPath));
                 case "b1":
@@ -196,9 +196,32 @@ static class HookCli
         if (sid == null) return (1, "", "orbit card：找不到 CLAUDE_CODE_SESSION_ID（要在 Claude Code 裡跑）\n");
         var (r, e) = CardReport.Parse(args, now);
         if (r == null) return (1, "", $"orbit card：{e}\n");
+        var captain = CaptainStore.Captain();
+        bool isCaptain = captain == sid;
+        // T1210011003（Mac 65f9a40 ②）：派出去的事只在組員卡片問使用者；秘書重問組員同一張單的題（換說法但點名組員或單號也算）⇒ 擋下
+        if (isCaptain && r.Ask != null)
+        {
+            var crew = AskDedup.CrewAsks(sid, now);
+            var names = crew.Keys.Select(s => (s, NicknameStore.Get(s)?.Name)).Where(x => x.Name != null).ToDictionary(x => x.s, x => x.Name!);
+            if (AskDedup.CaptainDuplicate(sid, r, CaptainStore.Tasks(), crew, names) is { } d)
+                return (1, "", $"orbit card：{AskDedup.DuplicateMessage(d, names.GetValueOrDefault(d.Sid) ?? d.Sid[..Math.Min(8, d.Sid.Length)], OrbitPath)}。這張卡沒有發出\n");
+        }
+        // T1210011003（Mac 57398d7 ②）：秘書的卡提到某個組員，而那個組員的派工單有秘書還沒看過的新紀錄 ⇒ 擋下、印出來（印了就算看過，改寫後再發會過）
+        if (isCaptain && TaskNews.StaleMentions(r.Summary, r.Ask, TaskNews.Current(now)) is { Count: > 0 } stale)
+        {
+            TaskNews.MarkSeen(stale.Select(x => x.Task).Distinct(), now);
+            return (1, "", $"orbit card：{TaskNews.BlockMessage(stale, OrbitPath)}\n");
+        }
         var path = CardReport.CardPath(sid);
+        // T1210011003（Mac 65f9a40 ①）：換句話／改選項重發還沒答的同一題 ⇒ 沿用原 askId，答案卡不再跳（Windows 一卡一題，新題本來就蓋掉舊題）
+        var merged = AskDedup.Merge(sid, CardReport.From(HookJson.ReadObject(path)), r, AskDedup.LastAnswer(sid));
+        r.AskId = merged;
         if (!HookJson.WriteAtomic(path, HookJson.Text(r.ToJson()))) return (1, "", $"orbit card：寫不進 {Path.GetDirectoryName(path)}\n");
         var err = "";
+        if (merged != null) err += $"orbit card：{AskDedup.MergeNote(merged)}\n";
+        // 組員問了，秘書卡同一張單（或同一題）的題撤掉（Mac AskDedup.dropCaptainCovered）
+        if (!isCaptain && r.Ask != null && AskDedup.DropCaptainCovered(sid, NicknameStore.Get(sid)?.Name ?? sid[..Math.Min(8, sid.Length)], r, captain, now))
+            err += "orbit card：秘書卡片上同一件事的題已撤掉，只在你的卡片問\n";
         if (r.Task is { } id && !CaptainStore.ApplyTask(id, r)) err += $"orbit card：找不到派工單 {id}（自報已存）\n";
         if (r.IsStart)       // 開工卡也進秘書收件匣（看板轉送成功才標已送；新秘書 orbit captain 會看到沒送到的）
             CaptainInbox.Save(new InboxItem
@@ -238,6 +261,8 @@ static class HookCli
         // 放行只認「放行！」開頭（ReleaseWord）；其他話不記任何放行。其他 session／系統訊息（NeedsStart 擋掉的 <…> 標籤）不算
         // 收尾後只有使用者本人又下指令才不自動 /clear；其他 session／看板的訊息回一段「交接中」提醒（T1026230337）
         if (ev == "UserPromptSubmit" && sid != null) handoverNote = Handover.NoteNewPrompt(sid, prompt, now);
+        // T1210011003：使用者回話了（終端機、答案卡）⇒ 卡片上那題算答過，之後再問同一題答案卡照樣跳（AskDedup）
+        if (ev == "UserPromptSubmit" && sid != null) AskDedup.NotePrompt(sid, prompt, now);
         // 11-28 待修⑥：答案卡打進來的（看板先留了 TypedMark）不是鍵盤 ⇒ 不在這裡判放行（看板那邊已記事先放行）
         var fromCard = ev == "UserPromptSubmit" && sid != null && TypedMark.Take(sid, prompt, now);
         if (ev == "UserPromptSubmit" && sid != null && !fromCard && CaptainLink.NeedsStart(prompt))
@@ -266,7 +291,14 @@ static class HookCli
             }
         }
         if (sid == null) return "";
-        var ctx = string.Join("\n", new[] { nag, handoverNote }.Where(x => x != null));
+        // T1210011003（Mac 57398d7 ①）：秘書每收到一則（使用者輸入或跨 session 訊息），把上次看過之後各派工單的變化塞進 context（TaskNews.cs）
+        string? captainNews = null;
+        if (ev == "UserPromptSubmit" && CaptainStore.Captain() == sid)
+        {
+            var xs = TaskNews.Current(now);
+            if (TaskNews.Context(xs, orbit) is { } news) { TaskNews.MarkSeen(xs.Select(x => x.Task).Distinct(), now); captainNews = news; }
+        }
+        var ctx = string.Join("\n", new[] { nag, handoverNote, captainNews }.Where(x => x != null));
         var n = NicknameStore.Get(sid);
         if (n != null && CaptainStore.Captain() == sid) n.Name = Nicknames.CaptainTitle;      // 秘書的收件地址只叫「秘書」
         if (n != null) NicknameStore.Touch(sid, now);
@@ -518,10 +550,12 @@ static class HookCli
         return (0, sb.ToString(), "");
     }
 
-    public static (int Code, string Out, string Err) TasksCli(bool all, DateTime now)
+    public static (int Code, string Out, string Err) TasksCli(bool all, DateTime now, string? sid = null)
     {
         var ts = CaptainStore.Tasks().Where(t => all || t.IsOpen || now - t.UpdatedAt < TimeSpan.FromHours(12)).ToList();
         if (ts.Count == 0) return (0, "沒有派工單\n", "");
+        if (sid != null && CaptainStore.Captain() == sid) TaskNews.MarkSeen(ts.Select(t => t.Id), now);      // T1210011003：秘書自己讀過單＝看過（不再塞、不再擋）
+        var owner = LocalConfig.Current.OwnerName;
         var sb = new StringBuilder();
         static string F(DateTime d) => d.ToLocalTime().ToString("MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         foreach (var t in ts)
@@ -531,6 +565,10 @@ static class HookCli
             sb.Append($"  任務：{SwiftText.Prefix(t.Text.Replace("\n", " "), 100)}\n");
             if (t.Summary != null) sb.Append($"  回報：{t.Summary}\n");
             if (t.Ask != null) sb.Append($"  要使用者決定：{t.Ask}\n");
+            foreach (var n in (t.Notes ?? new()).TakeLast(10)) sb.Append($"  {n.Line(owner)}\n");      // 使用者在卡片上答的原話（一律算數）
+            var log = t.Log ?? new();
+            foreach (var e in log.Skip(Math.Max(0, log.Count - 5)).SkipLast(1))      // 最後一筆就是上面的「回報」，前面幾筆也列（中間的卡不漏）
+                sb.Append("  之前：").Append(TaskNews.CardLine(e.At, TaskNews.StateTitle(e.State), e.Summary, e.Ask, e.Start == true)).Append('\n');
         }
         return (0, sb.ToString(), "");
     }

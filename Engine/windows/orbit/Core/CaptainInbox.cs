@@ -354,6 +354,8 @@ static partial class CaptainStore
         if (r.Summary != null) o["summary"] = r.Summary;
         if (r.Ask != null) o["ask"] = r.Ask; else o.Remove("ask");
         o["updatedAt"] = HookJson.Iso(r.At);
+        // 12-08 T1208192213（Mac CaptainTask.apply）：留歷史，秘書才看得到「上一輪之後」組員報了什麼（只留最近 TaskEvent.Keep 筆）
+        o["log"] = TaskEvent.Appending(o["log"] as JsonArray, new TaskEvent { At = r.At, State = o.Str("state") ?? r.Status, Summary = r.Summary, Ask = r.Ask, Start = r.IsStart ? true : null });
         HookJson.WriteAtomic(path, HookJson.Text(o));
         return true;
     }
