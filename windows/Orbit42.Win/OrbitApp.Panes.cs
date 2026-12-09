@@ -36,7 +36,7 @@ sealed partial class OrbitApp
     static bool PaneTakes(string path)
     {
         var e = Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
-        return Direct.Contains(e) || Images.Contains(e) || Cad.Contains(e) || Closed.ContainsKey(e);
+        return Direct.Contains(e) || Images.Contains(e) || Cad.Contains(e) || Closed.ContainsKey(e) || DocText.Kinds.ContainsKey(e);
     }
 
     // MARK: 收請求、選衛星
@@ -158,6 +158,13 @@ sealed partial class OrbitApp
             if (OrbitPaths.WebDir is { } dir) core.SetVirtualHostNameToFolderMapping(HostName, dir, CoreWebView2HostResourceAccessKind.DenyCors);
             core.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith($"https://{HostName}/", StringComparison.OrdinalIgnoreCase)) e.Cancel = true; };
             core.NewWindowRequested += (_, e) => e.Handled = true;
+            // T1210011003 追 Mac 79ebb0c：文件面板（iframe md.html）裡的連結：http(s)／mailto 交給預設瀏覽器，其他一律不准換頁
+            core.FrameNavigationStarting += (_, e) =>
+            {
+                if (e.Uri.StartsWith($"https://{HostName}/md.html", StringComparison.OrdinalIgnoreCase)) return;
+                e.Cancel = true;
+                if (DocLinkOutside(e.Uri)) try { Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true }); } catch { }
+            };
             core.AddWebResourceRequestedFilter($"https://{FileHost}/*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, e) => ServeFile(core, e);
             core.WebMessageReceived += (_, e) =>
@@ -194,7 +201,7 @@ sealed partial class OrbitApp
 
     void PickFile(string id)
     {
-        using var dlg = new OpenFileDialog { Title = "開啟 3D 檔案或圖片", Filter = "3D 檔案與圖片|*.stl;*.obj;*.ply;*.glb;*.gltf;*.step;*.stp;*.iges;*.igs;*.brep;*.fcstd;*.3mf;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.svg|全部|*.*" };
+        using var dlg = new OpenFileDialog { Title = "開啟 3D 檔案、圖片或文件", Filter = "3D 檔案、圖片與文件|*.stl;*.obj;*.ply;*.glb;*.gltf;*.step;*.stp;*.iges;*.igs;*.brep;*.fcstd;*.3mf;*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.svg;*.md;*.markdown;*.txt;*.log;*.csv;*.tsv|全部|*.*" };
         if (dlg.ShowDialog(form) == DialogResult.OK) OpenInPane(id, dlg.FileName, false);
     }
 
@@ -215,6 +222,12 @@ sealed partial class OrbitApp
             else if (Closed.TryGetValue(ext, out var app)) { o["state"] = "closed"; o["msg"] = $"這是 {app} 的封閉格式，這裡讀不了。請在原軟體另存成 STEP 再打開"; }
             else if (Direct.Contains(ext)) { o["state"] = "ok"; o["as"] = ext; o["url"] = FileUrl(path, mod); }
             else if (Images.Contains(ext)) { o["state"] = "ok"; o["as"] = "image"; o["url"] = FileUrl(path, mod); }
+            else if (DocText.KindOf(path) is { } kind)
+            {
+                // 文件：文字在這裡讀（編碼、大小上限），base＝同資料夾的網址 ⇒ 相對路徑的圖片讀得到；?t 換了＝檔案改了（網頁重載保留捲動位置）
+                try { o["text"] = DocText.Read(path); o["state"] = "ok"; o["as"] = "doc"; o["kind"] = kind; o["url"] = FileUrl(path, mod); o["base"] = FileBase(path); }
+                catch (Exception x) when (x is IOException or InvalidDataException or UnauthorizedAccessException) { o["state"] = "error"; o["msg"] = x is InvalidDataException ? x.Message : "讀不到這個檔案"; }
+            }
             else if (Cad.Contains(ext))
             {
                 o["unit"] = "mm"; o["as"] = "o42m";
@@ -242,6 +255,14 @@ sealed partial class OrbitApp
         return $"https://{FileHost}/{tok}/{Uri.EscapeDataString(Path.GetFileName(path))}?t={mod.Ticks}";      // ?t＝改過就換網址（重載）
     }
 
+    /// 文件的 base（結尾 /）：同一個資料夾代號
+    string FileBase(string path) { var u = FileUrl(path, DateTime.MinValue); return u[..(u.LastIndexOf('/') + 1)]; }
+
+    /// 文件裡的連結要不要交給預設瀏覽器（只有 http(s)／mailto，而且不是我們自己的網址）
+    static bool DocLinkOutside(string uri) =>
+        Uri.TryCreate(uri, UriKind.Absolute, out var u) && (u.Scheme is "http" or "https" or "mailto")
+        && !u.Host.Equals(HostName, StringComparison.OrdinalIgnoreCase) && !u.Host.Equals(FileHost, StringComparison.OrdinalIgnoreCase);
+
     void ServeFile(CoreWebView2 core, CoreWebView2WebResourceRequestedEventArgs e)
     {
         try
@@ -258,7 +279,7 @@ sealed partial class OrbitApp
                     var type = Path.GetExtension(full).ToLowerInvariant() switch
                     {
                         ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg", ".webp" => "image/webp", ".gif" => "image/gif", ".bmp" => "image/bmp", ".svg" => "image/svg+xml",
-                        ".gltf" => "model/gltf+json", _ => "application/octet-stream",
+                        ".gltf" => "model/gltf+json", ".avif" => "image/avif", _ => "application/octet-stream",
                     };
                     e.Response = core.Environment.CreateWebResourceResponse(new MemoryStream(bytes), 200, "OK",
                         $"Content-Type: {type}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store");

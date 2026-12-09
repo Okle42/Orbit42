@@ -5,7 +5,7 @@
 <title>面板</title>
 <!-- 衛星面板（Windows 第 3 批，T1202141419）：Mac ModelWindow.swift 的網頁版。3D（three.js r170）＋看圖，history ‹ ›、檔案選單。
      原生 → 網頁：paneTheme(name)、paneItems(list, curPath)；網頁 → 原生：paneReady、paneCur{path}、paneClose{path}、paneHide、paneOpen、paneInstall{tool}、paneCopy{path}、paneReveal{path}
-     item：{path, name, label, url, as: stl|obj|ply|glb|gltf|o42m|image, state: ok|busy|error|closed, msg, tool, unit}　規格見 docs/WINDOWS-3D-SPEC.md -->
+     item：{path, name, label, url, as: stl|obj|ply|glb|gltf|o42m|image|doc, state: ok|busy|error|closed, msg, tool, unit；doc 另有 kind: md|txt|csv、text、base}　規格見 docs/WINDOWS-3D-SPEC.md -->
 <style>
   :root { --bg:#161618; --bar:#1d1d20; --line:#2a2a2d; --ink:#e8e8e8; --dim:#8a8a8f; --acc:#4fc36a; --btn:#26262a; --btnOn:#2f4a35; }
   :root[data-theme="light"] { --bg:#f6f6f4; --bar:#ececea; --line:#d8d8d4; --ink:#141414; --dim:#6e6e6e; --acc:#d7261b; --btn:#e2e2df; --btnOn:#f3d2cf; }
@@ -51,7 +51,7 @@
     <button class="sq" id="next" title="下一個（→）">›</button>
   </div>
 </div>
-<div id="view"><img id="img" alt=""><div id="msg"></div></div>
+<div id="view"><img id="img" alt=""><iframe id="doc" src="md.html" title="文件" style="position:absolute;inset:0;width:100%;height:100%;border:0;display:none;background:transparent"></iframe><div id="msg"></div></div>
 <div id="info"></div>
 <div id="menu"></div>
 <script type="importmap">{ "imports": { "three": "./vendor/three-r170/three.module.min.js" } }</script>
@@ -296,9 +296,18 @@ async function show() {
   if (key === shown) return; shown = key;
   const seq = ++loadSeq;
   imgOn = false; img.style.display = "none"; $("info").textContent = "";
+  const docEl = $("doc"), wasDoc = docPath; docEl.style.display = "none"; docPath = null;
   if (!it) { clearModel(); say("把 3D 檔案拖進來，或按「開啟⋯」"); return; }
   if (it.state === "busy") { clearModel(); say(it.msg || `正在開啟 ${it.name}⋯`); return; }
   if (it.state === "error" || it.state === "closed") { clearModel(); say(it.msg, it.tool); return; }
+  if (it.as === "doc") {          // T1210011003 追 Mac 79ebb0c：Markdown／純文字／CSV（同一頁 md.html，原生端已讀好文字）
+    clearModel(); say(""); docEl.style.display = "block"; docPath = it.path;
+    const go = () => docEl.contentWindow.mdShow({ kind: it.kind, text: it.text || "", base: it.base || "", theme, keep: wasDoc === it.path });
+    try { if (docEl.contentWindow && docEl.contentWindow.mdShow) await go(); else docEl.addEventListener("load", () => { if (seq === loadSeq) go(); }, { once: true }); }
+    catch (e) { console.warn(e); say("這份文件顯示不出來"); }
+    $("info").textContent = `${it.ext.toUpperCase()}`;
+    return;
+  }
   if (it.as === "image") {
     clearModel(); say("");
     img.onload = () => { if (seq !== loadSeq) return; imgOn = true; img.style.display = "block"; fitImg(); $("info").textContent = `${img.naturalWidth} × ${img.naturalHeight}   ${it.ext.toUpperCase()}`; };
@@ -325,11 +334,12 @@ async function show() {
     console.warn(e);
   }
 }
-let modelPath = null;
+let modelPath = null, docPath = null;
+const flat = it => it && (it.as === "image" || it.as === "doc");
 
 function bar(it) {
-  const is3d = it && it.as !== "image" && it.state === "ok";
-  for (const b of document.querySelectorAll("#bar [data-v], #bar [data-t]")) b.style.display = it && it.as === "image" ? "none" : "";
+  const is3d = it && !flat(it) && it.state === "ok";
+  for (const b of document.querySelectorAll("#bar [data-v], #bar [data-t]")) b.style.display = flat(it) ? "none" : "";
   for (const b of document.querySelectorAll("#bar [data-v], #bar [data-t]")) b.disabled = !is3d;
   const one = items.length < 2; $("prev").disabled = one; $("next").disabled = one;
   $("close").disabled = !it;
@@ -338,7 +348,7 @@ function bar(it) {
 /* 窄的時候：照 [爆炸 透視 線框 等角 前 右 上 開啟] 的順序塞，放不下的收進「⋯」（＝右鍵選單），爆炸一定留 */
 const PRIORITY = ['[data-t="explode"]', '[data-t="xray"]', '[data-t="wire"]', '[data-v="0"]', '[data-v="1"]', '[data-v="2"]', '[data-v="3"]', '#open'];
 function fit() {
-  const it = items.find(x => x.path === cur), image = it && it.as === "image";
+  const it = items.find(x => x.path === cur), image = flat(it);
   const btns = PRIORITY.map(q => document.querySelector("#bar " + q));
   for (const b of btns) b.style.display = image && b.id !== "open" ? "none" : "";
   const more = $("more"); more.style.display = "none";
@@ -400,7 +410,7 @@ function openMenu(x, y) {
 document.addEventListener("contextmenu", e => e.preventDefault());
 
 /* ---- 原生端 ---- */
-window.paneTheme = name => { theme = name === "light" ? "light" : "dark"; document.documentElement.dataset.theme = theme; if (picked) glow(picked, true); draw(); };
+window.paneTheme = name => { theme = name === "light" ? "light" : "dark"; document.documentElement.dataset.theme = theme; if (picked) glow(picked, true); draw(); try { $("doc").contentWindow.mdTheme?.(theme); } catch (e) { } };
 window.paneItems = (list, curPath) => { items = Array.isArray(list) ? list : []; cur = curPath && items.some(x => x.path === curPath) ? curPath : items[0]?.path ?? null; show(); };
 window.paneTest = { state: () => JSON.stringify({ cur, n: items.length, model: !!model, img: imgOn, info: $("info").textContent, msg: $("msg").textContent, zoom: camera.zoom, iz, ix, iy, wire: opts.wire, explode: opts.explode, picked: picked?.name ?? null,
   parts: model ? partsOf(model).map(p => [p.name, +p.position.length().toFixed(4)]) : [],
