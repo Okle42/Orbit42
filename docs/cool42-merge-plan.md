@@ -38,6 +38,8 @@ Keng 12-03：「把 cool42 內化」「所有版本都要上，連 Windows 也�
 - P3（Quinn）：`orbit-cool mcp` 內建 MCP（Swift、stdio，工具名同舊版 7 個，不再需要 Python／uv／cool42 repo）；`orbit cool <子指令>` 轉給 App 裡的 orbit-cool。
   換 MCP 設定：`claude mcp remove --scope user cool42`，再 `claude mcp add --scope user cool42 -- ~/Applications/Orbit42.app/Contents/MacOS/orbit-cool mcp`
   hook 照用 `/usr/local/bin/cool42 hook`（Keng 那台）；新機器可直接寫 App 裡 orbit-cool 的完整路徑 `… hook`
+- P3 Windows（T1210011003）：`orbit cool status|check|wait|top|doctor|mcp`（orbit\Core\CoolCli.cs），唯讀、不用管理員：讀 state.json（30 秒內）⇒ 守門員服務的 hw.json ⇒ 照實寫讀不到。MCP 工具名同 Mac 7 個，`cool42_set_fan` 回「Windows 不能調風扇」。
+  MCP 跟 Mac 一樣不由安裝器自動註冊：`claude mcp add --scope user cool42 -- "%LOCALAPPDATA%\Orbit42\bin\orbit.exe" cool mcp`（安裝器的 InstallDir）
 - 不可刪：/etc/cool42/config.json、/var/run/cool42、/var/db/cool42、/var/log/cool42.log（新守門員在用）；cool42 repo 的 uninstall.sh 不可再跑
 
 ## 注意

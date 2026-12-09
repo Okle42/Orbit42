@@ -21,6 +21,9 @@
     <Compile Include="..\Shared\SatRequest.cs" Link="SatRequest.cs" />
     <Compile Include="..\Shared\View3D.cs" Link="View3D.cs" />
     <Compile Include="..\Shared\BrainQuota.cs" Link="BrainQuota.cs" />
+    <!-- T1210011003 orbit cool：快照格式（WinCool）與 hw.json 讀法（CoolGuard）跟球體、守門員服務共用 -->
+    <Compile Include="..\Shared\WinCool.cs" Link="WinCool.cs" />
+    <Compile Include="..\Shared\CoolGuard.cs" Link="CoolGuard.cs" />
   </ItemGroup>
 
 </Project>

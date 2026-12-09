@@ -4,6 +4,7 @@
 //   orbit brief|card|title|guard-push|preview-check|names|captain|release   Orbit42的 hook 端（W5，見 HookCli.cs）
 //   orbit front [--last N] [--json]  最近幾次換前景（front.log；T1202175425）
 //   orbit permit|ctx-wrapup|statusline|roster|task|tasks|b1|tick              11-02 補齊 Mac 的其餘子指令（見 HookCli.cs）
+//   orbit cool status|check|wait|top|doctor|mcp   溫度守門員（唯讀、不用管理員；T1210011003，見 Core/CoolCli.cs）
 //
 // Contract with the AI tools that call us (hooks): this must NEVER slow them down or fail them.
 //   • always exits 0, prints nothing on success

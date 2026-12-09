@@ -22,6 +22,7 @@ namespace Orbit42.Hooks;
 //   orbit roster [--json]  名冊：每個 session 的名字、專案、在做什麼、重工警告（名冊由 Orbit42Agent 每 3 秒寫）
 //   orbit task add --to <英文名> --text "…" [--then-to <下一棒> --then "…"]｜orbit task cancel <單號>｜orbit tasks [--all]
 //   orbit b1 read [--n 20｜--all]｜orbit b1 post --text "…" [--re <編號>]｜orbit b1 hint
+//   orbit cool status|check|wait|top|doctor|mcp   溫度守門員（唯讀；Windows 不能調風扇；Mac 1d1cbcc，CoolCli.cs）
 //   orbit tick [--fresh] 看板的背景工作（Orbit42Agent 每 5 秒叫一次）：工作卡片轉秘書、合併預告、交接提醒、巡檢（派工回報在看板的 TaskRouter）
 // hook（brief／title／guard-push）的合約：永遠 exit 0、出錯安靜略過；stdin 是 Claude Code 給的 hook JSON。
 // 輸出一律 UTF-8 位元組直接寫 stdout（Windows 主控台的字碼頁會把中文弄壞）。
@@ -30,7 +31,7 @@ static class HookCli
 {
     static readonly string[] HookCommands = { "brief", "title", "guard-push", "permit", "ctx-wrapup", "statusline", "tick", "agy-quota" };
     public static bool Handles(string cmd) => cmd is "brief" or "card" or "title" or "guard-push" or "preview-check" or "names" or "captain" or "release"
-        or "permit" or "ctx-wrapup" or "statusline" or "roster" or "task" or "tasks" or "b1" or "tick" or "sat" or "3d" or "downloads" or "agy-quota" or "front";
+        or "permit" or "ctx-wrapup" or "statusline" or "roster" or "task" or "tasks" or "b1" or "tick" or "sat" or "3d" or "downloads" or "agy-quota" or "front" or "cool";
 
     /// 叫這個 hook／CLI 的 claude 行程（往上找第一個有 ~/.claude/sessions/<pid>.json 的祖先；Mac 的 Handover.claudePID）。
     /// Win32 的行程樹在 Program.cs，Main 開頭接上；測試裡是 null
@@ -105,6 +106,10 @@ static class HookCli
                     return 0;
                 case "downloads":
                     return Report(Downloads.Run(args.Skip(1).ToList(), Downloads.Http, Path.Combine(Wire.SupportDir, "downloads.jsonl"), now));
+                case "cool":                // T1210011003：Mac 1d1cbcc 的 orbit cool；mcp 是 stdio 迴圈，其他照 Report
+                    if (args.Length > 1 && args[1] == "mcp")
+                        return CoolCli.Mcp(new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)), Console.OpenStandardOutput(), new CoolCli.Env());
+                    return Report(CoolCli.Run(args.Skip(1).ToList(), new CoolCli.Env(), Err));
                 case "3d":
                     return Report(View3DRequest.Cli(args.Skip(1).ToList(), Directory.GetCurrentDirectory(), HookPaths.Env("CLAUDE_JOB_DIR"), HookPaths.Env("ORBIT_SAT"), r => r.Write()));
             }
