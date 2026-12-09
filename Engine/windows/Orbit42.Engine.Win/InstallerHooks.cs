@@ -161,6 +161,56 @@ static partial class Installer
         return "removed";
     }
 
+    // MARK: 使用者自己拿掉 hook（T1210011003 追 Mac 45b5f40「移除 Orbit42 的 Claude hook…」）
+    //   只拿 Orbit42 的 hook 條目；statusLine、permissions、其他設定一律不動（跟整個解除安裝不同）。
+    //   先備份（settings.json.orbit42-backup-<時間>，同秒就加尾碼、不覆蓋），換檔前再讀一次、被改就放棄，寫完讀回確認。
+    //   拿掉後記 hooks-removed-by-user ⇒ 更新／重裝不再自動加回；使用者自己跑 --install-hooks 才清掉記號
+
+    public static string RemovedByUserMark => Path.Combine(SupportDir, "hooks-removed-by-user");
+    public static bool HooksRemovedByUser => File.Exists(RemovedByUserMark);
+
+    /// 確認視窗的文字（會改哪個檔、拿掉幾條、備份在哪、拿掉後會怎樣）；沒有可拿的回 null（選單反灰）
+    public static string? RemoveHooksPrompt(string settings)
+    {
+        int n = CountOurs(settings);
+        if (n == 0) return null;
+        return $"會從 {settings} 拿掉 Orbit42 的 {n} 條 Claude hook。\n\n" +
+               $"• 改之前先備份在同一個資料夾（{Path.GetFileName(settings)}.orbit42-backup-<時間>）\n" +
+               "• 只拿 Orbit42 的條目；你自己的 hook、狀態列、權限和其他設定都不動\n" +
+               "• 拿掉後 Orbit42 看不到 Claude 的狀態（不會發光、看板不會更新、放行閘門也不擋）\n" +
+               "• 之後更新 Orbit42 不會再自動加回；要加回請重新安裝時執行 Orbit42Agent --install-hooks";
+    }
+
+    /// 只拿 Orbit42 的 hook 條目。回拿掉幾條；0＝沒有可拿的或沒寫成（why 說原因）
+    public static int RemoveHooksByUser(string settings, DateTime now, out string why)
+    {
+        var (root, original) = Load(settings);
+        why = "沒有 Orbit42 的 hook";
+        if (original == null || root["hooks"] is not JsonObject hooks) return 0;
+        int n = 0;
+        foreach (var ev in hooks.Select(kv => kv.Key).ToList())
+        {
+            if (hooks[ev] is not JsonArray list) continue;
+            var keep = list.Where(g => !IsOurs(g)).Select(g => g?.DeepClone()).ToList();
+            if (keep.Count == list.Count) continue;
+            n += list.Count - keep.Count;
+            if (keep.Count > 0) hooks[ev] = new JsonArray(keep.ToArray());
+            else hooks.Remove(ev);
+        }
+        if (n == 0) return 0;
+        if (hooks.Count == 0) root.Remove("hooks");
+        var bak = $"{settings}.orbit42-backup-{now.ToLocalTime():yyyyMMdd-HHmmss}";
+        for (int i = 2; File.Exists(bak); i++) bak = $"{settings}.orbit42-backup-{now.ToLocalTime():yyyyMMdd-HHmmss}-{i}";
+        File.WriteAllBytes(bak, original);
+        if (!File.ReadAllBytes(settings).AsSpan().SequenceEqual(original)) { why = "讀到一半設定檔被改了，沒有動它"; return 0; }
+        WriteAtomic(settings, Serialize(root, original));
+        if (CountOurs(settings) != 0) { why = $"寫了但讀回還有 Orbit42 的 hook，備份在 {bak}"; return 0; }
+        Directory.CreateDirectory(SupportDir);
+        File.WriteAllText(RemovedByUserMark, now.ToString("o"));
+        why = $"拿掉 {n} 條，備份在 {Path.GetFileName(bak)}";
+        return n;
+    }
+
     public static int CountOurs(string settings)
     {
         var (root, _) = Load(settings);

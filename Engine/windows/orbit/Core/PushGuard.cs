@@ -10,7 +10,9 @@ namespace Orbit42.Hooks;
 //   提醒（warn）：關鍵字（board\guard\keywords.txt，一行一個，不進任何 repo）；推到 strict-repos.txt 裡的 repo 時關鍵字也算擋
 // Windows：git 是 PATH 上的 git.exe；cd 的 Git Bash 路徑（/c/Users/…）換成 C:/Users/…，git -C 才認得。
 
-sealed record PushCall(string Dir, List<string> Args);
+// Opaque：看得出「有 push」但看不出推哪個 repo（xargs／python 這類包裝、GIT_DIR、--git-dir、inline alias⋯）⇒ Check 一律擋，這裡放原因（T1209203508）
+// Alias：不認得的 git 子指令（可能是 alias）：ResolveAlias 查 git config alias.<名字>，是 push 才檢查
+sealed record PushCall(string Dir, List<string> Args, string? Opaque = null, string? Alias = null);
 
 sealed class PushEvent
 {
@@ -47,11 +49,12 @@ static class PushGuard
     // MARK: 從 Bash 指令找出 git push
 
     /// 簡單的 shell 斷詞：引號、跳脫；&& || ; | 換行 當成獨立的分隔符號
-    public static List<string> Tokenize(string s)
+    /// parens：( ) 也當成獨立符號（子 shell）；$( ⋯ ) 整段留在同一個字裡。只有 Calls 用（GHGuard 等照舊）
+    public static List<string> Tokenize(string s, bool parens = false)
     {
         var out_ = new List<string>();
         var cur = new StringBuilder(); bool has = false;
-        char? q = null; bool esc = false;
+        char? q = null; bool esc = false; int subst = 0;
         void Flush() { if (has) out_.Add(cur.ToString()); cur.Clear(); has = false; }
         for (int i = 0; i < s.Length; i++)
         {
@@ -62,8 +65,16 @@ static class PushGuard
                 if (c == qq) q = null; else if (c == '\\' && qq == '"') esc = true; else cur.Append(c);
                 continue;
             }
+            if (subst > 0)                                                   // $( ⋯ ) 裡面原樣收（不拆字）
+            {
+                cur.Append(c);
+                if (c == '(') subst++; else if (c == ')') subst--;
+                continue;
+            }
             switch (c)
             {
+                case '(' when parens && cur.Length > 0 && cur[^1] == '$': cur.Append(c); subst = 1; has = true; break;
+                case '(' or ')' when parens: Flush(); out_.Add(c.ToString()); break;
                 case '\\': esc = true; has = true; break;
                 case '\'' or '"': q = c; has = true; break;
                 case ' ' or '\t': Flush(); break;
@@ -103,15 +114,63 @@ static class PushGuard
     /// 資料夾名（Mac：lastPathComponent）
     public static string LastComponent(string dir) => Path.GetFileName(dir.TrimEnd('/', '\\')) is { Length: > 0 } n ? n : dir;
 
-    /// 指令裡每一個 git push（跟著 cd 與 -C 算出在哪個資料夾跑）
-    public static List<PushCall> Calls(string command, string cwd)
+    /// 不會 push 的 git 子指令；不在這裡的當成可能的 alias（ResolveAlias 查 git config）
+    static readonly HashSet<string> GitBuiltins = new()
+    {
+        "status", "log", "diff", "add", "commit", "fetch", "pull", "checkout", "switch", "branch", "merge", "rebase", "reset", "show",
+        "stash", "tag", "remote", "rev-parse", "config", "init", "clone", "worktree", "cherry-pick", "restore", "rm", "mv", "ls-files",
+        "grep", "blame", "describe", "submodule", "rev-list", "for-each-ref", "symbolic-ref", "cat-file", "apply", "am", "format-patch",
+        "clean", "gc", "reflog", "notes", "bisect", "shortlog", "archive", "ls-remote", "ls-tree", "update-index", "hash-object",
+        "show-ref", "check-ignore", "name-rev", "merge-base", "range-diff", "sparse-checkout", "maintenance", "lfs", "help", "version",
+        "var", "write-tree", "read-tree", "update-ref", "commit-tree", "fsck", "prune", "count-objects", "verify-commit", "revert",
+        "cherry", "whatchanged", "difftool", "mergetool", "mktree", "check-attr", "check-ref-format", "column", "credential", "bundle",
+    };
+    /// 只是印字／搜尋的指令：參數裡寫到 git push 不算要推（其他指令的參數裡有 git ⋯ push 一律當成包起來的 push 擋）
+    static readonly HashSet<string> TextOnly = new()
+    {
+        "echo", "printf", "git", "grep", "egrep", "fgrep", "rg", "cat", "sed", "awk", "head", "tail", "jq",
+        "orbit", "less", "wc", "sort", "tr", "cut", "gh", "man", "which", "type", "true", "false", "test", "[", "[[", "#",
+    };
+    static readonly HashSet<string> Shells = new() { "bash", "sh", "zsh", "dash", "ksh" };
+    static readonly HashSet<string> Keywords = new()
+    {
+        "do", "then", "else", "elif", "if", "while", "until", "{", "}", "!", "done", "fi", "command", "time", "nohup", "exec", "sudo",
+    };
+
+    static readonly Regex PushMention = new(@"(?<![A-Za-z0-9_-])git(?![A-Za-z0-9_-])[\s\S]*?(?<![A-Za-z0-9_-])push(?![A-Za-z0-9_-])", RegexOptions.CultureInvariant);
+    /// 一段字裡有 git ⋯ push（包起來的 push：xargs、find -exec、python -c、$( )⋯）
+    public static bool MentionsPush(string s) => PushMention.IsMatch(s);
+
+    /// Windows：C:/Program Files/Git/bin/bash.exe、git.exe 這類寫法也認（去路徑、去 .exe、不分大小寫）
+    static string ExeName(string g)
+    {
+        var n = g[(g.LastIndexOfAny(new[] { '/', '\\' }) + 1)..];
+        return n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? n[..^4].ToLowerInvariant() : n;
+    }
+
+    /// 指令裡每一個 git push（跟著 cd／pushd／-C／子 shell 算出在哪個資料夾跑）。
+    /// T1209203508：看不出 repo 一律擋（寧可多擋不可漏擋）：迴圈與 if 的 do／then、{ }、( )、pushd 照算；
+    /// bash -c／sh -c／eval 拆開來看；GIT_DIR、--git-dir／--work-tree、-c alias、xargs／find／python 這類包起來的 ⇒ Opaque（擋）
+    public static List<PushCall> Calls(string command, string cwd) => Calls(command, cwd, 0);
+
+    static List<PushCall> Calls(string command, string cwd, int depth)
     {
         var out_ = new List<PushCall>();
-        if (!command.Contains("push")) return out_;
+        if (!command.Contains("push") && !command.Contains("git")) return out_;
         var dir = cwd;
+        var stack = new List<string>(); var pushd = new List<string>();
+        string? gitEnv = null;                           // 前面設過 GIT_DIR／GIT_WORK_TREE ⇒ 之後的 push 看不出 repo
+        // 環境變數：hook 跟那個 shell 是同一個 claude 生的，大多一樣（CLAUDE_JOB_DIR⋯）；但 PWD／OLDPWD／CDPATH 是 hook 自己的、
+        // GIT_* 會改 git 看哪個 repo ⇒ 這幾個不信，展不開就留著 $（Check 擋）。10-27 Sam 推 scratchpad/pubwork 沒被擋就是變數展得開、照常檢查
         var vars = new Dictionary<string, string>();
-        foreach (System.Collections.DictionaryEntry kv in Environment.GetEnvironmentVariables()) vars[(string)kv.Key] = (string?)kv.Value ?? "";
-        // $X、${X}：前面 X=… 設過的或環境變數；展不開的留著 $（check 會因為找不到 repo 而擋）
+        foreach (System.Collections.DictionaryEntry kv in Environment.GetEnvironmentVariables())
+        {
+            var k = (string)kv.Key;
+            if (k is "PWD" or "OLDPWD" or "CDPATH" || k.StartsWith("GIT_", StringComparison.Ordinal)) continue;
+            vars[k] = (string?)kv.Value ?? "";
+        }
+        if (!vars.ContainsKey("HOME")) vars["HOME"] = HookPaths.Home;           // Windows 原生環境沒有 HOME（Git Bash 有）
+        // $X、${X}：前面 X=… 設過的或環境變數；展不開的留著 $（Check 會因為找不到 repo 而擋）
         string Expand(string s)
         {
             if (!s.Contains('$')) return s;
@@ -120,29 +179,117 @@ static class PushGuard
                 r = r.Replace("${" + k + "}", v).Replace("$" + k, v);
             return r;
         }
+        static bool IsGitEnv(string k) => k is "GIT_DIR" or "GIT_WORK_TREE" || k.StartsWith("GIT_CONFIG", StringComparison.Ordinal);
         void Handle(List<string> seg)
         {
             int t = 0;
-            while (t < seg.Count && seg[t].Contains('=') && !seg[t].StartsWith('-') && !seg[t].StartsWith('/'))      // FOO=bar
+            string? local = null;                        // 只對這一個指令的 GIT_DIR=… 前綴
+            void Assignments(bool export)
             {
-                var kv = seg[t].Split('=', 2);
-                if (kv.Length == 2 && kv[0].All(ch => char.IsLetterOrDigit(ch) || ch == '_')) vars[kv[0]] = Expand(kv[1]);
-                t++;
+                while (t < seg.Count && seg[t].Contains('=') && !seg[t].StartsWith('-') && !seg[t].StartsWith('/'))      // FOO=bar
+                {
+                    var kv = seg[t].Split('=', 2);
+                    if (kv[0].Length == 0 || !kv[0].All(ch => char.IsLetterOrDigit(ch) || ch == '_')) break;
+                    vars[kv[0]] = Expand(kv[1]);
+                    if (IsGitEnv(kv[0])) { if (export || seg.Count - t == 1) gitEnv = kv[0]; else local = kv[0]; }
+                    t++;
+                }
             }
-            while (t < seg.Count && seg[t] is "command" or "env" or "time" or "nohup" or "exec" or "sudo") t++;
-            if (t >= seg.Count) return;
+            string Joined() => string.Join(" ", seg.Skip(t));
+            // 控制字（迴圈、if、{ }、!）跟前綴指令剝掉，剩下的才是真正要跑的
+            while (true)
+            {
+                Assignments(false);
+                if (t >= seg.Count) return;
+                var f = seg[t];
+                if (Keywords.Contains(f)) { t++; continue; }
+                if (f is "export" or "declare" or "typeset" or "local" or "readonly")
+                {
+                    t++; while (t < seg.Count && seg[t].StartsWith('-')) t++;
+                    Assignments(true); return;
+                }
+                if (f == "env")
+                {
+                    t++;
+                    if (t < seg.Count && seg[t].StartsWith('-'))                                  // env -C 目錄、env -i ⋯：不追了
+                    {
+                        if (MentionsPush(Joined())) out_.Add(new PushCall(dir, new(), $"env {seg[t]} 包起來的 git push"));
+                        return;
+                    }
+                    continue;
+                }
+                break;
+            }
             var g = seg[t];
-            if (g == "cd") { if (seg.Count - t >= 2) dir = Resolve(Expand(seg[t + 1]), dir); return; }
-            if (!(g == "git" || g.EndsWith("/git") || g.Equals("git.exe", StringComparison.OrdinalIgnoreCase) || g.EndsWith("/git.exe", StringComparison.OrdinalIgnoreCase))) return;
+            var name = ExeName(g);
+            if (g is "for" or "case" or "select") return;                                       // for d in ⋯：之後用到 $d 展不開 ⇒ 擋
+            if (g is "cd" or "pushd")
+            {
+                var rest = seg.Skip(t + 1).ToList();
+                while (rest.Count > 0 && rest[0].StartsWith('-') && rest[0] != "-") rest.RemoveAt(0);   // cd -P／cd --
+                if (g == "pushd") pushd.Add(dir);
+                if (rest.Count > 0) dir = rest[0] == "-" ? "$OLDPWD" : Resolve(Expand(rest[0]), dir);
+                else dir = g == "cd" ? vars["HOME"] : "$PUSHD";
+                return;
+            }
+            if (g == "popd")
+            {
+                if (pushd.Count > 0) { dir = pushd[^1]; pushd.RemoveAt(pushd.Count - 1); } else dir = "$POPD";
+                return;
+            }
+            if (Shells.Contains(name))                                                          // bash -c "⋯"：拆開來看
+            {
+                var rest = seg.Skip(t + 1).ToList();
+                while (rest.Count > 0 && rest[0].StartsWith('-') && !(!rest[0].StartsWith("--") && rest[0].Contains('c'))) rest.RemoveAt(0);
+                if (rest.Count >= 2 && rest[0].StartsWith('-') && depth < 4)
+                {
+                    foreach (var c in Calls(rest[1], dir, depth + 1))
+                        out_.Add(gitEnv != null && c.Opaque == null ? c with { Opaque = $"前面設了 {gitEnv}" } : c);
+                }
+                else if (MentionsPush(Joined()))
+                    out_.Add(new PushCall(dir, new(), $"{g} 包起來的 git push"));
+                return;
+            }
+            if (g == "eval")
+            {
+                if (depth < 4) out_.AddRange(Calls(string.Join(" ", seg.Skip(t + 1)), dir, depth + 1));
+                return;
+            }
+            if (name != "git")
+            {
+                // xargs、find -exec、python -c、ssh、timeout⋯：參數裡有 git ⋯ push 就擋（看不出推哪裡）
+                if (!TextOnly.Contains(g) && MentionsPush(Joined()))
+                    out_.Add(new PushCall(dir, new(), $"{g} 包起來的 git push"));
+                else if (seg.Skip(t).Any(x => (x.Contains("$(") || x.Contains('`')) && MentionsPush(x)))
+                    out_.Add(new PushCall(dir, new(), "$( ) 裡的 git push"));
+                return;
+            }
             t++;
             var d = dir;
+            string? opaque = local != null ? $"{local}=… 指定了別的 repo" : gitEnv != null ? $"前面設了 {gitEnv}" : null;
+            var inline = new Dictionary<string, string>();
             while (t < seg.Count && seg[t].StartsWith('-'))
             {
                 var f = seg[t++];
                 if (f == "-C" && t < seg.Count) d = Resolve(Expand(seg[t++]), d);
-                else if (f == "-c" && t < seg.Count) t++;
+                else if (f.StartsWith("-C") && f.Length > 2) d = Resolve(Expand(f[2..]), d);
+                else if (f == "-c" && t < seg.Count)
+                {
+                    var v = seg[t++];
+                    var eq = v.IndexOf('=');
+                    if (v.StartsWith("alias.", StringComparison.OrdinalIgnoreCase) && eq > 0)
+                        inline[v[6..eq].ToLowerInvariant()] = v[(eq + 1)..];
+                }
+                else if (f is "--git-dir" or "--work-tree")
+                {
+                    if (t < seg.Count) t++;
+                    opaque ??= $"git {f} 指定了別的 repo";
+                }
+                else if (f.StartsWith("--git-dir=") || f.StartsWith("--work-tree="))
+                    opaque ??= $"git {f.Split('=')[0]} 指定了別的 repo";
             }
-            if (t >= seg.Count || seg[t] != "push") return;
+            if (t >= seg.Count) return;
+            var sub = seg[t];
             // 去掉轉向（2>&1、> log、>>x）
             var args = new List<string>(); bool skip = false;
             foreach (var x in seg.Skip(t + 1))
@@ -153,15 +300,44 @@ static class PushGuard
                 if (x[0] is '<' or '>' || (char.IsDigit(x[0]) && x.Length > 1 && x[1] is '>' or '<') || x.StartsWith("&>")) continue;
                 args.Add(x);
             }
-            out_.Add(new PushCall(d, args));
+            if (sub == "push") { out_.Add(new PushCall(d, args, opaque)); return; }
+            if (inline.TryGetValue(sub.ToLowerInvariant(), out var iv))
+            {
+                if (iv.Contains("push")) out_.Add(new PushCall(d, args, $"git -c alias.{sub}={iv}（inline alias 的 push）"));
+                return;
+            }
+            if (!GitBuiltins.Contains(sub) && !sub.Contains('$')) out_.Add(new PushCall(d, args, opaque, sub));
         }
         var cur = new List<string>();
-        foreach (var tok in Tokenize(command))
+        foreach (var tok in Tokenize(command, parens: true))
         {
-            if (tok is ";" or "&&" or "||" or "|" or "&") { Handle(cur); cur = new(); } else cur.Add(tok);
+            switch (tok)
+            {
+                case ";" or "&&" or "||" or "|" or "&": Handle(cur); cur = new(); break;
+                case "(": Handle(cur); cur = new(); stack.Add(dir); break;                  // 子 shell：裡面的 cd 出來就不算
+                case ")":
+                    Handle(cur); cur = new();
+                    if (stack.Count > 0) { dir = stack[^1]; stack.RemoveAt(stack.Count - 1); }
+                    break;
+                default: cur.Add(tok); break;
+            }
         }
         Handle(cur);
         return out_;
+    }
+
+    /// alias 候選（不認得的 git 子指令）：查 git config alias.<名字>；跟 push 無關回 null（不檢查）；
+    /// 就是 push ⇒ 換成真的 push 參數照常檢查；「!」開頭的 shell alias 或只是裡面有 push ⇒ Opaque（擋）。不是 alias 候選的照原樣回
+    public static PushCall? ResolveAlias(PushCall c, Git git)
+    {
+        if (c.Alias is not { } a) return c;
+        var baseDir = c.Dir.Contains('$') ? HookPaths.Home : c.Dir;                  // 資料夾看不出來：至少查得到全域 alias
+        var v = git(baseDir, new[] { "config", "--get", $"alias.{a}" }).Out.Trim();
+        if (!v.Contains("push")) return null;
+        var words = v.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words[0] == "push" && !v.Contains('!') && !v.Contains(';') && !v.Contains('&'))
+            return new PushCall(c.Dir, words.Skip(1).Concat(c.Args).ToList(), c.Opaque);
+        return new PushCall(c.Dir, c.Args, c.Opaque ?? $"git {a} 是 alias「{v}」，裡面有 push");
     }
 
     // MARK: 檢查
@@ -251,6 +427,9 @@ static class PushGuard
     {
         var a = Parse(c.Args);
         var block = new List<string>(); var warn = new List<string>(); bool secret = false;
+        if (c.Opaque is { } why)
+            return new PushEvent { At = now, Repo = LastComponent(c.Dir), Dir = c.Dir, Verdict = "block",
+                                   Reasons = new() { $"保全看不出要推的是哪個 repo（{why}）；請 cd 到實際路徑、直接寫 git push，不要包在別的指令裡，再推一次" } };
         // 看不出在哪個 repo（路徑用了展不開的變數、或不是 git 資料夾）就擋：不能檢查的 push 不放行
         if (c.Dir.Contains('$') || c.Dir.Contains('`') || git(c.Dir, new[] { "rev-parse", "--git-dir" }).Code != 0)
             return new PushEvent { At = now, Repo = LastComponent(c.Dir), Dir = c.Dir, Verdict = "block",

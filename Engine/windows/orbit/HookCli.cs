@@ -339,8 +339,8 @@ static class HookCli
                     });
             }
         }
-        if (!cmd.Contains("push")) return null;
-        var calls = PushGuard.Calls(cmd, cwd);
+        if (!cmd.Contains("push") && !cmd.Contains("git")) return null;        // git 也要看：alias（git p）指令裡可能沒有 push 字樣（T1209203508）
+        var calls = PushGuard.Calls(cmd, cwd).Select(c => PushGuard.ResolveAlias(c, git)).OfType<PushCall>().ToList();
         if (calls.Count == 0) return null;
         var kw = PushGuard.List(Path.Combine(PushGuard.Dir, "keywords.txt"));
         var strict = PushGuard.List(Path.Combine(PushGuard.Dir, "strict-repos.txt"));

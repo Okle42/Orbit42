@@ -66,6 +66,7 @@ sealed partial class OrbitApp
         TrayHooks.Extra.Add(("傳送匿名使用統計", () => tstate.Enabled, () => { tstate.Enabled = !tstate.Enabled; TSave(); }));
         TrayHooks.Extra.Add(("傳送當機與錯誤回報", () => tstate.BugsOn, () => { tstate.Bugs = !tstate.BugsOn; TSave(); }));
         TrayHooks.Extra.Add(("回報問題…", null, () => OnUi(ReportProblem)));
+        TrayHooks.Extra.Add(("移除 Orbit42 的 Claude hook…", null, () => OnUi(RemoveClaudeHooks)));    // T1210011003 追 Mac 45b5f40
         Usage.Sink = name => OnUi(() => { if (TelemetryLogic.Event(tstate, name, Today)) TSave(); });
         if (TelemetryLogic.NeedsNotice(tstate)) After(6_000, Notice);
         After(60_000, () => { CollectCrashes(); SendBugs(); });             // 上次當掉留下的
@@ -146,6 +147,17 @@ sealed partial class OrbitApp
     }
 
     // MARK: 對話框
+
+    /// T1210011003 追 Mac 45b5f40：選單「移除 Orbit42 的 Claude hook…」：沒有可拿的就說沒有；先確認（寫明改哪個檔、拿掉幾條、備份、後果），再只拿 Orbit42 的條目
+    void RemoveClaudeHooks()
+    {
+        var settings = Installer.DefaultSettings;
+        if (Installer.RemoveHooksPrompt(settings) is not { } prompt) { MessageBox.Show(form, "Claude 的設定裡沒有 Orbit42 的 hook，不用移除。", "Orbit42"); return; }
+        if (MessageBox.Show(form, prompt, "移除 Orbit42 的 Claude hook", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+        int n = Installer.RemoveHooksByUser(settings, DateTime.UtcNow, out var why);
+        Log($"remove hooks by user: {n} {why}");
+        MessageBox.Show(form, n > 0 ? $"已移除：{why}" : $"沒有移除：{why}", "Orbit42");
+    }
 
     /// 選單「回報問題…」：先寫，再把要送的完整內容給他看，按「送出」才送。手動回報不看「當機回報」開關，但算進每天上限
     void ReportProblem()

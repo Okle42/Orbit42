@@ -50,7 +50,8 @@ static class Package
             var here = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\');
             if (!Native.SamePath(here, Bin)) Installer.CopyBuild(here, Bin);
         }
-        var hooks = Installer.InstallHooks(settings, Path.Combine(Bin, CliExe));
+        // T1210011003 追 Mac 45b5f40：使用者用選單拿掉過 hook ⇒ 更新不再自動加回
+        var hooks = Installer.HooksRemovedByUser ? "removed by user, not re-added" : Installer.InstallHooks(settings, Path.Combine(Bin, CliExe));
         Installer.SetAutostart(true, InstalledAgent);
         Register();
         // ShellExecute: the agent must not inherit our stdout (a caller piping us would wait forever)
@@ -63,6 +64,7 @@ static class Package
     {
         Installer.StopRunningAgents();
         var hooks = Installer.UninstallHooks(settings);
+        try { File.Delete(Installer.RemovedByUserMark); } catch { }
         Installer.SetAutostart(false, "");
         Unregister();
         foreach (var f in new[] { "state.json", "agent.log" }) try { File.Delete(Path.Combine(Wire.SupportDir, f)); } catch { }

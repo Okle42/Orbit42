@@ -42,7 +42,7 @@ static class Program
             case "--version": return Report(() => Package.Version, quiet: true);
             case "--install": return Report(() => Package.Install(settings), quiet);
             case "--uninstall": return Report(() => Package.Uninstall(settings), quiet);
-            case "--install-hooks": return Report(() => Installer.InstallHooks(settings, orbit));
+            case "--install-hooks": try { File.Delete(Installer.RemovedByUserMark); } catch { } return Report(() => Installer.InstallHooks(settings, orbit));   // 自己要裝＝清掉「使用者拿掉過」
             case "--uninstall-hooks": return Report(() => Installer.UninstallHooks(settings));
             case "--install-autostart": return Report(() => { Installer.SetAutostart(true, self); return "on"; });
             case "--uninstall-autostart": return Report(() => { Installer.SetAutostart(false, self); return "off"; });
