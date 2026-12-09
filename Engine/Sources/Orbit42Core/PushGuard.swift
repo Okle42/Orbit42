@@ -52,17 +52,65 @@ public enum PushGuard {
 
     // MARK: 從 Bash 指令找出 git push
 
+    /// here-doc 內文在斷詞結果裡的記號：這個字開頭是它，後面是整段內文（只有 parens 模式會出現）
+    static let heredocMark: Character = "\u{1}"
+
     /// 簡單的 shell 斷詞：引號、跳脫；&& || ; | 換行 當成獨立的分隔符號
-    /// - Parameter parens: ( ) 也當成獨立符號（子 shell）；$( ⋯ ) 整段留在同一個字裡。只有 calls 用（OutboundScan／GHGuard 照舊）
+    /// - Parameter parens: ( ) 也當成獨立符號（子 shell）；$( ⋯ ) 整段留在同一個字裡。只有 calls 用（OutboundScan／GHGuard 照舊）。
+    ///   T1210024130：parens 模式另外認得 here-doc（<<EOF、<<-EOF、<<'EOF'、<<"EOF"；<<< 不算）——內文整段收成一個「\u{1}內文」的字，
+    ///   接在那行指令後面（不再一行一行當指令拆）；還有字首的 # 註解跳到行尾
     static func tokenize(_ s: String, parens: Bool = false) -> [String] {
         var out: [String] = [], cur = "", has = false
         var q: Character? = nil, esc = false, subst = 0
         let cs = Array(s)
         var i = 0
+        var docs: [(word: String, tabs: Bool)] = []                   // 這一行還沒收內文的 here-doc
         func flush() { if has { out.append(cur) }; cur = ""; has = false }
+        /// 從 i（換行的下一個字）開始收 here-doc 內文，收到結尾那行為止；回傳結尾那行的換行位置（沒有結尾就到最後）
+        func readDocs(from start: Int) -> Int {
+            var j = start
+            for d in docs {
+                var body: [String] = []
+                while j < cs.count {
+                    var e = j; while e < cs.count, cs[e] != "\n" { e += 1 }
+                    var line = String(cs[j..<e])
+                    if d.tabs { line = String(line.drop(while: { $0 == "\t" })) }
+                    j = e + 1
+                    if line == d.word { break }
+                    body.append(line)
+                }
+                out.append(String(heredocMark) + body.joined(separator: "\n"))
+            }
+            docs = []
+            return j - 1
+        }
         while i < cs.count {
             let c = cs[i]
             if esc { cur.append(c); esc = false; i += 1; continue }
+            if parens, q == nil, subst == 0 {
+                if c == "#", !has {                                       // 註解：跳到行尾（換行照常處理）
+                    while i < cs.count, cs[i] != "\n" { i += 1 }
+                    continue
+                }
+                if c == "<", i + 1 < cs.count, cs[i + 1] == "<", !(i + 2 < cs.count && cs[i + 2] == "<"), !cur.hasSuffix("<") {
+                    flush()
+                    var j = i + 2, tabs = false
+                    if j < cs.count, cs[j] == "-" { tabs = true; j += 1 }
+                    while j < cs.count, cs[j] == " " || cs[j] == "\t" { j += 1 }
+                    var word = ""
+                    while j < cs.count, !" \t\n;&|<>()".contains(cs[j]) {
+                        if cs[j] == "'" || cs[j] == "\"" { let qq = cs[j]; j += 1; while j < cs.count, cs[j] != qq { word.append(cs[j]); j += 1 }; j += 1; continue }
+                        if cs[j] == "\\" { j += 1; if j < cs.count { word.append(cs[j]) }; j += 1; continue }
+                        word.append(cs[j]); j += 1
+                    }
+                    if !word.isEmpty { docs.append((word, tabs)) }
+                    i = j; continue
+                }
+                if c == "\n", !docs.isEmpty {
+                    flush(); i = readDocs(from: i + 1)
+                    out.append(";"); i += 1; continue
+                }
+            }
             if let qq = q {
                 if c == qq { q = nil } else if c == "\\" && qq == "\"" { esc = true } else { cur.append(c) }
                 i += 1; continue
@@ -91,6 +139,7 @@ public enum PushGuard {
             i += 1
         }
         flush()
+        if !docs.isEmpty { _ = readDocs(from: cs.count) }                // 沒有換行就結束：內文是空的
         return out
     }
 
@@ -106,7 +155,7 @@ public enum PushGuard {
     ]
     /// 只是印字／搜尋的指令：參數裡寫到 git push 不算要推（其他指令的參數裡有 git ⋯ push 一律當成包起來的 push 擋）
     static let textOnly: Set<String> = ["echo", "printf", "git", "grep", "egrep", "fgrep", "rg", "cat", "sed", "awk", "head", "tail", "jq",
-                                        "orbit", "less", "wc", "sort", "tr", "cut", "gh", "man", "which", "type", "true", "false", "test", "[", "[[", "#"]
+                                        "orbit", "tee", "less", "wc", "sort", "tr", "cut", "gh", "man", "which", "type", "true", "false", "test", "[", "[[", "#"]
     static let shells: Set<String> = ["bash", "sh", "zsh", "dash", "ksh"]
 
     /// 一段字裡有 git ⋯ push（包起來的 push：xargs、find -exec、python -c、$( )⋯）
@@ -145,8 +194,13 @@ public enum PushGuard {
         func isGitEnv(_ k: String) -> Bool { k == "GIT_DIR" || k == "GIT_WORK_TREE" || k.hasPrefix("GIT_CONFIG") }
         let keywords: Set<String> = ["do", "then", "else", "elif", "if", "while", "until", "{", "}", "!", "done", "fi",
                                      "command", "time", "nohup", "exec", "sudo"]
-        func handle(_ seg: [String]) {
-            var t = seg[...]
+        var piped: [String] = []                         // 前一段 pipe 過來的 here-doc 內文（cat <<EOF | bash）
+        func handle(_ seg: [String], toPipe: Bool = false) {
+            // T1210024130：here-doc 內文不是指令；誰讀它決定算不算（shell 讀＝要跑，拆開看；印字的指令讀＝只是字）
+            let docs = seg.filter { $0.first == heredocMark }.map { String($0.dropFirst()) }
+            var t = seg.filter { $0.first != heredocMark }[...]
+            let feed = piped + docs
+            piped = []
             var local: String? = nil                     // 只對這一個指令的 GIT_DIR=… 前綴
             func assignments(export: Bool) {
                 while let f = t.first, f.contains("="), !f.hasPrefix("-"), !f.hasPrefix("/") {               // FOO=bar
@@ -176,7 +230,24 @@ public enum PushGuard {
                 }
                 break
             }
-            guard let g = t.first else { return }
+            guard let g0 = t.first else { return }
+            // 指令帶路徑（"/⋯/bin/orbit" card、/usr/bin/git）：只看檔名（T1210024130 秘書的 orbit card --ask 被當成包起來的 push）
+            let g = g0.contains("/") ? (g0 as NSString).lastPathComponent : g0
+            if !feed.isEmpty {
+                if shells.contains(g), depth < 4 {                                     // bash <<EOF、cat <<EOF | sh：內文就是要跑的指令
+                    for f in feed {
+                        out += calls(command: f, cwd: dir, depth: depth + 1).map { c in
+                            var c = c
+                            if let k = gitEnv, c.opaque == nil { c.opaque = "前面設了 \(k)" }
+                            return c
+                        }
+                    }
+                } else if textOnly.contains(g) {                                       // git commit -F - <<EOF、cat <<EOF：只是字
+                    if toPipe { piped = feed }                                         // 再 pipe 給別人：交給下一段判斷
+                } else if feed.contains(where: mentionsPush) {
+                    out.append(PushCall(dir: dir, args: [], opaque: "\(g) 讀進去的內容裡有 git push"))
+                }
+            }
             if g == "for" || g == "case" || g == "select" { return }                    // for d in ⋯：之後用到 $d 展不開 ⇒ 擋
             if g == "cd" || g == "pushd" {
                 var rest = Array(t.dropFirst())
@@ -205,7 +276,7 @@ public enum PushGuard {
                 if depth < 4 { out += calls(command: t.dropFirst().joined(separator: " "), cwd: dir, depth: depth + 1) }
                 return
             }
-            guard g == "git" || g.hasSuffix("/git") else {
+            guard g == "git" else {
                 // xargs、find -exec、python -c、ssh、timeout⋯：參數裡有 git ⋯ push 就擋（看不出推哪裡）
                 if !textOnly.contains(g), mentionsPush(t.joined(separator: " ")) {
                     out.append(PushCall(dir: dir, args: [], opaque: "\(g) 包起來的 git push"))
@@ -251,7 +322,8 @@ public enum PushGuard {
         }
         for tok in tokenize(command, parens: true) {
             switch tok {
-            case ";", "&&", "||", "|", "&": handle(seg); seg = []
+            case "|": handle(seg, toPipe: true); seg = []
+            case ";", "&&", "||", "&": handle(seg); seg = []
             case "(": handle(seg); seg = []; stack.append(dir)                       // 子 shell：裡面的 cd 出來就不算
             case ")": handle(seg); seg = []; dir = stack.popLast() ?? dir
             default: seg.append(tok)

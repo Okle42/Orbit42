@@ -48,18 +48,66 @@ static class PushGuard
 
     // MARK: 從 Bash 指令找出 git push
 
+    /// here-doc 內文在斷詞結果裡的記號：這個字開頭是它，後面是整段內文（只有 parens 模式會出現）
+    public const char HeredocMark = '\u0001';
+
     /// 簡單的 shell 斷詞：引號、跳脫；&& || ; | 換行 當成獨立的分隔符號
-    /// parens：( ) 也當成獨立符號（子 shell）；$( ⋯ ) 整段留在同一個字裡。只有 Calls 用（GHGuard 等照舊）
+    /// parens：( ) 也當成獨立符號（子 shell）；$( ⋯ ) 整段留在同一個字裡。只有 Calls 用（GHGuard 等照舊）。
+    /// T1210024130（同 Mac）：parens 模式另外認得 here-doc（<<EOF、<<-EOF、<<'EOF'、<<"EOF"；<<< 不算）——內文整段收成一個「\u0001內文」的字，
+    /// 接在那行指令後面（不再一行一行當指令拆）；還有字首的 # 註解跳到行尾
     public static List<string> Tokenize(string s, bool parens = false)
     {
         var out_ = new List<string>();
         var cur = new StringBuilder(); bool has = false;
         char? q = null; bool esc = false; int subst = 0;
+        var docs = new List<(string Word, bool Tabs)>();               // 這一行還沒收內文的 here-doc
         void Flush() { if (has) out_.Add(cur.ToString()); cur.Clear(); has = false; }
+        // 從 start（換行的下一個字）開始收內文，收到結尾那行為止；回傳結尾那行的換行位置
+        int ReadDocs(int start)
+        {
+            int j = start;
+            foreach (var d in docs)
+            {
+                var body = new List<string>();
+                while (j < s.Length)
+                {
+                    int e = s.IndexOf('\n', j); if (e < 0) e = s.Length;
+                    var line = s[j..e];
+                    if (d.Tabs) line = line.TrimStart('\t');
+                    j = e + 1;
+                    if (line.TrimEnd('\r') == d.Word) break;
+                    body.Add(line);
+                }
+                out_.Add(HeredocMark + string.Join("\n", body));
+            }
+            docs.Clear();
+            return j - 1;
+        }
         for (int i = 0; i < s.Length; i++)
         {
             var c = s[i];
             if (esc) { cur.Append(c); esc = false; continue; }
+            if (parens && q == null && subst == 0)
+            {
+                if (c == '#' && !has) { while (i + 1 < s.Length && s[i + 1] != '\n') i++; continue; }     // 註解：跳到行尾
+                if (c == '<' && i + 1 < s.Length && s[i + 1] == '<' && !(i + 2 < s.Length && s[i + 2] == '<') && !(cur.Length > 0 && cur[^1] == '<'))
+                {
+                    Flush();
+                    int j = i + 2; bool tabs = false;
+                    if (j < s.Length && s[j] == '-') { tabs = true; j++; }
+                    while (j < s.Length && s[j] is ' ' or '\t') j++;
+                    var word = new StringBuilder();
+                    while (j < s.Length && " \t\n;&|<>()".IndexOf(s[j]) < 0)
+                    {
+                        if (s[j] is '\'' or '"') { var dq = s[j++]; while (j < s.Length && s[j] != dq) word.Append(s[j++]); j++; continue; }
+                        if (s[j] == '\\') { j++; if (j < s.Length) word.Append(s[j]); j++; continue; }
+                        word.Append(s[j++]);
+                    }
+                    if (word.Length > 0) docs.Add((word.ToString(), tabs));
+                    i = j - 1; continue;
+                }
+                if (c == '\n' && docs.Count > 0) { Flush(); i = ReadDocs(i + 1); out_.Add(";"); continue; }
+            }
             if (q is { } qq)
             {
                 if (c == qq) q = null; else if (c == '\\' && qq == '"') esc = true; else cur.Append(c);
@@ -88,6 +136,7 @@ static class PushGuard
             }
         }
         Flush();
+        if (docs.Count > 0) ReadDocs(s.Length);                         // 沒有換行就結束：內文是空的
         return out_;
     }
 
@@ -129,7 +178,7 @@ static class PushGuard
     static readonly HashSet<string> TextOnly = new()
     {
         "echo", "printf", "git", "grep", "egrep", "fgrep", "rg", "cat", "sed", "awk", "head", "tail", "jq",
-        "orbit", "less", "wc", "sort", "tr", "cut", "gh", "man", "which", "type", "true", "false", "test", "[", "[[", "#",
+        "orbit", "tee", "less", "wc", "sort", "tr", "cut", "gh", "man", "which", "type", "true", "false", "test", "[", "[[", "#",
     };
     static readonly HashSet<string> Shells = new() { "bash", "sh", "zsh", "dash", "ksh" };
     static readonly HashSet<string> Keywords = new()
@@ -180,8 +229,14 @@ static class PushGuard
             return r;
         }
         static bool IsGitEnv(string k) => k is "GIT_DIR" or "GIT_WORK_TREE" || k.StartsWith("GIT_CONFIG", StringComparison.Ordinal);
-        void Handle(List<string> seg)
+        var piped = new List<string>();                  // 前一段 pipe 過來的 here-doc 內文（cat <<EOF | bash）
+        void Handle(List<string> seg0, bool toPipe = false)
         {
+            // T1210024130（同 Mac）：here-doc 內文不是指令；誰讀它決定算不算（shell 讀＝要跑，拆開看；印字的指令讀＝只是字）
+            var docs = seg0.Where(x => x.Length > 0 && x[0] == HeredocMark).Select(x => x[1..]).ToList();
+            var seg = seg0.Where(x => !(x.Length > 0 && x[0] == HeredocMark)).ToList();
+            var feed = piped.Concat(docs).ToList();
+            piped = new();
             int t = 0;
             string? local = null;                        // 只對這一個指令的 GIT_DIR=… 前綴
             void Assignments(bool export)
@@ -221,7 +276,18 @@ static class PushGuard
                 break;
             }
             var g = seg[t];
-            var name = ExeName(g);
+            var name = ExeName(g);                                                             // 帶路徑（"/⋯/bin/orbit" card）只看檔名
+            if (feed.Count > 0)
+            {
+                if (Shells.Contains(name) && depth < 4)                                         // bash <<EOF、cat <<EOF | sh：內文就是要跑的指令
+                {
+                    foreach (var f in feed)
+                        foreach (var c in Calls(f, dir, depth + 1))
+                            out_.Add(gitEnv != null && c.Opaque == null ? c with { Opaque = $"前面設了 {gitEnv}" } : c);
+                }
+                else if (TextOnly.Contains(name)) { if (toPipe) piped = feed; }                 // git commit -F - <<EOF、cat <<EOF：只是字
+                else if (feed.Any(MentionsPush)) out_.Add(new PushCall(dir, new(), $"{name} 讀進去的內容裡有 git push"));
+            }
             if (g is "for" or "case" or "select") return;                                       // for d in ⋯：之後用到 $d 展不開 ⇒ 擋
             if (g is "cd" or "pushd")
             {
@@ -250,7 +316,7 @@ static class PushGuard
                     out_.Add(new PushCall(dir, new(), $"{g} 包起來的 git push"));
                 return;
             }
-            if (g == "eval")
+            if (name == "eval")
             {
                 if (depth < 4) out_.AddRange(Calls(string.Join(" ", seg.Skip(t + 1)), dir, depth + 1));
                 return;
@@ -258,7 +324,7 @@ static class PushGuard
             if (name != "git")
             {
                 // xargs、find -exec、python -c、ssh、timeout⋯：參數裡有 git ⋯ push 就擋（看不出推哪裡）
-                if (!TextOnly.Contains(g) && MentionsPush(Joined()))
+                if (!TextOnly.Contains(name) && MentionsPush(Joined()))
                     out_.Add(new PushCall(dir, new(), $"{g} 包起來的 git push"));
                 else if (seg.Skip(t).Any(x => (x.Contains("$(") || x.Contains('`')) && MentionsPush(x)))
                     out_.Add(new PushCall(dir, new(), "$( ) 裡的 git push"));
@@ -313,7 +379,8 @@ static class PushGuard
         {
             switch (tok)
             {
-                case ";" or "&&" or "||" or "|" or "&": Handle(cur); cur = new(); break;
+                case "|": Handle(cur, toPipe: true); cur = new(); break;
+                case ";" or "&&" or "||" or "&": Handle(cur); cur = new(); break;
                 case "(": Handle(cur); cur = new(); stack.Add(dir); break;                  // 子 shell：裡面的 cd 出來就不算
                 case ")":
                     Handle(cur); cur = new();
