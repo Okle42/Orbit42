@@ -65,6 +65,44 @@ Windows 版不是「落後 54 顆」這麼單純：Mac 在 11-29 以前就有、
 
 每批做完：Mac 上 `dotnet test`＋`swift test`（共用網頁有動時），再到 Surface 用 pack.ps1 打包安裝、實際點過一次，結果寫在本檔下面。
 
+## 第二輪：追 Mac 12-03 之後（T1210011003，12-10，Fiona2，分支 `T1210011003-win-catchup`）
+
+範圍：`git log --no-merges --since=2026-12-03 -- Sources Engine`，37 個 commit（到 d175951）。
+分類同上：(a)＝共用（網頁、引擎）或本來就是 Windows 的改動，已同步；(b)＝Mac 功能，這輪在 Windows 重做；(c)＝只有 Mac 有意義，跳過。
+
+| commit | 內容 | 類 | Windows 這輪做了什麼／為什麼不用做 |
+|---|---|---|---|
+| d175951 | 放行等真的跑了才用掉；放行！全部跳過 ack 過與過時的單 | a | 同一個 commit 已改 C#（Consume 只記 Tried、PostToolUse 的 orbit title 標 Used）；Windows 沒有「放行！全部」 |
+| add5f62 | Windows 拆 3D 辦公室、只留球體 | a | 本來就是 Windows 的改動 |
+| 2e954e5 | push 守門：看不出 repo 一律擋，跟控制流程、拆 bash -c／eval、包裝寫法直接擋 | b | ✓ `PushGuard.Calls`／`Opaque`／`ResolveAlias`；測試 `PushGuardRepoTests` |
+| aaecc2e | 對話窗格不再卡在「送出中⋯」 | a | 同一個 commit 已改 Windows（talk.js、BoardActions） |
+| c22500d | 部署指令納入擋單 | a＋b | 規則已在 C#；「帶 --help／--dry-run 不擋」跟 bfadc3e 一起做 |
+| 02fd967／8c00d8d | build_app／restart_app 判斷要不要重開 | c | Mac 打包腳本；Windows 用 pack.ps1 |
+| 65f9a40 | 答案卡少重複問 | b（部分） | ✓ `AskDedup`：換句話重發沿用 askId、組員卡與秘書卡同一張單只問一處；跳過：撤了又問沿用編號、`--keep-asks`（Windows 一張卡一題，沒有待答佇列） |
+| bfadc3e | 放行閘門少擋無害的（--help、唯讀子指令、刪自己剛建的檔） | b | ✓ `HarmlessGate`；`orbit <內部指令> --help` 只印用法；測試 `HarmlessGateTests` |
+| 57398d7 | 秘書每輪收派工單新消息；提到組員但有沒看過的紀錄就擋 | b | ✓ `TaskNews`（title／card／tasks 三處）；派工單加 `log`，存檔保留 Mac 的 `notes` |
+| 5ce8b1c | `orbit sat new claude --cwd` 開前先標信任 | b | ✓ 指定資料夾也標；`ClaudeTrust.Ensure` 補家目錄不標、備份留 5 份、換檔前再讀、讀回確認沒少鍵 |
+| 97f8aa1 | 下載版帶 orbit-web、單獨簽章 | c | Mac 簽章；Windows 的 Web 跟著 Orbit42.exe 一起裝 |
+| 45b5f40 | 選單「移除 Orbit42 的 Claude hook…」 | b | ✓ 系統匣選單：先確認、先備份、只拿 Orbit42 的條目、不動狀態列；記 `hooks-removed-by-user`，更新不再加回（`--install-hooks` 或解除安裝清掉）；測試 `HookRemoveTests` |
+| 873e39f／ef5b857／0879cfb | 下載版第一次開就裝 orbit 指令與 hook | a | Windows 安裝程式（Package.Install）本來就裝 orbit.exe＋hook，寫入前先備份 |
+| 0ea1e7b | 自帶 Claude 狀態列 | a | Windows 安裝時設 `orbit statusline`（有自己的就串接），已有 |
+| 71bea69 | Intel 沒有 P-core 頻率就不顯示 | c | Mac 的 powermetrics 讀數 |
+| dceaf27 | 輔助使用權限只問一次 | c | macOS 權限 |
+| 17fae98 | 球體看不到就停畫、舊機器降幀 | a＋b | 停畫已有（看不到就藏 WebView）；✓ 這輪補降幀：邏輯處理器 4 個以下或 `ORBIT_LOW_GPU=1` 送 `orbitPaint({low})`，視窗不在前面送 `active:false` |
+| 9329c9a／9c22b74／efc3989／147ad3d | 風扇守門員（SMAppService、SMC 核對） | c | Windows 不能調風扇，有自己的溫度守門員服務 |
+| 75a37c6 | 語音合成 Int16 → Float32（Intel 閃退） | c | AVAudioEngine；Windows 用 System.Speech／edge-tts |
+| 1d1cbcc | cool42 第三階段：`orbit cool`、內建 MCP | b（唯讀） | ✓ `orbit cool` status／check／wait／top／doctor、`orbit cool mcp`（7 個工具，`cool42_set_fan` 回「Windows 不能調風扇」）；MCP 要手動 `claude mcp add`（Mac 也是）；測試 `CoolCliTests` |
+| ad668c1 | 刻度標籤 paint-order | a | sphere.html 共用，已同步 |
+| e27a176／a8ee671／1fe193d／d6b68eb／cbee0c7／54aef5a | Windows 溫度守門員、cool42 讀數、Grok 衛星 | a | 本來就是 Windows 的改動 |
+| 75feee9 | cool42 第一階段：Mac 讀溫度風扇 | c | Mac SMC；Windows 有 WinCool |
+| 79ebb0c | 衛星上半面板開 Markdown／純文字／CSV | b | ✓ `DocText`（UTF-8／UTF-16／Big5／Latin-1、8 MB 上限）＋pane.html 用同一頁 md.html；md.html 的 CSP 加 `'self'`（WebView2 從 https 虛擬主機載入） |
+| 7b84472 | 放行後撤題擴大（題目或選項提到單號也撤；回話點名單號） | b | ✓ `ReleaseWithdraw`；測試 `ReleaseWithdrawMoreTests` |
+| 6af2c4f | 查安裝／跑安裝／開衛星帶平常終端機的 PATH | b | ✓ `ShellPath`：每次從登錄檔重讀 Machine＋User 的 Path，補常見安裝位置；衛星 ConPTY、查安裝、找 claude、CAD 轉檔都用 |
+
+順手修：`windows/Orbit42.Win` 開發編譯 4 個 CS0433（View3DRequest／BrainQuota 兩份）——Engine.Win 對 orbit 專案的參考加 `PrivateAssets="all"`；打包（PackOrbit）本來就不受影響。
+
+還沒在 Surface 實測：以上都是 Mac 上 `dotnet build -p:EnableWindowsTargeting=true`＋`dotnet test`。要實機點過的：移除 hook 選單、文件面板、裝好 claude 後不重開 App 就開得了衛星、`orbit cool mcp`（NativeAOT 發佈）。
+
 ## 交接（接手的人從這裡開始）
 
 > **12-02 晚 T1202175425（Zack，分支 `win/batch5-rest`，已 rebase 到 main b19cea7）**：「另開一件」那串做到只剩 **E 晨報**。
