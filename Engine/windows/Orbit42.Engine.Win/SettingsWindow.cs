@@ -12,6 +12,9 @@ namespace Orbit42;
 /// Follows the Windows app theme (dark/light) when it opens.
 sealed class SettingsWindow : Form
 {
+    /// 保全分頁「放行一次」的說明（T1210025707：整句都要看得到）
+    public const string GuardAllowHint = "選一筆被擋下的 push，按「放行一次」：同一個資料夾、同一個 commit 的下一次 push 會放行（30 分鐘內有效）。";
+
     static SettingsWindow? instance;
 
     /// Open the settings window, or bring the open one to the front. UI thread only.
@@ -209,7 +212,7 @@ sealed class SettingsWindow : Form
         // 保全（T1210010827：原本在 3D 辦公室的前台；同 Mac bd80517 設定窗「保全」分頁）：Wi-Fi 狀態、立即掃描、定時巡邏、push 守門
         guardSummary = new Label { Bounds = new Rectangle(20, 18, 640, 48), Font = bold };
         guardPage.Controls.Add(guardSummary);
-        guardNote = new Label { Bounds = new Rectangle(20, 490, 640, 44), ForeColor = th.Secondary };
+        guardNote = new Label { Bounds = new Rectangle(20, 530, 640, 44), ForeColor = th.Secondary };
         guardPage.Controls.Add(guardNote);
         scanNow = Button_("立即掃描", new Rectangle(20, 72, 140, 30));
         scanNow.Click += (_, _) => { guardNote.Text = GuardService.ScanNow(testMode: Engine.Current == null); GuardFromStatus(); };
@@ -233,8 +236,8 @@ sealed class SettingsWindow : Form
         allowOnce.Click += (_, _) => { if (SelectedPush() is { } ev) guardNote.Text = GuardService.AllowOnce(ev); };
         pushList.SelectedIndexChanged += (_, _) => allowOnce.Enabled = CanAllow(SelectedPush());
         guardPage.Controls.Add(allowOnce);
-        guardPage.Controls.Add(new Label { Text = "選一筆被擋下的 push：放行同一個資料夾、同一個 commit 的下一次 push（30 分鐘內）。",
-                                           Bounds = new Rectangle(170, 446, 490, 30), TextAlign = ContentAlignment.MiddleLeft, ForeColor = th.Secondary });
+        // T1210025707（Gavin 12-10 Surface 截圖：按鈕旁 490 寬一行放不下，「（30」後面被切掉）⇒ 移到按鈕下面整行、可以折兩行
+        guardPage.Controls.Add(new Label { Text = GuardAllowHint, Bounds = new Rectangle(20, 482, 640, 44), TextAlign = ContentAlignment.TopLeft, ForeColor = th.Secondary });
         guardTick.Tick += (_, _) => { if (guardPage.Visible) GuardFromStatus(); };
         GuardService.Changed += GuardChanged;
 

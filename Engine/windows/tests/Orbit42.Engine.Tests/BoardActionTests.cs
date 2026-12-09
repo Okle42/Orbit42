@@ -278,6 +278,40 @@ public sealed class BoardActionTests : IDisposable
         Assert.Equal("沒有內容", BoardActions.AskCaptain("   "));
     }
 
+    [Fact] // T1210025707（Gavin 12-10 Surface：沒有秘書時按住球講話 ⇒「Workspace not trusted. The home directory is trusted one session at a time」）
+    public void AskCaptainLaunchesInTrustedWorkDirNotHome()
+    {
+        var work = Path.Combine(root, "Orbit42-work"); var cfg = Path.Combine(root, ".claude.json"); var seen = Path.Combine(root, "cwd.txt");
+        string fake;
+        if (OperatingSystem.IsWindows())
+        {
+            fake = Path.Combine(root, "fake-claude.cmd");
+            File.WriteAllText(fake, $"@echo off\r\ncd > \"{seen}\"\r\necho backgrounded · sid-cap-job1\r\n");
+        }
+        else
+        {
+            fake = Path.Combine(root, "fake-claude.sh");
+            File.WriteAllText(fake, $"#!/bin/sh\npwd -P > '{seen}'\necho 'backgrounded · sid-cap-job1'\n");
+            File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        File.WriteAllText(cfg, """{"projects":{}}""");
+        Environment.SetEnvironmentVariable("ORBIT_CLAUDE_EXE", fake);
+        Environment.SetEnvironmentVariable("ORBIT_WORKDIR", work);
+        Environment.SetEnvironmentVariable("ORBIT_CLAUDE_JSON", cfg);
+        try
+        {
+            Assert.StartsWith("已開新秘書", BoardActions.AskCaptain("幫我看一下"));
+            var cwd = File.ReadAllText(seen).Trim();
+            Assert.EndsWith("Orbit42-work", cwd);                                                     // 改前：家目錄（BoardReader.DefaultHome）
+            Assert.NotEqual(Path.GetFullPath(BoardReader.DefaultHome).TrimEnd('/', '\\'), cwd.TrimEnd('/', '\\'));
+            Assert.True(ClaudeTrust.IsTrusted(File.ReadAllText(cfg), ClaudeTrust.Key(work)));       // 開之前標了信任
+        }
+        finally
+        {
+            foreach (var v in new[] { "ORBIT_CLAUDE_EXE", "ORBIT_WORKDIR", "ORBIT_CLAUDE_JSON" }) Environment.SetEnvironmentVariable(v, null);
+        }
+    }
+
     [Fact]
     public void PushAllowWritesAOneShotAllowance()
     {

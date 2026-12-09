@@ -365,7 +365,7 @@ static class BoardActions
         }
         if (Tools.Claude() == null) { launching = null; return "找不到 claude 指令，開不了秘書"; }
         var prompt = CaptainLaunch.Bootstrap(Orbit, line);
-        var res = Tools.RunClaude(new[] { "--bg", "--model", CaptainModel, "-n", "秘書", "--permission-mode", "bypassPermissions", prompt }, BoardReader.DefaultHome, timeoutMs: 60_000);
+        var res = Tools.RunClaude(new[] { "--bg", "--model", CaptainModel, "-n", "秘書", "--permission-mode", "bypassPermissions", prompt }, CaptainDir(DateTime.UtcNow), timeoutMs: 60_000);
         var all = res.@out + res.err;
         var bg = all.Split('\n').FirstOrDefault(x => x.Contains("backgrounded"));
         var id = bg?.Split('·').Skip(1).FirstOrDefault()?.Trim();
@@ -387,6 +387,16 @@ static class BoardActions
             Thread.Sleep(1000);
         }
         return $"已開新秘書（{ModelTitle(CaptainModel)}），正在暖機";
+    }
+
+    /// T1210025707（Gavin 12-10 Surface 實測：按住球講話開秘書 ⇒「Workspace not trusted. The home directory is trusted one session at a time」）：
+    /// 秘書不開在家目錄，跟新衛星（NewSatellite）同一個專用資料夾，開之前標信任
+    public static string CaptainDir(DateTime now)
+    {
+        var d = ClaudeTrust.WorkDir;
+        try { Log.Note("CAPTAIN trust " + ClaudeTrust.Ensure(d, now)); }
+        catch (Exception x) { Log.Note($"CAPTAIN trust failed {x.Message}"); try { Directory.CreateDirectory(d); } catch { } }
+        return d;
     }
 
     public static string ModelTitle(string m) => m switch

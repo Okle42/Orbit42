@@ -121,6 +121,21 @@ public enum CaptainLaunch {
         return a
     }
 
+    /// T1210025707：Orbit42 自己開的秘書不開在家目錄（Claude Code：家目錄的信任一次只給一個 session，`claude --bg` 會被
+    /// 「Workspace not trusted」擋下；Windows Gavin 12-10 實測抓到）⇒ 開在 ~/Orbit42（同 Windows 新衛星的專用資料夾），開之前標信任。
+    /// 測試：ORBIT_WORKDIR 換路徑
+    public static func workDir(home: String = NSHomeDirectory()) -> String {
+        if let w = ProcessInfo.processInfo.environment["ORBIT_WORKDIR"], !w.isEmpty { return w }
+        return (home as NSString).appendingPathComponent("Orbit42")
+    }
+
+    /// 資料夾建好、標信任；回 (資料夾, 信任紀錄)
+    public static func prepareDir(home: String = NSHomeDirectory(), now: Date = Date()) -> (dir: String, trust: ClaudeTrust.Outcome) {
+        let d = workDir(home: home)
+        try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+        return (d, ClaudeTrust.ensure(d, now: now, home: home))
+    }
+
     /// 「backgrounded · <job id>」→ job id
     public static func bgJob(_ out: String) -> String? {
         guard let r = out.range(of: #"backgrounded · [0-9a-f]{6,}"#, options: .regularExpression) else { return nil }

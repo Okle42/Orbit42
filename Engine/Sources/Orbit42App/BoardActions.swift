@@ -729,7 +729,9 @@ extension BoardActions {
             case .failure(let e): why = "舊秘書接不回來（\(e.message)），"
             }
         }
-        switch startBackground(resume: nil, prompt: CaptainLaunch.bootstrap(orbit: TaskRouter.orbit, task: line), cwd: BoardPaths.home, model: captainModel) {
+        let (capDir, trust) = CaptainLaunch.prepareDir()                       // T1210025707：不開在家目錄
+        NSLog("Orbit42 開秘書：\(capDir)，\(trust.line)")
+        switch startBackground(resume: nil, prompt: CaptainLaunch.bootstrap(orbit: TaskRouter.orbit, task: line), cwd: capDir, model: captainModel) {
         case .failure(let e): return "開秘書失敗：" + e.message
         case .success(let job):
             // 登記成秘書（它自己跑 orbit captain 也會登記；先登記，下一句交辦才找得到它）

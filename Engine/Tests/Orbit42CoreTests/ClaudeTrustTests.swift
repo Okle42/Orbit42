@@ -87,4 +87,20 @@ final class ClaudeTrustTests: XCTestCase {
         XCTAssertTrue(ClaudeTrust.isTrusted(read(), key: "/x/p7", home: "/Users/nobody"))
         XCTAssertTrue(ClaudeTrust.isTrusted(read(), key: "/x/p0", home: "/Users/nobody"))
     }
+
+    /// T1210025707（Gavin 12-10 Surface：按住球講話開秘書 ⇒ Workspace not trusted）：Orbit42 自己開的秘書不開在家目錄，
+    /// 開在 ~/Orbit42、開之前標信任（Mac 同一套）
+    func testCaptainDirIsTrustedNotHome() {
+        let home = dir.appendingPathComponent("home").path
+        try! FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+        let (d, t) = CaptainLaunch.prepareDir(home: home)
+        XCTAssertEqual(d, (home as NSString).appendingPathComponent("Orbit42"))
+        XCTAssertNotEqual(ClaudeTrust.key(d), ClaudeTrust.key(home), "不可以是家目錄")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: d))
+        guard case .marked = t else { return XCTFail("要標信任：\(t.line)") }
+        XCTAssertTrue(ClaudeTrust.isTrusted(read(), key: ClaudeTrust.key(d), home: home))
+        if case .alreadyTrusted = CaptainLaunch.prepareDir(home: home).trust {} else { XCTFail("第二次：本來就已信任") }
+        setenv("ORBIT_WORKDIR", "/x/override", 1); defer { unsetenv("ORBIT_WORKDIR") }
+        XCTAssertEqual(CaptainLaunch.workDir(home: home), "/x/override")
+    }
 }

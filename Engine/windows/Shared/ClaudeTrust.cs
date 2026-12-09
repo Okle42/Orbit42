@@ -14,8 +14,10 @@ static class ClaudeTrust
     public static string ConfigPath =>
         Environment.GetEnvironmentVariable("ORBIT_CLAUDE_JSON") is { Length: > 0 } p ? p
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude.json");
-    /// 新衛星的專用資料夾
-    public static string WorkDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Orbit42");
+    /// 新衛星（T1210025707 起也包括 Orbit42 自己開的秘書）的專用資料夾。測試：ORBIT_WORKDIR 換路徑
+    public static string WorkDir =>
+        Environment.GetEnvironmentVariable("ORBIT_WORKDIR") is { Length: > 0 } w ? w
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Orbit42");
 
     /// Claude Code 在 Windows 記資料夾的寫法：正斜線、不帶結尾斜線（C:/Users/An Kang/Orbit42）
     public static string Key(string dir) => Path.GetFullPath(dir).TrimEnd('\\', '/').Replace('\\', '/');
