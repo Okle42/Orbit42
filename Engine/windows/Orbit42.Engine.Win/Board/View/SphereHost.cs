@@ -105,6 +105,7 @@ sealed class SphereHost : IDisposable
                     sent = null;
                     Flush();
                     PushPrefs();
+                    Paint(paintActive);
                     if (OrbitEmbed.AskFloatOn) Call("window.karaAskFloat", true);      // 浮層已經接手：球體不畫答案卡
                     return;
                 case "speak":
@@ -224,6 +225,16 @@ sealed class SphereHost : IDisposable
 
     /// 點衛星展開的小卡
     public void SessionInfo(JsonObject info) => Call("window.karaSessionInfo", info);
+
+    // T1210011003 追 Mac 17fae98（SpherePaint）：低階機器（舊 CPU／內顯）球體降幀（20 張、有東西在動 30、不在前面 10）、解析度 1 倍。
+    // 停畫照舊靠 BoardForm 看不到就藏 WebView（瀏覽器自己停 requestAnimationFrame），這裡只送 low／active
+    public static readonly bool LowTier = SpherePaintTier.IsLow(Environment.GetEnvironmentVariable("ORBIT_LOW_GPU"), Environment.ProcessorCount);
+    bool paintActive = true;
+    public void Paint(bool active)
+    {
+        paintActive = active;
+        Call("window.orbitPaint", new JsonObject { ["on"] = true, ["low"] = LowTier, ["active"] = active });
+    }
 
     /// 呼叫網頁上的 window.kara*（函式不在就略過）；參數一律 JSON
     public void Call(string fn, params JsonNode?[] args)

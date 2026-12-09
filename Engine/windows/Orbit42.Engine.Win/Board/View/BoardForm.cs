@@ -549,7 +549,8 @@ sealed class BoardForm : Form
     }
 
     protected override void OnResize(EventArgs e) { base.OnResize(e); if (IsHandleCreated) CheckVisible(); }
-    protected override void OnActivated(EventArgs e) { base.OnActivated(e); CheckVisible(); }
+    protected override void OnActivated(EventArgs e) { base.OnActivated(e); CheckVisible(); sphere?.Paint(true); }
+    protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); sphere?.Paint(false); }     // T1210011003 追 Mac 17fae98：低階機器不在前面降到 10 張
     protected override void OnMove(EventArgs e) { base.OnMove(e); if (IsHandleCreated) CheckVisible(); }
 
     // MARK: 主題、DPI
