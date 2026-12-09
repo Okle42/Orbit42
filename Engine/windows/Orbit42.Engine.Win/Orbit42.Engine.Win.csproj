@@ -41,7 +41,8 @@
          直接連原始檔（namespace Orbit42.Hooks；orbit.exe 那份是 internal，不會撞名） -->
     <Compile Include="..\orbit\Core\*.cs" LinkBase="Hooks" />
     <!-- orbit.exe (the hook CLI and console helper) must sit next to Orbit42Agent.exe -->
-    <ProjectReference Include="..\orbit\orbit.csproj" Condition="'$(PackOrbit)' == ''" />
+    <!-- PrivateAssets：只要 orbit.exe 放旁邊、不把 orbit 組件傳給參考 Engine.Win 的 Orbit42.Win（兩邊都編了 Shared\View3D／BrainQuota，會 CS0433 撞名；打包時 PackOrbit 有值本來就不參考） -->
+    <ProjectReference Include="..\orbit\orbit.csproj" Condition="'$(PackOrbit)' == ''" PrivateAssets="all" />
     <!-- W4 packaging (pack.ps1): the native orbit.exe rides inside the single Orbit42.exe and is written
          next to the installed agent at install time -->
     <EmbeddedResource Include="$(PackOrbit)" LogicalName="orbit.exe" Condition="'$(PackOrbit)' != ''" />
