@@ -15,6 +15,8 @@ enum WebDanger {
         // 付款／購買
         "付款", "付費", "支付", "結帳", "購買", "下單", "訂購", "訂閱", "轉帳", "確認訂單", "立即購買",
         "pay", "purchase", "buy", "checkout", "check out", "place order", "confirm order", "subscribe", "transfer", "donate",
+        // 送出表單／報名／同意條款（T1210080009：Quinn 做 triplekill 代填表時發現漏了；比對前整串轉小寫 ⇒ 大小寫都算）
+        "提交", "報名", "同意", "submit", "register", "agree",
     ]
 
     /// 要按的東西的文字（aria-label、提示、按鈕字…）⇒ 命中的字；沒命中 nil
@@ -143,12 +145,15 @@ final class WebAgent {
     }
 
     // MARK: 網頁裡跑的固定程式（AI 不能改）
+    // T1210080009：密碼欄（input type=password）一律不帶出值：read 列成「[密碼欄，已填 ●●●]」，describe（判斷要不要問、跳視窗的字）寫「[密碼欄]」
     static let readJS = """
     (()=>{const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight*3&&getComputedStyle(e).visibility!=='hidden'};
     document.querySelectorAll('[data-orbit-n]').forEach(e=>e.removeAttribute('data-orbit-n'));let n=0;const items=[];
     for(const e of document.querySelectorAll('a[href],button,input,textarea,select,[role=button],[role=link],[role=menuitem],[role=tab],[role=checkbox],[role=option],[contenteditable=true]')){
       if(!vis(e)||e.type==='hidden')continue;if(n>=150)break;n++;e.setAttribute('data-orbit-n',n);
-      const lab=(e.getAttribute('aria-label')||e.getAttribute('data-tooltip')||e.getAttribute('title')||e.innerText||e.value||e.getAttribute('placeholder')||e.getAttribute('name')||'').replace(/\\s+/g,' ').trim().slice(0,80);
+      const pw=e.tagName==='INPUT'&&String(e.type).toLowerCase()==='password';
+      let lab=(e.getAttribute('aria-label')||e.getAttribute('data-tooltip')||e.getAttribute('title')||e.innerText||(pw?'':e.value)||e.getAttribute('placeholder')||e.getAttribute('name')||'').replace(/\\s+/g,' ').trim().slice(0,80);
+      if(pw)lab=(lab?lab+' ':'')+'[密碼欄'+(e.value?'，已填 ●●●':'')+']';
       items.push(n+'. ['+(e.getAttribute('role')||e.tagName.toLowerCase())+(e.tagName==='INPUT'?':'+(e.type||'text'):'')+'] '+lab)}
     const text=(document.body?document.body.innerText:'').replace(/\\n{3,}/g,'\\n\\n').slice(0,6000);
     return '標題：'+document.title+'\\n網址：'+location.href+'\\n\\n'+text+'\\n\\n── 可以操作的（orbit-web click／type 用編號）──\\n'+items.join('\\n')})()
@@ -156,7 +161,7 @@ final class WebAgent {
     static func describeJS(_ n: Int) -> String {
         """
         (()=>{const e=document.querySelector('[data-orbit-n="\(n)"]');if(!e)return JSON.stringify({missing:true});
-        const f=e.closest('form');const parts=[e.getAttribute('aria-label'),e.getAttribute('data-tooltip'),e.getAttribute('title'),e.innerText,e.value,e.getAttribute('name'),e.id];
+        const f=e.closest('form');const pw=e.tagName==='INPUT'&&String(e.type).toLowerCase()==='password';const parts=[e.getAttribute('aria-label'),e.getAttribute('data-tooltip'),e.getAttribute('title'),e.innerText,pw?'[密碼欄]':e.value,e.getAttribute('name'),e.id];
         if(f&&(e.type==='submit'||(e.tagName==='BUTTON'&&!e.getAttribute('type'))))parts.push(f.getAttribute('aria-label'),f.getAttribute('action'));
         return JSON.stringify({label:parts.filter(Boolean).join(' ').replace(/\\s+/g,' ').trim().slice(0,200),host:location.host})})()
         """
