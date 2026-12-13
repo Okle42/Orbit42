@@ -16,14 +16,36 @@ final class ChromeBrowser {
     var onDead: [ObjectIdentifier: () -> Void] = [:]
     var running: Bool { pid > 0 }
 
-    /// 這台裝的 Chrome 大版本（看 App 的版本號）
-    static var major: String {
-        let v = Bundle(url: appURL ?? URL(fileURLWithPath: "/"))?.infoDictionary?["CFBundleShortVersionString"] as? String ?? "140"
-        return String(v.split(separator: ".").first ?? "140")
+    /// 這台裝的 Chrome 完整版本（每次直接讀 Info.plist：Bundle 會快取，Chrome 自己更新後讀到的是舊版號，12-13 實測 App 是 159、讀到 158）
+    static var fullVersion: String {
+        let plist = (appURL ?? URL(fileURLWithPath: "/")).appendingPathComponent("Contents/Info.plist")
+        return NSDictionary(contentsOf: plist)?["CFBundleShortVersionString"] as? String ?? "140.0.0.0"
     }
+    /// 這台裝的 Chrome 大版本
+    static var major: String { String(fullVersion.split(separator: ".").first ?? "140") }
     /// 一般 Mac 版 Chrome 的身分字串（不含 Headless）
     static var desktopUA: String { "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/\(major).0.0.0 Safari/537.36" }
     static var brands: [[String: String]] { [["brand": "Chromium", "version": major], ["brand": "Google Chrome", "version": major], ["brand": "Not.A/Brand", "version": "99"]] }
+
+    /// T1213115159（Keng 12-13「很多網頁要登入時一直重複勾機器人檢查」）：電腦版的品牌資料要跟一般 Chrome 一模一樣。
+    /// 之前 fullVersionList 是空的、macOS 版本寫死 15.0.0（這台是 27），reCAPTCHA／Cloudflare 看得出對不上
+    nonisolated static func desktopMetadata(full: String, os: OperatingSystemVersion) -> [String: Any] {
+        let major = String(full.split(separator: ".").first ?? "140")
+        let b = [("Chromium", major), ("Google Chrome", major), ("Not.A/Brand", "99")]
+        let fb = [("Chromium", full), ("Google Chrome", full), ("Not.A/Brand", "99.0.0.0")]
+        return ["brands": b.map { ["brand": $0.0, "version": $0.1] }, "fullVersionList": fb.map { ["brand": $0.0, "version": $0.1] },
+                "fullVersion": full, "platform": "macOS", "platformVersion": "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
+                "architecture": "arm", "bitness": "64", "model": "", "mobile": false, "wow64": false]
+    }
+
+    /// 無頭 Chrome 的啟動參數。
+    /// T1213115159：一定要帶 --disable-blink-features=AutomationControlled：不然 navigator.webdriver＝true（12-13 實測），
+    /// 網站一看就當成自動化程式，登入頁的機器人檢查勾了又跳、永遠過不了
+    nonisolated static func launchArgs(exe: String, profile: String, userAgent: String) -> [String] {
+        [exe, "--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
+         "--disable-blink-features=AutomationControlled",
+         "--user-agent=" + userAgent, "--hide-scrollbars=false", "--force-device-scale-factor=3", "--window-size=1000,800", "about:blank"]
+    }
 
     static var profile: String {
         ProcessInfo.processInfo.environment["ORBIT_CHROME_PROFILE"]
@@ -54,8 +76,7 @@ final class ChromeBrowser {
         posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
         let exe = app.appendingPathComponent("Contents/MacOS/Google Chrome").path
         // 11-26：無頭 Chrome 預設自稱 HeadlessChrome，Google 會擋登入 ⇒ 用一般 Chrome 的身分（頁面上再用 setUserAgentOverride 補上品牌資料）
-        let args = [exe, "--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + Self.profile, "--no-first-run", "--no-default-browser-check",
-                    "--user-agent=" + Self.desktopUA, "--hide-scrollbars=false", "--force-device-scale-factor=3", "--window-size=1000,800", "about:blank"]
+        let args = Self.launchArgs(exe: exe, profile: Self.profile, userAgent: Self.desktopUA)
         var argv: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
         var envp: [UnsafeMutablePointer<CChar>?] = ProcessInfo.processInfo.environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer { argv.forEach { free($0) }; envp.forEach { free($0) } }
@@ -314,8 +335,27 @@ final class ChromeView: NSView, @preconcurrency NSTextInputClient {
         let s = phoneSize ?? NSSize(width: (bounds.width / z).rounded(), height: (bounds.height / z).rounded())
         guard session != nil, s.width > 50, s.height > 50, s != lastMetrics || z != lastZoom else { return }
         lastMetrics = s; lastZoom = z
-        cmd("Emulation.setDeviceMetricsOverride", ["width": Int(s.width), "height": Int(s.height), "deviceScaleFactor": Double(castScale * z), "mobile": phoneSize != nil])
+        let screen = (window?.screen ?? NSScreen.main)?.frame.size ?? NSSize(width: 1920, height: 1080)
+        cmd("Emulation.setDeviceMetricsOverride", Self.metricsParams(view: s, scale: castScale * z, mobile: phoneSize != nil, screen: screen))
+        // 外框也跟著這頁的大小（舊的固定 1000×800：網頁看到外框比內頁還矮，也是機器人破綻）
+        if phoneSize == nil, let t = target {
+            ChromeBrowser.shared.send("Browser.getWindowForTarget", ["targetId": t]) { r in
+                guard let w = (r["result"] as? [String: Any])?["windowId"] as? Int else { return }
+                ChromeBrowser.shared.send("Browser.setWindowBounds", ["windowId": w, "bounds": Self.outerBounds(view: s)])
+            }
+        }
         if casting { casting = false; cmd("Page.stopScreencast"); cast() }
+    }
+    /// T1213115159：一定要給螢幕大小。沒給的話網頁看到的螢幕（12-13 實測 267×200）比視窗（955×943）還小，
+    /// 真的瀏覽器不可能這樣 ⇒ 機器人檢查認定是自動化程式。螢幕至少跟這頁一樣大；手機在看時螢幕就是手機畫面
+    /// 外框＝這頁＋一般 Chrome 的分頁列／網址列（約 87 點高），跟真的 Chrome 視窗一樣比內頁大一圈
+    nonisolated static func outerBounds(view s: NSSize) -> [String: Any] {
+        ["width": Int(s.width.rounded()), "height": Int(s.height.rounded()) + 87, "windowState": "normal"]
+    }
+    nonisolated static func metricsParams(view s: NSSize, scale: CGFloat, mobile: Bool, screen: NSSize) -> [String: Any] {
+        let sw = mobile ? s.width : max(screen.width, s.width), sh = mobile ? s.height : max(screen.height, s.height)
+        return ["width": Int(s.width), "height": Int(s.height), "deviceScaleFactor": Double(scale), "mobile": mobile,
+                "screenWidth": Int(sw.rounded()), "screenHeight": Int(sh.rounded())]
     }
     private func cast() {
         let s = phoneSize ?? bounds.size
@@ -408,7 +448,7 @@ final class ChromeView: NSView, @preconcurrency NSTextInputClient {
         let major = ChromeBrowser.major, brands = ChromeBrowser.brands
         // 11-26 電腦版也要蓋掉：不然品牌資料（Sec-CH-UA）還是寫 HeadlessChrome，Google 登入會擋
         if !phone { cmd("Emulation.setUserAgentOverride", ["userAgent": ChromeBrowser.desktopUA,
-            "userAgentMetadata": ["brands": brands, "fullVersion": "\(major).0.0.0", "platform": "macOS", "platformVersion": "15.0.0", "architecture": "arm", "model": "", "mobile": false]]); return }
+            "userAgentMetadata": ChromeBrowser.desktopMetadata(full: ChromeBrowser.fullVersion, os: ProcessInfo.processInfo.operatingSystemVersion)]); return }
         cmd("Emulation.setUserAgentOverride", ["userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/\(major).0.0.0 Mobile Safari/537.36",
             "userAgentMetadata": ["brands": brands, "platform": "Android", "platformVersion": "10", "architecture": "", "model": "K", "mobile": true]])
     }
