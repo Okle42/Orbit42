@@ -66,6 +66,15 @@ import Testing
         #expect(Caller.realSession(startingAt: getpid(), records: [getpid(): "fake"], isClaude: { _ in false }) == nil)
         #expect(Caller.realSession(startingAt: getpid(), records: [getpid(): "real"], isClaude: { $0 == getpid() }) == "real")
         #expect(!Caller.isClaude(getpid()))
+        // 判斷規則：簽章失敗不可直接判否，要落到後備（12-15 舊版檔案被刪的秘書 session）
+        let real = ("com.anthropic.claude-code", "Q6L2SF6YDW")
+        #expect(Caller.decide(signatureOK: true, exeExists: true, kernel: nil))
+        #expect(Caller.decide(signatureOK: true, exeExists: false, kernel: nil))
+        #expect(!Caller.decide(signatureOK: false, exeExists: true, kernel: real), "檔案還在但簽章不對：不放寬")
+        #expect(Caller.decide(signatureOK: false, exeExists: false, kernel: real), "檔案被刪＋核心身分對：認得")
+        #expect(!Caller.decide(signatureOK: false, exeExists: false, kernel: ("com.anthropic.claude-code", "XXXXXXXXXX")), "團隊不對")
+        #expect(!Caller.decide(signatureOK: false, exeExists: false, kernel: ("com.evil.claude", "Q6L2SF6YDW")), "識別碼不對")
+        #expect(!Caller.decide(signatureOK: false, exeExists: false, kernel: nil), "核心沒有有效身分")
         // 在 Claude Code 裡跑測試時：兩種認法都要認得出真的
         if let p = ProcessInfo.processInfo.environment["CLAUDE_PID"].flatMap(Int32.init) {
             #expect(Caller.isClaude(p))

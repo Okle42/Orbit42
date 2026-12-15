@@ -11,11 +11,19 @@ public enum Caller {
     /// 這個執行中的程序是不是真的 Claude Code
     static func isClaude(_ pid: Int32) -> Bool {
         var code: SecCode?, req: SecRequirement?
-        guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess, let code,
-              SecRequirementCreateWithString(requirement as CFString, [], &req) == errSecSuccess, let req else { return false }
-        if SecCodeCheckValidity(code, [], req) == errSecSuccess { return true }
-        // Claude Code 自己更新後舊版檔案被刪、程序還在跑：讀不到檔就驗不了 ⇒ 改看核心記的身分（比較弱，只在檔案不在時用）
-        return !FileManager.default.fileExists(atPath: exe(pid)) && kernelIdentity(pid).map { $0 == ("com.anthropic.claude-code", "Q6L2SF6YDW") } == true
+        // 簽章路徑任何一步失敗都不直接判否，交給 decide 看後備
+        // 12-15：舊版 2.1.340 檔案被刪，SecCodeCopyGuestWithAttributes 回 100002、proc_pidpath 讀不到，以前在 guard 就 return false，後備走不到
+        let signatureOK = SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess
+            && SecRequirementCreateWithString(requirement as CFString, [], &req) == errSecSuccess
+            && code.flatMap { c in req.map { SecCodeCheckValidity(c, [], $0) == errSecSuccess } } == true
+        if signatureOK { return true }
+        return decide(signatureOK: false, exeExists: FileManager.default.fileExists(atPath: exe(pid)), kernel: kernelIdentity(pid))
+    }
+    /// 判斷規則（純函式好測）：簽章對就是；簽章不對但執行檔還在 ⇒ 不是（不放寬）；
+    /// Claude Code 自己更新後舊版檔案被刪、程序還在跑：讀不到檔就驗不了 ⇒ 改看核心記的身分（比較弱，只在檔案不在時用）
+    static func decide(signatureOK: Bool, exeExists: Bool, kernel: (String, String)?) -> Bool {
+        if signatureOK { return true }
+        return !exeExists && kernel.map { $0 == ("com.anthropic.claude-code", "Q6L2SF6YDW") } == true
     }
     /// 核心記的簽章身分（識別碼、團隊）；簽章無效就 nil
     static func kernelIdentity(_ pid: Int32) -> (String, String)? {
