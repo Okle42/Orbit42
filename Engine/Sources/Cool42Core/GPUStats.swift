@@ -16,11 +16,14 @@ public final class GPUStats {
     private var freqs: [Double] = []
     private var ok = false
 
-    private typealias CopyChannelsInGroup = @convention(c) (CFString, CFString?, UInt64, UInt64, UInt64) -> CFMutableDictionary?
+    // 12-18（T1218155305）：Copy／Create 開頭的 IOReport 函式回傳 +1 物件。dlsym 來的 @convention(c) 指標沒有 CF 命名規則可套，
+    // 回傳型別寫成 CFDictionary? 時 Swift 當 +0 再自己 retain 一次 → 每輪兩份樣本字典（約 12.8 KB）永遠不還，守門員 14 天長到 3 GB。
+    // 一律宣告成 Unmanaged，拿到時 takeRetainedValue() 接手那個 +1
+    private typealias CopyChannelsInGroup = @convention(c) (CFString, CFString?, UInt64, UInt64, UInt64) -> Unmanaged<CFMutableDictionary>?
     private typealias MergeChannels = @convention(c) (CFMutableDictionary, CFMutableDictionary, CFTypeRef?) -> Void
     private typealias CreateSubscription = @convention(c) (UnsafeMutableRawPointer?, CFMutableDictionary, UnsafeMutablePointer<Unmanaged<CFMutableDictionary>?>?, UInt64, CFTypeRef?) -> UnsafeMutableRawPointer?
-    private typealias CreateSamples = @convention(c) (UnsafeMutableRawPointer, CFMutableDictionary, CFTypeRef?) -> CFDictionary?
-    private typealias CreateSamplesDelta = @convention(c) (CFDictionary, CFDictionary, CFTypeRef?) -> CFDictionary?
+    private typealias CreateSamples = @convention(c) (UnsafeMutableRawPointer, CFMutableDictionary, CFTypeRef?) -> Unmanaged<CFDictionary>?
+    private typealias CreateSamplesDelta = @convention(c) (CFDictionary, CFDictionary, CFTypeRef?) -> Unmanaged<CFDictionary>?
     private typealias Iterate = @convention(c) (CFDictionary, @convention(block) (CFDictionary) -> Int32) -> Void
     private typealias StateCount = @convention(c) (CFDictionary) -> Int32
     private typealias StateName = @convention(c) (CFDictionary, Int32) -> CFString?
@@ -47,24 +50,24 @@ public final class GPUStats {
         stateName = sym("IOReportStateGetNameForIndex", StateName.self)
         stateRes = sym("IOReportStateGetResidency", StateRes.self)
         chanName = sym("IOReportChannelGetChannelName", GetName.self)
-        guard let chans = copy("GPU Stats" as CFString, "GPU Performance States" as CFString, 0, 0, 0) else { return }
+        guard let chans = copy("GPU Stats" as CFString, "GPU Performance States" as CFString, 0, 0, 0)?.takeRetainedValue() else { return }
         // 一併訂閱 CLTM 通道（GPU 熱降頻證據），合併進同一個 subscription
         if let merge = sym("IOReportMergeChannels", MergeChannels.self),
-           let cltm = copy("GPU Stats" as CFString, "CLTM-induced GPU Performance States" as CFString, 0, 0, 0) {
+           let cltm = copy("GPU Stats" as CFString, "CLTM-induced GPU Performance States" as CFString, 0, 0, 0)?.takeRetainedValue() {
             merge(chans, cltm, nil)
         }
         sub = create(nil, chans, &subbed, 0, nil)
         freqs = GPUStats.freqTable()
         ok = sub != nil && createSamples != nil && samplesDelta != nil && iterate != nil
-        if ok { prev = createSamples!(sub!, subbed!.takeUnretainedValue(), nil) }
+        if ok { prev = createSamples!(sub!, subbed!.takeUnretainedValue(), nil)?.takeRetainedValue() }
     }
 
     /// 每輪呼叫一次；回傳 (使用率 %, MHz)，第一次沒有基準回 nil
     @discardableResult
     public func sample() -> (active: Double, mhz: Double)? {
-        guard ok, let sub, let subbed, let cur = createSamples!(sub, subbed.takeUnretainedValue(), nil) else { return nil }
+        guard ok, let sub, let subbed, let cur = createSamples!(sub, subbed.takeUnretainedValue(), nil)?.takeRetainedValue() else { return nil }
         defer { prev = cur }
-        guard let prev, let delta = samplesDelta!(prev, cur, nil) else { return nil }
+        guard let prev, let delta = samplesDelta!(prev, cur, nil)?.takeRetainedValue() else { return nil }
         var off = 0.0, total = 0.0, num = 0.0, den = 0.0
         var cltmNo = 0.0, cltmTotal = 0.0
         let freqs = self.freqs

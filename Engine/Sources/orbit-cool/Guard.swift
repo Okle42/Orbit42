@@ -147,6 +147,9 @@ func runGuard(config initial: Config, dryRun: Bool, interval: Double) throws {
     log("cool42 guard 啟動（\(chipName())，\(fanCount) 顆風扇，每 \(interval)s，模式 \(config.mode)，GPU \(config.includeGPU ? "納入" : "不納入")，\(dryRun ? "dry-run" : "控制中")）")
 
     while !stopping {
+    // 12-18（T1218155305）：純 Foundation 的 CLI 沒有 AppKit 每輪清 autorelease pool，主迴圈裡被 autorelease 的物件會留到行程結束。
+    // 每輪自己包一層，Foundation／CF 哪天又回 autorelease 的東西也不會越堆越多（本體不重新縮排，diff 才看得清楚）
+    try autoreleasepool {
         heartbeat.pointee = Date().timeIntervalSince1970
         // 設定檔熱重載：解析失敗（含面板寫到一半）就保留舊設定，下一輪再試
         if let m = Config.mtime(baseConfig.loadedFrom), m != configMtime {
@@ -436,6 +439,7 @@ func runGuard(config initial: Config, dryRun: Bool, interval: Double) throws {
 
         if dryRun { stderr("\(s.short) → \(auto ? "auto" : "\(Int(lastTarget)) rpm")") }
         RunLoop.main.run(until: Date().addingTimeInterval(interval))
+    }
     }
     if keepFansOnExit && !auto {
         log("cool42 guard 結束（SIGTERM），風扇維持 \(Int(lastTarget)) rpm 等 launchd 重啟接管；要交還自動請 `sudo cool42 fan auto`")
