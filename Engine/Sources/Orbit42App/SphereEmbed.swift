@@ -90,6 +90,16 @@ public enum SphereEmbed {
 
     static var hosts: [SphereWebHost] = []
 
+    /// 12-23 T1223075255 主視窗拖不動：SphereWebView.mouseDown 的標題列拖移在主視窗收不到，
+    /// 改由主視窗的 leftMouseDown 監看先判斷：點下去真正會落在球體（不是衛星小視窗、答案卡、登入畫面、紅黃綠燈）、
+    /// 而且在最上面那條、不在球體的按鈕上 ⇒ 回 true，由呼叫端拖視窗（雙擊＝放大／還原）
+    public static func titleDragHit(_ e: NSEvent, sphere: NSView) -> Bool {
+        guard let w = sphere.window, e.window === w, let s = sphere as? SphereWebView,
+              let frame = w.contentView?.superview, let hit = frame.hitTest(frame.convert(e.locationInWindow, from: nil)),
+              hit === s || hit.isDescendant(of: s) else { return false }
+        return s.titleBarDraggable(atWindowPoint: e.locationInWindow)
+    }
+
     /// 11-24 iPhone 語音：手機說完的話交給 Orbit42 的智能體（sphere.html window.karaRemoteSay，跟按住講話放開同一條路）。沒有球體回 false
     public static func say(_ text: String) -> Bool {
         guard let h = hosts.last,
