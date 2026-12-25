@@ -538,6 +538,8 @@ final class BoardModel: ObservableObject {
         CtxGuard.shared.check(cards)
         HandoverClear.shared.check(cards, records: s.handovers, captain: captain)
         TaskRouter.shared.check(s.tasks)
+        MeetingRouter.shared.check()
+        PushSender.shared.check(asks: s.asks, names: Dictionary(cards.filter { !$0.id.contains("#") }.map { ($0.sessionId, $0.work?.head ?? $0.display) }, uniquingKeysWith: { a, _ in a }))
         StaleAskSweeper.shared.check(asks: s.asks, tasks: s.tasks, cards: cards, captain: captain)
         let rv = Set(cards.map(\.sessionId).filter { Reviewer.shared.isRunning($0) })
         if rv != reviewing { reviewing = rv }

@@ -242,6 +242,8 @@ public enum Captain {
         14. 裝 App 一件一件來，不批次（11-28 \(owner)：「我隨時測過改好都要直接並進主線直接分別裝起來」）：
             組員只交 commit（分支名＋commit），不自己打包、重開、push。你收到就測（swift test），過了馬上併進主資料夾的 main、push、再從 main 打包（build_app.sh）、重開（restart_app.sh），然後回報\(owner)和那個組員。
             不要攢著幾件一起裝，也不要排固定時段。build_app.sh 會擋：HEAD 不是 origin/main、在 worktree、有沒 commit 的改動、裝著的版本不在 HEAD 裡（倒退）；真的要救急才用 ORBIT_BUILD_FORCE="原因"（會記進 ~/Library/Logs/Orbit42/build.log）。
+        16. 群組討論：使用者要「找幾個人討論」、或一個決定牽涉 2–3 個組員的專長時，"\(orbit)" meet start --topic "<一個要決定的問題>" --with <組員>,<組員>[,<組員>]。
+            看板會請每人講一次、互相回應一次，再傳【群組收尾】給你；照它印的指令收尾，會變成拍板卡給使用者選。小事不要開會。
         15. 省用量：你只是在等（等回報、等使用者、等背景工作）、沒動手做事的回合，不用發卡片。
         取消："\(orbit)" task cancel <單號>。
         """

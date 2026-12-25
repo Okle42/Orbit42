@@ -457,7 +457,7 @@ public enum WebRouter {
     /// 11-26 改名：新標頭 X-Orbit-Token，舊的 X-ShoWork-Token 也收（iPhone App 重裝前不斷線）
     public static func headerToken(_ h: [String: String]) -> String? { h[tokenHeader] ?? h[Legacy.tokenHeader.lowercased()] }
     /// iPhone App 的唯讀端點：/api/sphere（球體資料）、/api/sats（衛星清單）、/api/sat?id=&from=（衛星終端機輸出）
-    public static let readPaths: Set<String> = ["/api/sphere", "/api/sats", "/api/sat"]
+    public static let readPaths: Set<String> = ["/api/sphere", "/api/sats", "/api/sat", "/api/meets"]
 
     /// - Parameters:
     ///   - peer: 連線端 IP（不是 Tailscale 段就 403）
@@ -567,5 +567,37 @@ public enum WebRouter {
         guard !text.isEmpty, text.count <= maxSay else { return done(.json(400, ["error": "text 是空的或太長（\(maxSay) 字內）"]), nil, "長度不對") }
         guard say(text) else { return done(.json(503, ["error": "Mac 上的 Orbit42 沒開（沒有智能體可以聽）"]), text, "沒有球體") }
         return done(.json(200, ["ok": "1"]), text, "交給智能體")
+    }
+
+    // 12-25 手機拍板：POST /api/device {token, env} 登記推播；POST /api/meet {topic, members:[session id]} 開群組討論。
+    // 檢查順序跟 /api/say 一樣：Tailscale 位址 → 不是自己 → token → JSON → 限頻
+    public static let devicePath = "/api/device", meetPath = "/api/meet"
+    public static func handlePhone(_ r: WebRequest, peer: String?, localIP: String?, token: String?, now: Date = Date(),
+                                   limiter: inout WebRateLimiter,
+                                   device: (PushDevice) -> Bool,
+                                   meet: (String, [String]) -> Result<String, CardError>,
+                                   audit: (WebAuditEntry) -> Void = { _ in }) -> WebResponse {
+        guard let peer, WebBind.isTailscale(peer) else { return .json(403, ["error": "只接受 Tailscale 連線"]) }
+        guard peer != localIP else { return .json(403, ["error": "不接受 Mac mini 自己連自己"]) }
+        guard token != nil else { return .json(403, ["error": "還沒設定 token（orbit web enable）"]) }
+        guard r.method == "POST" else { return .json(405, ["error": "方法不對"]) }
+        let action = r.path == devicePath ? "device" : "meet"
+        func done(_ status: Int, _ msg: String, _ text: String? = nil) -> WebResponse {
+            audit(WebAuditEntry(at: now, peer: peer, action: action, target: nil, text: text, status: status, result: msg))
+            return .json(status, status == 200 ? ["ok": "1", "message": msg] : ["error": msg])
+        }
+        guard WebToken.matches(headerToken(r.headers), token) else { return done(403, "token 不對") }
+        guard (r.headers["content-type"] ?? "").lowercased().hasPrefix("application/json") else { return done(415, "要 JSON") }
+        guard limiter.allow(peer, now: now) else { return done(429, "按太快了，等一下再試") }
+        guard let o = try? JSONSerialization.jsonObject(with: r.body) as? [String: Any] else { return done(400, "要 JSON 物件") }
+        if r.path == devicePath {
+            guard let t = o["token"] as? String, PushDevice.tokenOK(t), let e = (o["env"] as? String).flatMap(PushDevice.Env.init) else { return done(400, "登記格式不對") }
+            return device(PushDevice(token: t, env: e, at: now)) ? done(200, "已登記通知") : done(500, "寫檔失敗")
+        }
+        guard let topic = o["topic"] as? String, let ms = o["members"] as? [String], ms.count <= 3, ms.allSatisfy(WebAction.sessionOK) else { return done(400, "討論格式不對") }
+        switch meet(topic, ms) {
+        case .success(let m): return done(200, m, topic)
+        case .failure(let e): return done(409, e.message, topic)
+        }
     }
 }

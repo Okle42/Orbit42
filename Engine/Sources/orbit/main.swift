@@ -23,6 +23,8 @@
 //   orbit triage [--json]   待修清單：最近 14 天當機、錯誤、使用者回報、功能使用，依影響台數排（只整理、不派工）
 //   orbit learn scan | list | approve <編號> | reject <編號>   從過去紀錄整理建議（Lessons.swift；核可才生效）
 //   orbit skill search | list | preview | install   匯入公開 skill（SkillImport.swift；預覽＋危險掃描，核可才裝）
+//   orbit meet start | say | close | list | cancel   群組討論（PhoneCLI.swift；秘書開、組員各講兩輪、秘書收尾成拍板卡）
+//   orbit push status | setup   手機通知（PhoneCLI.swift；金鑰由使用者設定）
 //   orbit seccheck [--card] [--json] [--wait] [--accept-network] [--open]   本機資安體檢（只看不改，SecCheck.swift）
 //
 // Contract with the AI tools that call us (hooks): this must NEVER slow them down or fail them.
@@ -57,6 +59,7 @@ if let sub = args.first, !CaptainLink.aiCommands.contains(sub), args.dropFirst()
         "skill": "用法：orbit skill search \"<關鍵字>\"｜list <owner/repo>｜preview <owner/repo> [資料夾]｜install <名字> --yes",
         "search": "用法：orbit search \"<問題>\" [--source mail,calendar,drive,imessage] [--limit N] [--json]｜orbit search import <來源> <檔>",
         "morning": "用法：orbit morning [--no-ai] [--mp3 <檔>] [--json]｜orbit morning set <HH:MM|off|on>",
+        "push": "用法：orbit push status｜setup --key <AuthKey_XXXX.p8> --key-id <10 碼> [--team <10 碼>]   手機通知",
         "triage": "用法：orbit triage [--json]   待修清單（只整理、不派工）",
     ]
     print(internalHelp[sub] ?? "orbit \(sub)：Orbit42 內部指令（給 hook 或 App 用），沒有說明頁。可以給 AI 用的指令見 orbit help")
@@ -636,6 +639,8 @@ if args.first == "learn" {
 if args.first == "skill" {
     exit(SkillCLI.run(args))
 }
+if args.first == "meet" { exit(MeetCLI.run(args)) }
+if args.first == "push" { exit(PushCLI.run(args)) }
 if args.first == "b1" {
     exit(B1CLI.run(args))
 }

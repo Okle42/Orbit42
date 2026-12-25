@@ -172,6 +172,11 @@ struct OrbitAPI: Sendable {
     func say(_ text: String) async throws {
         _ = try await request("api/say", body: ["text": text])
     }
+    /// 12-25 拍板分頁：看板（跟網頁版同一份）、群組討論、登記通知、開討論
+    func board() async throws -> Data { try await request("api/board") }
+    func meets() async throws -> Data { try await request("api/meets") }
+    func device(token: String, env: String) async throws { _ = try await request("api/device", body: ["token": token, "env": env]) }
+    func meet(topic: String, members: [String]) async throws { _ = try await request("api/meet", body: ["topic": topic, "members": members]) }
     /// 11-25 名卡順序（ids 可以只有一部分；nil＝恢復預設）
     func order(_ ids: [String]?) async throws { _ = try await request("api/order", body: ids.map { ["ids": $0] } ?? ["reset": true]) }
     /// 回答答案卡（走 Mac 跟收件匣按鈕同一條路；Mac 那端會記稽核）

@@ -5,6 +5,7 @@ import VisionKit
 /// 不能開新衛星。
 @main
 struct Orbit42PhoneApp: App {
+    @UIApplicationDelegateAdaptor(PushDelegate.self) private var push
     @State private var link: MacLink? = ProcessInfo.processInfo.environment["ORBIT_PHONE_DEMO"] != nil ? .demo : MacLink.load()
     @StateObject private var tailnet = Tailnet.shared
     @Environment(\.scenePhase) private var phase
@@ -122,6 +123,8 @@ struct MainView: View {
     let link: MacLink
     var onForget: () -> Void
     @StateObject private var sphere: SphereModel
+    @StateObject private var decide: DecideModel
+    @Environment(\.scenePhase) private var phase
     @EnvironmentObject var tailnet: Tailnet
     @ObservedObject private var stats = NetStats.shared
     @State private var tab = 0
@@ -134,6 +137,7 @@ struct MainView: View {
     init(link: MacLink, onForget: @escaping () -> Void) {
         self.link = link; self.onForget = onForget
         _sphere = StateObject(wrappedValue: SphereModel(link: link))
+        _decide = StateObject(wrappedValue: DecideModel(link: link))
     }
 
     var body: some View {
@@ -146,6 +150,9 @@ struct MainView: View {
                 if !link.isDemo { VoiceOverlay().frame(maxWidth: .infinity, alignment: .trailing) }      // 11-24 對智能體說話
             }
             .tabItem { Label("球體", systemImage: "circle.hexagongrid") }.tag(0)
+
+            DecideView(model: decide)
+                .tabItem { Label("拍板", systemImage: "checkmark.seal") }.tag(2).badge(decide.waiting)
 
             NavigationStack(path: $path) {
                 List {
@@ -181,6 +188,11 @@ struct MainView: View {
             }
             .tabItem { Label("衛星", systemImage: "terminal") }.tag(1)
         }
+        // 拍板：看著時 4 秒更新一次，在別的分頁 15 秒（只為了紅點）；離開 App 就把等著復原的送掉
+        .task(id: tab == 2) { while !Task.isCancelled { if phase != .background { await decide.load() }; try? await Task.sleep(for: .seconds(tab == 2 ? 4 : 15)) } }
+        .task { if !link.isDemo { PushDelegate.ask(); await PushDelegate.register() } }
+        .onChange(of: phase) { _, p in if p == .background { decide.flush() } else if p == .active { Task { await decide.load() } } }
+        .onReceive(NotificationCenter.default.publisher(for: PushDelegate.opened)) { _ in tab = 2 }
         .task {
             sphere.start()
             // 測試：ORBIT_PHONE_TAB=sat ⇒ 一開就到衛星分頁、打開第一顆（模擬器沒辦法用指令點畫面）

@@ -25,6 +25,7 @@ final class WebServer {
     /// 手機終端機打字／點擊：一秒好幾筆 ⇒ 跟按鈕分開限頻（每分鐘 1200 筆）
     private var orderLimiter = WebRateLimiter(perMinute: 60, minGap: 0.2)
     private var inputLimiter = WebRateLimiter(perMinute: 1200, minGap: 0)
+    private var phoneLimiter = WebRateLimiter(perMinute: 10, minGap: 0.5)      // 12-25 登記通知、開群組討論
     private var sayLimiter = WebRateLimiter(perMinute: 12, minGap: 1)      // 11-24 iPhone 語音：一分鐘最多 12 句
     private let store = WebStore()
     private let page = Data(WebPage.html.utf8)
@@ -123,6 +124,12 @@ final class WebServer {
                                        say: { SphereEmbed.say($0) },
                                        audit: { [store] e in store.audit(e); NSLog("Orbit42 web: say from \(e.peer) → \(e.status)") })
         }
+        if r.path == WebRouter.devicePath || r.path == WebRouter.meetPath {
+            return WebRouter.handlePhone(r, peer: peer, localIP: boundIP, token: store.token(), limiter: &phoneLimiter,
+                                         device: { AppTest.mode || PushStore().register($0) },
+                                         meet: { Self.meet($0, $1) },
+                                         audit: { [store] e in store.audit(e) })
+        }
         if r.path == WebRouter.orderPath {
             return WebRouter.handleOrder(r, peer: peer, localIP: boundIP, token: store.token(), limiter: &orderLimiter,
                                          order: { q in
@@ -150,6 +157,7 @@ final class WebServer {
                          reads: { path, q in
                              switch path {
                              case "/api/sphere": return SphereEmbed.latestSphere
+                             case "/api/meets": return MeetingStore.phoneJSON()
                              case "/api/sats": return SphereEmbed.remoteSats?() ?? Data("[]".utf8)
                              case "/api/sat":
                                  let size = Int(q["cols"] ?? "").flatMap { c in Int(q["rows"] ?? "").map { (cols: c, rows: $0) } }
@@ -157,6 +165,17 @@ final class WebServer {
                              default: return nil
                              }
                          })
+    }
+
+    private static func meet(_ topic: String, _ sids: [String]) -> Result<String, CardError> {
+        guard let cap = CaptainStore.captain()?.sessionId, Peer.find(cap) != nil else { return .failure(CardError("秘書不在線，沒有人能收尾")) }
+        var ms: [Meeting.Member] = []
+        for id in sids {
+            guard case .success(let c) = WebSnapshot.target(id, cards: BoardModel.shared.cards), Peer.find(id) != nil else { return .failure(CardError("有人已經關了，重新整理再選")) }
+            ms.append(.init(sid: id, name: c.name ?? c.display))
+        }
+        if AppTest.mode { return .success("測試：不開討論") }
+        return MeetingStore.start(topic: topic, captain: cap, members: ms).map { m in BoardModel.shared.refresh(); return "已開始討論 \(m.id)" }
     }
 
     /// 每個動作都接到原生看板／CLI 已經有的那條路，不另做一套
