@@ -51,21 +51,57 @@ public enum PhonePush {
 
     static func cut(_ s: String, _ n: Int) -> String { s.count > n ? String(s.prefix(n - 1)) + "…" : s }
 
-    public static func payload(_ i: Item, badge: Int) -> Data {
+    /// 鎖定畫面沒展開時只看得到 4 行（一行約 21 個中文字）：題目長就把選項擠掉（12-26 Keng 截圖）
+    static let lineWidth = 38
+    static func width(_ s: String) -> Int { s.reduce(0) { $0 + ($1.isASCII ? 1 : 2) } }
+    static func cutWidth(_ s: String, _ n: Int) -> String {
+        guard width(s) > n else { return s }
+        var out = "", w = 0
+        for c in s { w += c.isASCII ? 1 : 2; if w > n - 2 { break }; out.append(c) }
+        return out + "…"
+    }
+    /// 前 4 行的濃縮版：題目 2 行＋選項 2 行；整題本來就放得下、或沒有按鈕可按 ⇒ nil
+    static func brief(_ ask: String, _ opts: [String]) -> String? {
+        guard !opts.isEmpty else { return nil }
+        let plain = ask.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) + opts.map { "1. " + $0 }
+        guard plain.reduce(0, { $0 + max(1, (width($1) + lineWidth - 1) / lineWidth) }) > 4 else { return nil }
+        let two = opts.count > 2
+        let cells = opts.enumerated().map { "\($0.offset + 1) " + cutWidth(AnswerPick.bare($0.element).replacingOccurrences(of: "\n", with: " "), two ? 15 : 34) }
+        let rows = two ? stride(from: 0, to: cells.count, by: 2).map { cells[$0..<min($0 + 2, cells.count)].joined(separator: "  ") } : cells
+        return ([cutWidth(ask.replacingOccurrences(of: "\n", with: " "), lineWidth * 2 - 4)] + rows).joined(separator: "\n")
+    }
+
+    /// 送過、但已經答掉／撤掉／過期的題：手機上那則通知該收掉了
+    public static func gone(sent: [String], asks: [String: [PendingAsk]], now: Date) -> [String] {
+        let open = Set(asks.values.flatMap { AskQueue.live($0, now: now).map(\.id) })
+        return sent.suffix(40).filter { !open.contains($0) }
+    }
+    /// 靜音的背景推播：App 醒來把 gone 的通知收掉、更新紅點
+    public static func clearing(_ gone: [String], badge: Int) -> Data {
+        (try? JSONSerialization.data(withJSONObject: ["aps": ["content-available": 1], "gone": gone, "badge": badge] as [String: Any], options: .sortedKeys)) ?? Data()
+    }
+
+    public static func payload(_ i: Item, badge: Int, gone: [String] = []) -> Data {
         let opts = buttons(i.ask)
         let list = (i.ask.options ?? []).enumerated().map { "\($0.offset + 1). \(cut($0.element, maxOption))" }.joined(separator: "\n")
         let room = max(80, maxBody - list.count)
+        let full = cut(i.ask.ask, room) + (list.isEmpty ? "" : "\n" + list)
+        let title = cut("\(i.name) 等你決定", maxTitle)
+        func alert(_ body: String) -> [String: Any] { ["title": title, "body": body] }
         var o: [String: Any] = [
-            "aps": ["alert": ["title": cut("\(i.name) 等你決定", maxTitle), "body": cut(i.ask.ask, room) + (list.isEmpty ? "" : "\n" + list)],
+            "aps": ["alert": alert(brief(i.ask.ask, opts).map { $0 + "\n\n" + full } ?? full), "content-available": 1,
                     "sound": "default", "badge": badge, "category": opts.isEmpty ? "ASK_OPEN" : "ASK_\(opts.count)", "thread-id": i.sid] as [String: Any],
             "sid": i.sid, "askId": i.ask.id,
         ]
         if !opts.isEmpty { o["options"] = opts }
-        let d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])
-        // APNs 上限 4096 位元組：選項全文太長就不放按鈕，點開來選
-        if let d, d.count <= 4096 { return d }
-        o["options"] = nil
-        var aps = o["aps"] as! [String: Any]; aps["category"] = "ASK_OPEN"; o["aps"] = aps
+        if !gone.isEmpty { o["gone"] = gone }
+        func fits() -> Data? { (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])).flatMap { $0.count <= 4096 ? $0 : nil } }
+        // APNs 上限 4096 位元組：先拿掉濃縮版和 gone；選項全文還是太長就不放按鈕，點開來選
+        if let d = fits() { return d }
+        var aps = o["aps"] as! [String: Any]
+        aps["alert"] = alert(full); o["aps"] = aps; o["gone"] = nil
+        if let d = fits() { return d }
+        o["options"] = nil; aps["category"] = "ASK_OPEN"; o["aps"] = aps
         return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
     }
 
@@ -81,10 +117,10 @@ public enum PhonePush {
         return m + "." + b64url(try key.signature(for: Data(m.utf8)).rawRepresentation)
     }
 
-    public static func request(_ d: PushDevice, topic: String, jwt: String, payload: Data, askId: String, now: Date) -> URLRequest {
+    public static func request(_ d: PushDevice, topic: String, jwt: String, payload: Data, askId: String, silent: Bool = false, now: Date) -> URLRequest {
         var r = URLRequest(url: URL(string: "https://\(d.host)/3/device/\(d.token)")!, timeoutInterval: 15)
         r.httpMethod = "POST"; r.httpBody = payload
-        for (k, v) in ["authorization": "bearer " + jwt, "apns-topic": topic, "apns-push-type": "alert", "apns-priority": "10",
+        for (k, v) in ["authorization": "bearer " + jwt, "apns-topic": topic, "apns-push-type": silent ? "background" : "alert", "apns-priority": silent ? "5" : "10",
                        "apns-collapse-id": askId, "apns-expiration": String(Int(now.timeIntervalSince1970) + 3600)] { r.setValue(v, forHTTPHeaderField: k) }
         return r
     }

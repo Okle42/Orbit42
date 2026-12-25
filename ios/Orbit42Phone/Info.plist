@@ -20,5 +20,6 @@
   <key>NSMicrophoneUsageDescription</key><string>聽你說的話，交給 Mac 上的智能體。</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>把你說的話轉成文字，交給 Mac 上的智能體。</string>
   <key>NSCameraUsageDescription</key><string>掃 Mac 上 Orbit42 顯示的配對 QR code。</string>
+<key>UIBackgroundModes</key><array><string>remote-notification</string></array>
 </dict>
 </plist>

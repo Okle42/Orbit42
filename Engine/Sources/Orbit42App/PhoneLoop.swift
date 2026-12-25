@@ -41,15 +41,36 @@ final class PushSender {
     private var inflight = Set<String>()
     private var tries: [String: Int] = [:]
     private var auth: (jwt: String, at: Date, key: String)?
+    private var cleared = Set<String>(), clearing = false, clearFailed = false, clearTried = Date.distantPast
+
+    private func sweep(_ gone: [String], _ c: PushConfig, _ jwt: String, _ badge: Int) async {
+        defer { clearing = false }
+        var ok = false
+        for d in store.devices() {
+            let r = PhonePush.request(d, topic: c.topic, jwt: jwt, payload: PhonePush.clearing(gone, badge: badge), askId: "clear", silent: true, now: Date())
+            let code = ((try? await URLSession.shared.data(for: r))?.1 as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 200 { ok = true }
+            if code == 410 { store.forget(d.token) }
+            if code == 403 { auth = nil }
+            Log.note("PUSH 收通知 \(gone.count) → \(code)")
+        }
+        clearFailed = !ok
+        if ok { cleared = Set(gone) }
+    }
 
     func check(asks: [String: [PendingAsk]], names: [String: String], now: Date = Date()) {
         guard Engine.current != nil, !AppTest.mode, store.ready, let c = store.config() else { return }
-        let items = PhonePush.due(asks: asks, names: names, sent: Set(store.sent()).union(inflight), now: now)
-        guard !items.isEmpty, let t = token(c, now: now) else { return }
+        let sent = store.sent()
+        let items = PhonePush.due(asks: asks, names: names, sent: Set(sent).union(inflight), now: now)
+        let gone = PhonePush.gone(sent: sent, asks: asks, now: now)
+        // 有題剛答掉：請手機收掉那則通知。同一批只送一次；沒送成一分鐘後再試
+        let clear = !clearing && !Set(gone).isSubset(of: cleared) && now.timeIntervalSince(clearTried) > (clearFailed ? 60 : 0)
+        guard !items.isEmpty || clear, let t = token(c, now: now) else { return }
         let badge = PhonePush.badge(asks: asks, live: Set(names.keys), now: now)
+        if clear { clearing = true; clearTried = now; Task { await sweep(gone, c, t, badge) } }
         for i in items {
             inflight.insert(i.ask.id)
-            Task { await send(i, c, t, badge) }
+            Task { await send(i, c, t, badge, gone) }
         }
     }
 
@@ -59,9 +80,9 @@ final class PushSender {
         auth = (j, now, c.keyId); return j
     }
 
-    private func send(_ i: PhonePush.Item, _ c: PushConfig, _ jwt: String, _ badge: Int) async {
+    private func send(_ i: PhonePush.Item, _ c: PushConfig, _ jwt: String, _ badge: Int, _ gone: [String]) async {
         defer { inflight.remove(i.ask.id) }
-        let payload = PhonePush.payload(i, badge: badge)
+        let payload = PhonePush.payload(i, badge: badge, gone: gone)
         var ok = false
         for d in store.devices() {
             let r = PhonePush.request(d, topic: c.topic, jwt: jwt, payload: payload, askId: i.ask.id, now: Date())

@@ -107,6 +107,31 @@ struct PhoneDecideTests {
         #expect(PhonePush.payload(.init(sid: "s", name: "Luna", ask: big), badge: 1).count <= 4096)
     }
 
+    @Test("題目長：前 4 行就看得到題目和每個選項，展開有全文")
+    func brief() throws {
+        var q = ask("Q1", ["按鈕能用；再把舊通知自動清掉、選項擠掉兩個小問題修好裝上（建議）", "按鈕能用，這樣就好，收工", "長按沒有出現按鈕，修到好", "停"], at: t0)
+        q.ask = String(repeating: "第三次實測：手機保持鎖著，", count: 8)
+        let o = try json(PhonePush.payload(.init(sid: "s", name: "Luna", ask: q), badge: 1, gone: ["Q0"]))
+        let body = try #require(((o["aps"] as? [String: Any])?["alert"] as? [String: String])?["body"])
+        let top = body.components(separatedBy: "\n\n")[0].components(separatedBy: "\n")
+        #expect(top.count == 3 && PhonePush.width(top[0]) <= PhonePush.lineWidth * 2)
+        #expect(top[1].hasPrefix("1 按鈕能用") && top[1].contains("2 ") && top[2].hasPrefix("3 長按") && top[2].hasSuffix("4 停"))
+        #expect(top.dropFirst().allSatisfy { PhonePush.width($0) <= PhonePush.lineWidth })
+        #expect(body.contains(q.ask) && body.contains("4. 停"))
+        #expect(o["gone"] as? [String] == ["Q0"])
+        #expect(PhonePush.brief("要換嗎？", ["好", "不要"]) == nil)
+    }
+
+    @Test("答掉、撤掉、過期的才收通知；還在等的不收；背景推播不出聲")
+    func gone() throws {
+        let asks = ["s": [ask("Q2", nil, at: t0 - 60)], "過期": [ask("Q3", nil, at: t0 - 3 * 86400)]]
+        #expect(PhonePush.gone(sent: ["Q1", "Q2", "Q3"], asks: asks, now: t0) == ["Q1", "Q3"])
+        let o = try json(PhonePush.clearing(["Q1"], badge: 0)), aps = try #require(o["aps"] as? [String: Any])
+        #expect(aps.count == 1 && aps["content-available"] as? Int == 1)
+        let r = PhonePush.request(.init(token: String(repeating: "a", count: 64), env: .sandbox, at: t0), topic: "t", jwt: "j", payload: Data(), askId: "clear", silent: true, now: t0)
+        #expect(r.value(forHTTPHeaderField: "apns-push-type") == "background" && r.value(forHTTPHeaderField: "apns-priority") == "5")
+    }
+
     @Test("金鑰簽章驗得過；存檔 0600；亂寫的金鑰不收")
     func keys() throws {
         let k = P256.Signing.PrivateKey(), c = PushConfig(keyId: "ABCDE12345", teamId: "J79PXNQ765", topic: "t")

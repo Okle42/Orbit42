@@ -42,6 +42,18 @@ final class PushDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUse
         return s[r.upperBound...].prefix(80).contains("development") ? "sandbox" : "production"
     }()
 
+    /// Mac 說哪些題已經答掉了（gone）⇒ 收掉那幾則通知，免得按到過期的
+    @MainActor
+    func application(_ app: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        let c = UNUserNotificationCenter.current()
+        if let n = info["badge"] as? Int { try? await c.setBadgeCount(n) }
+        guard let gone = info["gone"] as? [String], !gone.isEmpty else { return .noData }
+        let old = await c.deliveredNotifications().filter { ($0.request.content.userInfo["askId"] as? String).map(gone.contains) ?? false }
+        c.removeDeliveredNotifications(withIdentifiers: old.map(\.request.identifier))
+        try? await Task.sleep(for: .milliseconds(300))      // 收通知是非同步的，太早說做完 iOS 會先把 App 停住
+        return old.isEmpty ? .noData : .newData
+    }
+
     /// App 開著：照樣跳橫幅
     func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .sound] }
 
