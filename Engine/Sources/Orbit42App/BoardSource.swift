@@ -539,6 +539,10 @@ final class BoardModel: ObservableObject {
         HandoverClear.shared.check(cards, records: s.handovers, captain: captain)
         TaskRouter.shared.check(s.tasks)
         MeetingRouter.shared.check()
+        if Date().timeIntervalSince(socketsFreshAt) > 3600 {        // 收件通道保鮮（Peer.keepFresh）：一小時一次
+            socketsFreshAt = Date()
+            queue.async { for r in Peer.keepFresh() { Log.note("PEER 收件通道不見了 \(r.name ?? r.sessionId)") } }
+        }
         PushSender.shared.check(asks: s.asks, names: Dictionary(cards.filter { !$0.id.contains("#") }.map { ($0.sessionId, $0.work?.head ?? $0.display) }, uniquingKeysWith: { a, _ in a }))
         StaleAskSweeper.shared.check(asks: s.asks, tasks: s.tasks, cards: cards, captain: captain)
         let rv = Set(cards.map(\.sessionId).filter { Reviewer.shared.isRunning($0) })
@@ -562,6 +566,7 @@ final class BoardModel: ObservableObject {
 
     // MARK: 工作卡片自動轉送秘書（派工 T1021174030；規則在 Orbit42Core/CardRelay.swift）
 
+    private var socketsFreshAt = Date.distantPast
     private var relayState = CardRelay.State()
     private func relayCards(_ s: BoardReader.Snapshot, captain: String?, cards: [BoardCard]) {
         guard Engine.current != nil,                                   // 只有正式 agent 送（測試視窗、截圖不送）

@@ -58,6 +58,25 @@ public enum Peer {
         return [auth, msg].compactMap { (try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } }
     }
 
+    /// 連不上時給人看（也會念出來）的話
+    static func unreachable(_ name: String, errno e: Int32) -> String {
+        e == ENOENT ? "\(name)開太久，收件通道被 macOS 清掉了，這句沒有送到。把\(name)重開一次就會恢復" : "連不上 \(name) 的收件匣（errno \(e)）"
+    }
+
+    /// 收件通道保鮮：macOS 每天 00:00 的 tmp_cleaner 會刪 /tmp 裡 3 天沒動的檔，連 session 還在聽的 socket 也刪，
+    /// 刪了就再也送不進去，只能重開那個 session（12-26 秘書開 4 天後實際發生）。只更新時間，不碰內容；只動自己的 socket。
+    /// 回傳通道檔已經不見的 session
+    @discardableResult
+    public static func keepFresh(_ all: [SessionRecord] = sessions()) -> [SessionRecord] {
+        all.filter { r in
+            guard let p = r.messagingSocketPath else { return false }
+            var st = stat()
+            guard lstat(p, &st) == 0 else { return errno == ENOENT }
+            if st.st_mode & S_IFMT == S_IFSOCK, st.st_uid == getuid() { utimes(p, nil) }
+            return false
+        }
+    }
+
     /// 送出；成功回傳訊息 id
     public static func send(to r: SessionRecord, text: String, fromName: String, replyTo: String? = nil) -> Result<String, CardError> {
         if Handover.shouldHold(sid: r.sessionId, fromName: fromName) {   // 收尾中：先暫存，新 context 接手時一起給（T1026230337）
@@ -86,7 +105,8 @@ public enum Peer {
         guard path.utf8.count < MemoryLayout.size(ofValue: addr.sun_path) else { return .failure(CardError("socket 路徑太長")) }
         withUnsafeMutableBytes(of: &addr.sun_path) { b in path.utf8.enumerated().forEach { b[$0.offset] = $0.element } }
         let rc = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
-        guard rc == 0 else { return .failure(CardError("連不上 \(r.name ?? r.sessionId) 的收件匣（errno \(errno)）")) }
+        let why = errno
+        guard rc == 0 else { return .failure(CardError(unreachable(r.name ?? r.sessionId, errno: why))) }
         let n = data.withUnsafeBytes { write(fd, $0.baseAddress, data.count) }
         guard n == data.count else { return .failure(CardError("只送出 \(n)/\(data.count) bytes")) }
         usleep(150_000)                     // 讓對方讀完再關（實測 SendMessage 也是送完就關）
