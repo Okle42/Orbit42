@@ -7,7 +7,7 @@ import Foundation
 //     marker 帶每個詞在音訊裡的位置 ⇒ 字幕跟「唸到哪」逐詞同步（不是估的）
 //   - 微軟神經語音（edge-tts mp3）：AVAudioFile 播，字幕照播放進度比例出字
 //   - 主混音器掛 tap 做 FFT ⇒ 每 1/30 秒把 32 段頻譜＋音量推給網頁畫聲波
-// ⚠ 不准用使用者本人的聲音；這裡只播合成語音。
+// 這裡只播合成語音。
 
 /// 1024 點 FFT → 32 段對數頻帶（80 Hz–8 kHz）＋ RMS，數值都壓到 0…1
 final class SphereSpectrum: @unchecked Sendable {

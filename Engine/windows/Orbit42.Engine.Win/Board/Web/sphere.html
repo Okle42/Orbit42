@@ -1688,7 +1688,27 @@ function renderVoiceMenu() {
     <button class="row" data-v="test"><span class="ic">▶</span><span class="lb">試聽目前的音量</span></button>` +
     // 11-28：AI 口語改寫（原生端有 claude 才出現）。預設關：每句多等約 3 秒、會用一點額度，而且 haiku 偶爾會自己補內容
     (spokenAIAvail ? `<div class="sep"></div>
-    <button class="row" data-v="ai" title="開：每句先請 AI（haiku）改成口語再念，約慢 3 秒、會用一點額度；3 秒沒回就用規則改寫"><span class="lb">AI 口語改寫${spokenAI ? "開著" : "關著"}</span><span class="sw${spokenAI ? " on" : ""}"></span></button>` : "");
+    <button class="row" data-v="ai" title="開：每句先請 AI（haiku）改成口語再念，約慢 3 秒、會用一點額度；3 秒沒回就用規則改寫"><span class="lb">AI 口語改寫${spokenAI ? "開著" : "關著"}</span><span class="sw${spokenAI ? " on" : ""}"></span></button>` : "") + handsMenu();
+}
+/* 12-25 免按鍵語音：原生端（HandsFree.swift）推狀態過來；沒有這個功能的版本（Windows、手機）不顯示 */
+let hands = null;
+window.karaHands = o => {
+  hands = o;
+  if ($("voiceMenu").classList.contains("on")) renderVoiceMenu();
+  if (listening || talkingNow) return;
+  if (o.mode === "open") { setState("listening"); $("who").textContent = "智能體 · 我在聽，直接說"; }
+  else if (o.mode === "learning") { setState("listening"); $("who").textContent = `智能體 · 學你的聲音 ${o.n}`; $("capText").textContent = "請念：" + o.line; }
+  else autoState();
+};
+window.karaHush = () => { queue.length = 0; voiceDone?.(); };      // 說「停」：這句和後面排隊的都不念了
+function handsMenu() {
+  if (!hands) return "";
+  const sw = on => `<span class="sw${on ? " on" : ""}"></span>`;
+  return `<div class="sep"></div>
+    <button class="row" data-v="wake" title="開著時麥克風一直在這台 Mac 上聽，不存錄音、不上傳"><span class="lb">喊「${esc(hands.phrase)}」叫醒</span>${sw(hands.on)}</button>` + (hands.on ? `
+    <button class="row" data-v="learn"><span class="ic">●</span><span class="lb">${hands.learned ? "重學我的聲音" : "學我的聲音（念 4 句）"}</span></button>` + (hands.learned ? `
+    <button class="row" data-v="onlyMe"><span class="lb">只認我的聲音</span>${sw(hands.onlyMe)}</button>
+    <button class="row" data-v="forget"><span class="ic">✕</span><span class="lb">刪掉我的聲紋</span></button>` : "") : "");
 }
 const SPK_SMALL = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>';
 $("voice").onclick = e => {
@@ -1700,6 +1720,7 @@ $("voiceMenu").addEventListener("click", e => {
   const b = e.target.closest("[data-v]"); if (!b) return;
   if (b.dataset.v === "toggle") { setVoiceOn(!voiceOn); renderVoiceMenu(); }
   if (b.dataset.v === "ai") { spokenAI = !spokenAI; try { localStorage.setItem("sphere.spokenAI", spokenAI ? "1" : "0"); } catch {} renderVoiceMenu(); }
+  const hc = { wake: "toggle", learn: "learn", onlyMe: "onlyMe", forget: "forget" }[b.dataset.v]; if (hc) post({ action: "hands", cmd: hc });
   if (b.dataset.v === "test") { if (!voiceOn) { setVoiceOn(true); renderVoiceMenu(); } else announce(`音量 ${voiceVol}%。`); }
 });
 $("voiceMenu").addEventListener("input", e => {
@@ -3010,6 +3031,7 @@ function autoState() {
   drawLinks();
   if (demoRunning || talkingNow) return;
   if (listening) return;
+  if (hands?.mode === "open" || hands?.mode === "learning") return;      // 免按鍵語音正在聽：狀態字留著
   if (pending().length) setState("alert");
   else if (team.some(c => c.status === "進行中")) setState("thinking");
   else setState("idle");
@@ -3135,10 +3157,10 @@ function finishListen() {
 }
 
 // 11-24 Keng：iPhone 動作按鈕／控制中心說的話（經 /api/say 進來）：跟在 Mac 上按住智能體講完放開一樣處理
-window.karaRemoteSay = (text) => {
+window.karaRemoteSay = (text, here) => {      // here＝Mac 免按鍵語音說的（12-25）
   const t = String(text || "").trim(); if (!t) return;
   heard = t; heardDone = true; listening = true;
-  $("capText").textContent = "（手機）" + t;
+  $("capText").textContent = (here ? "" : "（手機）") + t;
   finishListen();
 };
 

@@ -17,7 +17,7 @@ import Orbit42Core
 //     deskSize {id?}、deskChrome {noDrag}（11-22 球體桌面版：換尺寸、告訴原生端標題列哪些地方是按鈕不能拖）
 // 球體的狀態與播報由網頁自己判（狀態一變就說一句）。
 // 語音（v2，11-21）：macOS 內建台灣中文語音（AVSpeechSynthesizer），網頁上的喇叭按鈕開關，預設關。
-// ⚠ 不准用使用者本人的聲音（11-21 使用者下令）。按住講話只做本機即時辨識成文字，不存音檔。
+// 按住講話只做本機即時辨識成文字，不存音檔。11-21「不准用使用者本人的聲音」12-25 Keng 解除：只用來認出是不是他（VoicePrint.swift），不拿來合成。
 
 @MainActor
 final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
@@ -121,7 +121,7 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         guard let a = m["action"] as? String else { return }
         let str = { (k: String) in m[k] as? String }
         switch a {
-        case "ready": loaded = true; sent = nil; push(); pushPrefs(); pushAskFloat()
+        case "ready": loaded = true; sent = nil; push(); pushPrefs(); pushAskFloat(); if orbit { hands(HandsFree.shared.state) }
         case "focus":
             if let sid = str("sessionId"), sid.hasPrefix("sat:") {          // 11-29 S2：Antigravity／ChatGPT 衛星（沒有看板卡片）
                 if blocked { return say("測試：不打開這顆衛星。") }
@@ -188,6 +188,7 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
             if blocked { return say("測試：不回答權限（\(d.rawValue)）。") }
             say(BoardActions.permit(c, PermitAnswer(d, message: str("message"), answers: m["answers"] as? [String: [String]])) + "。")
         case "listen": (m["on"] as? Bool ?? false) ? startListening() : listener?.finish()
+        case "hands": HandsFree.shared.menu(str("cmd") ?? "")      // 12-25 免按鍵語音（語音選單）
         case "captain":
             let text = (str("text") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return }
@@ -313,6 +314,13 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
     /// 結果回網頁當一句播報
     private func say(_ s: String) { js("window.karaToast", s) }
 
+    // 12-25 免按鍵語音（HandsFree.swift）用的幾個口
+    func toast(_ s: String) { say(s) }
+    func hush() { audio.stop(); edge.stop(); js("window.karaHush") }
+    func relay(_ text: String) { js("window.karaRemoteSay", text, true) }
+    func hands(_ o: [String: Any]) { js("window.karaHands", o) }
+    private var line = ""
+
     private func js(_ fn: String, _ args: Any...) {
         guard let d = try? JSONSerialization.data(withJSONObject: args) else { return }
         web.evaluateJavaScript("\(fn) && \(fn)(...\(String(decoding: d, as: UTF8.self)))")
@@ -332,10 +340,12 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
             return
         }
         audio.stop(); edge.stop()
+        HandsFree.shared.pause(true)
         let l = SphereListener { [weak self] text, final, err in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    if final || err != nil { HandsFree.shared.pause(false) }
                     if let err { if SphereListener.testFile != nil { print("heard error \(err)"); fflush(stdout) }; self.js("window.karaHeard", "", true); self.say(err); return }
                     if SphereListener.testFile != nil { print("heard final=\(final) \(text)"); fflush(stdout) }
                     self.js("window.karaHeard", text, final)
@@ -355,6 +365,7 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return voice("end") }
         Self.ttsLog("request " + String(t.prefix(12)))
+        line = t
         if Self.realTTS { audio.volume = 0 }
         // 測試不出聲：照字數估時間，假裝唸完（ORBIT_TEST_TTS_REAL＝真的合成、音量 0，量句間空白用）
         if blocked && !Self.realTTS {
@@ -384,7 +395,7 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         audio.speak(u)
     }
 
-    private func voice(_ ev: String) { Self.ttsLog(ev); web.evaluateJavaScript("window.karaVoice && window.karaVoice('\(ev)')") }
+    private func voice(_ ev: String) { Self.ttsLog(ev); HandsFree.shared.voice(ev, line); web.evaluateJavaScript("window.karaVoice && window.karaVoice('\(ev)')") }
 
     /// v5 聲波：頻譜 32 段＋音量（＋播放進度）推給網頁；mic＝按住講話時的麥克風
     private func levels(_ bands: [Float], _ rms: Float, pos: Double, dur: Double?, mic: Bool) {
@@ -822,7 +833,7 @@ struct SphereWebScene: NSViewRepresentable {
 }
 
 // MARK: - 聲音選單（11-21 使用者：不喜歡預設那個聲音 ⇒ 讓他自己挑、可試聽）
-// ⚠ 只列現成的合成聲音；不准用使用者本人的聲音
+// 只列現成的合成聲音
 
 enum SphereVoices {
     struct Voice { let id: String; let name: String; let group: String }

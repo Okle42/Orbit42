@@ -5,7 +5,7 @@ import Foundation
 /// `claude -p --model haiku` 改成一句 25 字內的口語。逾時 3 秒或失敗回 nil，網頁就用規則版。
 /// - 不帶 hook（disableAllHooks）、不存對話（--no-session-persistence）、不給工具：不會在看板多出一張假卡、不會動到任何檔案
 /// - 同一句只問一次：結果（含失敗）都快取；同一句正在問的時候第二顆球（桌面版）排隊等同一個結果
-/// - 只送卡片上的文字，不送任何聲音（⚠ 不准用使用者本人的聲音或錄音，11-21）
+/// - 只送卡片上的文字，不送任何聲音
 final class SphereSpokenAI: @unchecked Sendable {
     static let shared = SphereSpokenAI()
     static var available: Bool { Tools.claude() != nil }

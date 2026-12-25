@@ -336,7 +336,7 @@ public struct AnswerPick: Sendable, Equatable {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         self = options.contains(t) ? .init(askId: askId, option: t) : .init(askId: askId, option: nil, free: t)
     }
-    static func bare(_ s: String) -> String {
+    public static func bare(_ s: String) -> String {
         s.replacingOccurrences(of: #"\s*[（(](建議|Recommended)[）)]\s*$"#, with: "", options: [.regularExpression, .caseInsensitive]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
     /// 要送出去的字；題目不在（答過、過期、別的 session 的、排了好幾題）或選項對不上就 nil。字由這裡組，不用介面給的整句

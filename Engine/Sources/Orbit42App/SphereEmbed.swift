@@ -105,6 +105,7 @@ public enum SphereEmbed {
             let t = NSTextField(labelWithString: "找不到 sphere.html（Web 資料夾）"); t.alignment = .center; return t
         }
         hosts.append(h)
+        HandsFree.shared.boot()
         return h.web
     }
 }
