@@ -52,6 +52,11 @@ public struct CaptainTask: Codable, Sendable, Equatable, Identifiable {
     public var thenRole: String? = nil     // 接力那一棒的職責、標題
     public var thenTitle: String? = nil
     public var notes: [KengNote]? = nil    // 11-28：使用者在卡片上的回答原話（TaskNotes.swift；秘書看單就好，不用再問組員）
+    // 12-25 自動流程（Flow.swift）
+    public var flow: TaskFlow? = nil       // 整條流程和走到哪一步
+    public var verdict: String? = nil      // 複核／測試這一步：pass／fail
+    public var flowEnd: String? = nil      // 流程停在這張：finish／stuck（已經處理過，不再推進）
+    public var escalated: Date? = nil      // 卡住太久，已經開拍板卡問使用者
     public var log: [TaskEvent]? = nil     // 12-08 T1208192213：組員每次 --task 回報的歷史（TaskNews.swift 拿來告訴秘書「上一輪之後」的新消息）
 
     public init(id: String, from: String, to: String, toSession: String? = nil, project: String? = nil, text: String,
@@ -71,6 +76,8 @@ public struct CaptainTask: Codable, Sendable, Equatable, Identifiable {
         case .done: state = r.ask == nil ? .done : .review
         case .blocked: state = r.isWaiting ? .waiting : .blocked
         }
+        if let v = r.verdict { verdict = v }
+        if state != .blocked { escalated = nil }
         summary = r.summary ?? summary
         ask = r.ask
         updatedAt = r.at
@@ -214,6 +221,9 @@ public enum Captain {
            看板可能會把它改名：開好後用 "\(orbit)" names 查到它現在的名字，再 task add --to <那個名字>。沒有合適的人也照這樣開新的。
         3. 派工："\(orbit)" task add --to <英文名，例如 Chris> --role <修改|複核|設計|測試|研究|維運> --title "<14 字內短標題>" --text "<任務：目標、判準、交什麼>" —— 會建單並直接送進對方收件匣。
            接力（A 做完自動交給 B）：再加 --then-to <B 的名字> --then "<B 要做的事>"（可帶 --then-role、--then-title），A 回報完成時看板會把 A 的回報附上、自動派給 B。
+           要寫程式又要複核的工作，用自動流程一次派完："\(orbit)" task flow --title "<14 字內>" --text "<任務：目標、判準、交什麼>" --build <動手的人> --review <另一個人> [--research <先查資料的人>] [--test <實際跑的人>] [--hard yes]。
+           每一步做完自動交給下一步；複核或測試沒過會退回重做，最多兩次，再不過看板直接問\(owner)。模型會自動分配（研究 haiku、修改 sonnet、複核 opus；--hard yes＝架構級，修改也用 opus）。中間不用你轉手，走完才通知你。
+           開新衛星可以指定模型：sat new claude … --model <haiku|sonnet|opus>。
            直送失敗時它會印出全文，改用 SendMessage（to＝英文名，例如 Chris；名字固定，不會跟著對方在做的事變）送。
         4. 你只收「完成」與「卡住」：派工單完成或卡住（blocked）時，看板會自動傳一則「【派工回報】」給你；組員在等外部的事（--status waiting，名冊寫「在等」）不算卡住、不會傳；ctx 交接的提醒照舊。
            組員要\(owner)決定的事（--ask）只在組員卡片問、只記在看板，不推給你（不再有【工作回報】）；要看就 "\(orbit)" tasks 或 "\(orbit)" roster。
@@ -252,12 +262,15 @@ public enum Captain {
     /// 秘書要知道的狀態：做完、卡住（做事中不吵）。
     /// 11-28 秘書只收「完成」與「卡住」：要使用者決定（review）只在組員卡片問，使用者答了原話記進單（TaskNotes），不叫醒秘書
     public static func shouldNotify(_ t: CaptainTask) -> Bool {
-        [.done, .blocked].contains(t.state) && t.notified != t.state
+        // 自動流程中間的步驟做完不吵秘書；走完、卡住、退回兩次還不過才通知
+        if t.flow != nil, t.state == .done { return t.flowEnd == "finish" && t.notified != .done }
+        return [.done, .blocked].contains(t.state) && t.notified != t.state
     }
 
     /// 傳給秘書的回報
     public static func reportText(_ t: CaptainTask, followUp: CaptainTask? = nil) -> String {
         var s = "【派工回報 \(t.id)】\(t.to)：\(t.state.title)" + (t.summary.map { "——\($0)" } ?? "")
+        if let f = t.flow, t.flowEnd == "finish" { s += "\n自動流程「\(f.title)」全部走完（\(f.stages.map { "\($0.kind.title) \($0.to)" }.joined(separator: " → "))；退回 \(f.returns) 次）。前面幾步的回報看 orbit tasks。請照規矩收尾，要使用者拍板的就發卡片。" }
         if let a = t.ask { s += "\n要使用者決定：\(a)" }
         s += "\n原任務：\(t.text.replacingOccurrences(of: "\n", with: " ").prefix(120))"
         // 11-28：使用者在卡片上對這張單說過的話（一律算數、不用查證；這是紀錄，不是放行）

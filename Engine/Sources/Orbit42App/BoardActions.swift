@@ -562,7 +562,7 @@ final class TaskRouter {
 
     func check(_ tasks: [CaptainTask]) {
         guard Engine.current != nil else { return }
-        for t in tasks where !inflight.contains(t.id) && (Captain.shouldNotify(t) || (t.state == .done && t.thenTo != nil && t.followUp == nil)) {
+        for t in tasks where !inflight.contains(t.id) && (Captain.shouldNotify(t) || (t.state == .done && t.thenTo != nil && t.followUp == nil) || Flows.step(t) != .none || Flows.overdue(t, now: Date())) {
             inflight.insert(t.id)
             let id = t.id
             queue.async {
@@ -575,8 +575,25 @@ final class TaskRouter {
     nonisolated static var orbit: String { Paths.supportDir.appendingPathComponent("bin/orbit").path }
 
     nonisolated static func route(_ id: String) {
-        guard let t = CaptainStore.task(id) else { return }
+        guard var t = CaptainStore.task(id) else { return }
         var follow: CaptainTask?
+        // 12-25 自動流程：開下一步／退回重做／走完／問使用者
+        let captain = CaptainStore.captain()?.sessionId ?? t.from
+        let before = (t.flowEnd, t.escalated)
+        switch Flows.step(t) {
+        case .none: break
+        case .next(let f):
+            let n = Flows.task(f, id: Captain.newId(now: Date(), existing: Set(CaptainStore.tasks().map(\.id))), from: captain, after: t, now: Date())
+            let (saved, r) = Captain.dispatch(n, orbit: orbit)
+            follow = saved
+            Log.note("FLOW \(id) → \(saved.id) \(f.stage.kind.rawValue) \(saved.to) 退回 \(f.returns) \(r)")
+            if case .failure(let e) = r {      // 下一步的人不在了：標卡住，走一般的卡住通知
+                follow!.state = .blocked; follow!.summary = "派不出去：\(e.message)"; CaptainStore.save(follow!)
+            }
+        case .finish: t.flowEnd = "finish"
+        case .stuck(let why): t.flowEnd = "stuck"; Flows.post(Flows.stuckAsk(t, why: why, now: Date()), to: captain)
+        }
+        if Flows.overdue(t, now: Date()) { t.escalated = Date(); Flows.post(Flows.blockedAsk(t, now: Date()), to: captain) }
         if let next = Captain.nextLeg(of: t, id: Captain.newId(now: Date(), existing: Set(CaptainStore.tasks().map(\.id))), now: Date()) {
             let (saved, r) = Captain.dispatch(next, orbit: orbit)
             follow = saved
@@ -597,6 +614,8 @@ final class TaskRouter {
         // 寫回前再讀一次：對方可能剛好又回報了，只動我們自己的欄位
         guard var fresh = CaptainStore.task(id) else { return }
         if let f = follow { fresh.followUp = f.id }
+        if t.flowEnd != before.0 { fresh.flowEnd = t.flowEnd }
+        if t.escalated != before.1, fresh.state == .blocked { fresh.escalated = t.escalated }
         if let n = notified { fresh.notified = n }
         CaptainStore.save(fresh)
         DispatchQueue.main.async { MainActor.assumeIsolated {

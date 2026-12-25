@@ -72,6 +72,7 @@ enum CaptainCLI {
             let sub = a.isEmpty ? "" : a.removeFirst()
             switch sub {
             case "add": return add(a, orbit: orbit)
+            case "flow": return flow(a, orbit: orbit)
             case "cancel":
                 guard let id = a.first, let (t, notified) = Captain.cancel(id) else { err("orbit task cancel <單號>：找不到這張單"); return 1 }
                 out(notified ? "已取消 \(id)，也通知 \(t.to) 不用做了" : "已取消 \(id)；通知 \(t.to) 失敗，請用 SendMessage 告訴它不用做了")
@@ -127,6 +128,40 @@ enum CaptainCLI {
                 out("  之前：" + TaskNews.cardLine(at: e.at, state: TaskNews.stateTitle(e.state), summary: e.summary, ask: e.ask, start: e.start == true))
             }
         }
+        return 0
+    }
+
+    /// 自動流程（Flow.swift）：只有現任秘書能開
+    static func flow(_ args: [String], orbit: String) -> Int32 {
+        var a = args[...], v: [String: String] = [:]
+        let known = ["--title", "--text", "--research", "--build", "--review", "--test", "--hard"]
+        while let k = a.popFirst() {
+            guard known.contains(k), let x = a.popFirst(), !x.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { err("不認得的參數或少了值：\(k)"); return 1 }
+            v[k] = x
+        }
+        guard let text = v["--text"], let title = v["--title"].flatMap(WorkTitle.clean) else {
+            err("用法：orbit task flow --title \"14 字內\" --text \"…\" --build <組員> --review <另一個組員> [--research <組員>] [--test <組員>] [--hard yes]"); return 1
+        }
+        guard let me = mySession, CaptainStore.captain()?.sessionId == me else { err("只有現任秘書能派自動流程"); return 1 }
+        if let why = Caller.check(me) { err("orbit task：\(why)（已記錄）"); return 1 }
+        var stages: [TaskFlow.Stage] = []
+        for k in TaskFlow.Kind.allCases {
+            guard let who = v["--\(k.rawValue)"] else { continue }
+            switch Peer.resolve(who) {
+            case .failure(let e): err("\(k.title)：\(e.message)"); return 1
+            case .success(let r):
+                if r.sessionId == me { err("\(k.title)不能派給秘書自己"); return 1 }
+                stages.append(.init(kind: k, to: r.name ?? who, toSession: r.sessionId, model: k.model(hard: v["--hard"] == "yes")))
+            }
+        }
+        let f = TaskFlow(goal: text, title: title, stages: stages)
+        if let p = f.problem() { err(p); return 1 }
+        var t = Flows.task(f, id: Captain.newId(now: Date(), existing: Set(CaptainStore.tasks().map(\.id))), from: me, now: Date())
+        t.mainProject = MainProject.live(mentioned: text) ?? MainProject.live(path: freshRoster()?.entries.first { $0.sessionId == t.toSession }?.root)
+        let (saved, r) = Captain.dispatch(t, orbit: orbit, fromName: Nicknames.captainTitle)
+        out("自動流程「\(title)」：" + stages.map { "\($0.kind.title) \($0.to)（\($0.model.rawValue)）" }.joined(separator: " → "))
+        if case .failure(let e) = r { out("第一步 \(saved.id) 已建但送不出去（\(e.message)），請用 SendMessage 把 orbit tasks 裡的任務送給 \(saved.to)"); return 0 }
+        out("第一步 \(saved.id) 已送給 \(saved.to)。之後自動往下走，走完或卡住才通知你。")
         return 0
     }
 

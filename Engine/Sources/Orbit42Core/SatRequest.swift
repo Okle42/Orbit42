@@ -10,6 +10,7 @@ public struct SatRequest: Codable, Equatable, Sendable {
     public var cwd: String?
     public var name: String?
     public var at: Date
+    public var model: String? = nil   // 12-25：claude 衛星用哪個模型（haiku／sonnet／opus）
 
     public init(id: String = UUID().uuidString.prefix(8).lowercased(), brain: String, cwd: String? = nil, name: String? = nil, at: Date = Date()) {
         self.id = id; self.brain = brain; self.cwd = cwd; self.name = name; self.at = at

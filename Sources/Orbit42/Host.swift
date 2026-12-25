@@ -411,8 +411,8 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             let n = (counter[brain] ?? 0) + 1; counter[brain] = n
             let cwd = (m["cwd"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? NSHomeDirectory()
             let name = SatRequest.cleanName(m["name"] as? String) ?? "\(brain.label) \(n)"      // 11-29：orbit sat new --name
-            if brain == .claude, Self.useBackground { openBackground(name: name, cwd: cwd); lastNew = (brain, name, nil); return }
-            let s = Satellite(id: UUID().uuidString.prefix(8).lowercased(), name: name, brain: brain, cwd: cwd, command: brain.command)
+            if brain == .claude, Self.useBackground { openBackground(name: name, cwd: cwd, model: (m["model"] as? String).flatMap(FlowModel.init)); lastNew = (brain, name, nil); return }
+            let s = Satellite(id: UUID().uuidString.prefix(8).lowercased(), name: name, brain: brain, cwd: cwd, command: brain.command + ((m["model"] as? String).flatMap(FlowModel.init).map { brain == .claude ? " --model \($0.rawValue)" : "" } ?? ""))
             add(s); onOpen(s.id); lastNew = (brain, name, s.id)
         case "attach":
             guard let job = m["job"] as? String else { return }
@@ -461,8 +461,9 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     // 叉叉關閉照舊停掉它（claude stop，對話保留）。測試（ORBIT_OFFSCREEN）照舊直接開，不在背景服務留東西；Codex／Antigravity 沒有背景模式，照舊直接開
     static var useBackground: Bool { ProcessInfo.processInfo.environment["ORBIT_OFFSCREEN"] == nil }
     /// 開一個背景 session（resume：接回那段對話）→ attach 成衛星。開不起來就退回直接開（至少有終端機可用）
-    func openBackground(name: String, cwd: String, resume: String? = nil) {
-        let flags = String(Brain.claude.command.dropFirst("claude ".count)) + " -n '\(name.replacingOccurrences(of: "'", with: ""))'" + (resume.map { " --resume \($0)" } ?? "")
+    func openBackground(name: String, cwd: String, resume: String? = nil, model: FlowModel? = nil) {
+        let pick = model.map { " --model \($0.rawValue)" } ?? ""
+        let flags = String(Brain.claude.command.dropFirst("claude ".count)) + pick + " -n '\(name.replacingOccurrences(of: "'", with: ""))'" + (resume.map { " --resume \($0)" } ?? "")
         Self.startBackground(cwd: cwd, flags: flags) { [weak self] job in
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 guard let self else { return }
@@ -471,7 +472,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
                 } else {
                     print("background start failed → direct"); fflush(stdout)
                     let s = Satellite(id: UUID().uuidString.prefix(8).lowercased(), name: name, brain: .claude, cwd: cwd,
-                                      command: Brain.claude.command + (resume.map { " --resume \($0)" } ?? ""))
+                                      command: Brain.claude.command + pick + (resume.map { " --resume \($0)" } ?? ""))
                     self.add(s); self.onOpen(s.id)
                 }
             } }
@@ -876,6 +877,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             var m: [String: Any] = ["action": "new", "brain": brain.rawValue]
             if let cwd { m["cwd"] = cwd }
             if let n = r.name { m["name"] = n }
+            if let x = r.model { m["model"] = x }
             FrontLog.note("orbit sat new \(brain.rawValue)", who: r.name)      // T1202160349
             lastNew = nil
             userContentController(WKUserContentController(), didReceive: FakeMessage(m))
