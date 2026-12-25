@@ -46,7 +46,7 @@ final class PushSender {
         guard Engine.current != nil, !AppTest.mode, store.ready, let c = store.config() else { return }
         let items = PhonePush.due(asks: asks, names: names, sent: Set(store.sent()).union(inflight), now: now)
         guard !items.isEmpty, let t = token(c, now: now) else { return }
-        let badge = asks.values.filter { !$0.isEmpty }.count
+        let badge = PhonePush.badge(asks: asks, live: Set(names.keys), now: now)
         for i in items {
             inflight.insert(i.ask.id)
             Task { await send(i, c, t, badge) }

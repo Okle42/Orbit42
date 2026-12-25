@@ -82,6 +82,12 @@ struct PhoneDecideTests {
         #expect(PhonePush.due(asks: asks, names: ["s": "Luna"], sent: ["Q5"], now: t0).map(\.ask.id) == ["Q2"])
     }
 
+    @Test("紅點只算開著的視窗、沒過期的題")
+    func badge() {
+        let asks = ["開著": [ask("Q1", nil, at: t0 - 60)], "關掉了": [ask("Q2", nil, at: t0 - 60)], "過期": [ask("Q3", nil, at: t0 - 3 * 86400)]]
+        #expect(PhonePush.badge(asks: asks, live: ["開著", "過期"], now: t0) == 1)
+    }
+
     func json(_ d: Data) throws -> [String: Any] { try #require(JSONSerialization.jsonObject(with: d) as? [String: Any]) }
 
     @Test("通知內容：題目＋編號選項＋對應按鈕；看板發的題沒有按鈕；超過 4 KB 會縮")

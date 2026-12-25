@@ -37,6 +37,11 @@ public enum PhonePush {
         }.sorted { $0.ask.at < $1.ask.at }
     }
 
+    /// 紅點數字：只算還開著的視窗、還沒過期的題（關掉的視窗留下的題目檔不算，12-26 實機看到有幾十個）
+    public static func badge(asks: [String: [PendingAsk]], live: Set<String>, now: Date) -> Int {
+        asks.filter { live.contains($0.key) && !AskQueue.live($0.value, now: now).isEmpty }.count
+    }
+
     /// 能不能在通知上直接按：看板自己發的題（換秘書、勾選放行）一定要打開來看
     static func buttons(_ q: PendingAsk) -> [String] {
         guard q.action == nil, q.multi != true, !q.pickOnly else { return [] }
