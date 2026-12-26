@@ -794,12 +794,18 @@ final class SphereWebView: WKWebView {
     var noDrag: [NSRect] = []
     // 11-23 Orbit42：球體蓋滿整個視窗（含標題列），按住最上面那一條（按鈕以外）＝拖動整個視窗、雙擊＝放大／還原（跟 macOS 一樣）
     var orbit = false
+    /// 主視窗座標 p（window 座標）是不是落在 Orbit42 標題列可拖的地方：最上面 40pt、不在網頁回報的按鈕上、不是全螢幕
+    func titleBarDraggable(atWindowPoint wp: NSPoint) -> Bool {
+        guard orbit, let w = window, !w.styleMask.contains(.fullScreen) else { return false }
+        let p = convert(wp, from: nil)
+        let top = isFlipped ? p.y : bounds.height - p.y
+        return top >= 0 && top < DeskChrome.barHeight + 6 && p.x >= 0 && p.x <= bounds.width
+            && !noDrag.contains(where: { $0.contains(NSPoint(x: p.x, y: top)) })
+    }
     override func mouseDown(with e: NSEvent) {
         if desk, DeskChrome.mouseDown(e, in: self, noDrag: noDrag) { return }
         if orbit, let w = window, !w.styleMask.contains(.fullScreen) {
-            let p = convert(e.locationInWindow, from: nil)
-            let top = isFlipped ? p.y : bounds.height - p.y
-            if top < DeskChrome.barHeight + 6, !noDrag.contains(where: { $0.contains(NSPoint(x: p.x, y: top)) }) {
+            if titleBarDraggable(atWindowPoint: e.locationInWindow) {
                 if e.clickCount == 2 { w.zoom(nil) } else { w.performDrag(with: e) }
                 return
             }

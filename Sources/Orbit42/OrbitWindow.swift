@@ -131,7 +131,15 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in MainActor.assumeIsolated { self?.host.restore() } }
         }
         // 點到哪個小視窗（標題列或終端機內容都算），那個就疊到最上面
-        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] e in self?.raiseUnder(e); return e }
+        // 12-23 T1223075255：按住最上面那條（球體上、按鈕以外）＝拖整個視窗、雙擊＝放大／還原。網頁自己收不到這一下，在這裡先接
+        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] e in
+            guard let self else { return e }
+            if let s = self.sphereView, SphereEmbed.titleDragHit(e, sphere: s) {
+                if e.clickCount == 2 { self.window.zoom(nil) } else { self.dragWindow() }
+                return nil
+            }
+            self.raiseUnder(e); return e
+        }
         SphereEmbed.openSession = { [weak self] ref in
             guard let self else { return false }
             return self.host.open(ref)
@@ -762,6 +770,23 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
         if askFloat?.covers(p) == true { return }        // 點在答案卡上：不把底下的衛星提上來
         guard let w = root.subviews.last(where: { ($0 as? TermWindowView).map { !$0.yieldingToAsk && $0.visibleFrame.contains(p) } == true && !$0.isHidden }) else { return }
         raise(w)
+    }
+    /// 12-23 實機量到：從 local monitor 呼叫 performDrag(with:) 視窗不會動（實機診斷：判斷要拖、位置 0 變化）
+    /// ⇒ 自己追滑鼠：放開前每次 mouseDragged 照滑鼠位移搬視窗（螢幕座標，左下原點），標題列不超出螢幕可用範圍的上緣
+    static func dragOrigin(from o0: NSPoint, start: NSPoint, now: NSPoint, height: CGFloat, screenTop: CGFloat?) -> NSPoint {
+        var o = NSPoint(x: o0.x + now.x - start.x, y: o0.y + now.y - start.y)
+        if let top = screenTop { o.y = min(o.y, top - height) }      // 標題列不鑽到選單列後面
+        return o
+    }
+    func dragWindow() {
+        guard let w = window else { return }
+        let start = NSEvent.mouseLocation, o0 = w.frame.origin
+        while let ev = w.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            let m = NSEvent.mouseLocation
+            let o = Self.dragOrigin(from: o0, start: start, now: m, height: w.frame.height, screenTop: (w.screen ?? NSScreen.main)?.visibleFrame.maxY)
+            if o != w.frame.origin { w.setFrameOrigin(o) }
+            if ev.type == .leftMouseUp { break }
+        }
     }
 
     private func layoutTerm() {
