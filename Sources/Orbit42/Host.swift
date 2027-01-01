@@ -218,7 +218,7 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
                 guard let self, let s = self.sats[id], self.wrapping.contains(id) else { return }
                 if s.exited != nil { self.end(id); return }
                 let rec = self.sessionRecord(s), st = self.testStatus ?? rec?.status
-                if st == "busy" { seenBusy = true; lastBusy = Date() }
+                if st == "busy" || (seenBusy && st == "waiting") { seenBusy = true; lastBusy = Date() }      // waiting＝在等你按權限，不是做完
                 if seenBusy, st != "busy", Date().timeIntervalSince(lastBusy) >= 3 {
                     // 看它最後一句回覆（對話紀錄，不看終端機畫面：畫面上也有收工指令本身，裡面就有「收工卡住」四個字）
                     if Self.lastReply(rec?.sessionId).contains("收工卡住") {
