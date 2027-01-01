@@ -460,6 +460,21 @@ extension OrbitWindow {
                 }
             } }
         }
+        // 測試：ORBIT_TEST_RADIAL_SID=<拋棄式 claude --bg 的 session id> ORBIT_TEST_RADIAL=stop|clear|close ⇒ 徑向選單那三個動作真的做一次（2027-01）
+        if test, let sid = env["ORBIT_TEST_RADIAL_SID"], let what = env["ORBIT_TEST_RADIAL"] {
+            @MainActor func end(_ m: String) { print("radial \(what): \(m)"); fflush(stdout); DispatchQueue.main.asyncAfter(deadline: .now() + 1) { exit(0) } }
+            @MainActor func clear(_ n: Int) { _ = SphereEmbed.typeClear?(sid, { true }) { r in print("radial clear try \(r)"); fflush(stdout); if case .notStarted = r, n > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MainActor.assumeIsolated { clear(n - 1) } } } else { end("\(r)") } } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { MainActor.assumeIsolated {
+                switch what {
+                case "stop": SphereEmbed.interrupt?(sid) { end("\($0.map(String.init(describing:)) ?? "接不上")") }
+                case "clear": clear(6)
+                default:
+                    guard let r = NicknameStore.liveSessions().first(where: { $0.sessionId == sid }) else { return end("不在了") }
+                    SphereEmbed.wrapUpClose?(SphereEmbed.SessionRef(sessionId: sid, pid: r.pid, jobId: r.jobId, kind: r.kind, cwd: r.cwd, name: "拋棄式")) { m in print("radial close: \(m)"); fflush(stdout); if m.hasPrefix("沒有") || m.contains("接不上") || m.contains("打不開") { end(m) } }
+                    Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { if NicknameStore.liveSessions().first(where: { $0.pid == r.pid }) == nil { end("session 已關閉") } } }
+                }
+            } }
+        }
         // 測試：ORBIT_TEST_WRAP=<開始秒數> ⇒ 叉叉收工（11-24）：開一顆假 Claude（指令名 claude 開頭、其實是 cat，打進去的字會回顯），
         // 配 ORBIT_TEST_STATUS_FILE（假的 busy／idle）、ORBIT_TEST_RAW（終端機輸出全記下來，事後查有沒有打收工指令和 /clear）。
         // 真的點叉叉 → 印確認視窗的按鈕 → 按「先 commit＋push 再關閉」→ 1 秒後假裝開始忙、4 秒後做完 → 12 秒查視窗和程序都不見。

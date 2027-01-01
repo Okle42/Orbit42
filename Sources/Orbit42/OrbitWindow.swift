@@ -49,29 +49,47 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
         askTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let web = self.sphereView as? WKWebView, !web.isHidden else { return }
-                if SphereEmbed.askFloat {          // 浮層活著：球體不畫答案卡，不用讓位（剛剛讓位的放回來）
-                    for x in self.satWins.values where x.yieldingToAsk { x.yieldingToAsk = false; x.alphaValue = 1 }
-                    return
-                }
+                if SphereEmbed.askFloat { self.yield([]); return }         // 浮層活著：球體不畫答案卡，不用讓位（剛剛讓位的放回來）
                 web.evaluateJavaScript(js) { [weak self] r, _ in
                     MainActor.assumeIsolated {
                         guard let self, let root = self.window.contentView, let s = r as? String, let d = s.data(using: .utf8),
                               let arr = try? JSONSerialization.jsonObject(with: d) as? [[Double]] else { return }
                         let H = root.bounds.height
                         let rects = arr.filter { $0.count == 4 }.map { NSRect(x: $0[0], y: H - $0[1] - $0[3], width: $0[2], height: $0[3]).insetBy(dx: -10, dy: -10) }
-                        for case let w as TermWindowView in root.subviews where !w.isHidden && w.wantShown {
-                            let y = rects.contains { $0.intersects(w.frame) }
-                            guard y != w.yieldingToAsk else { continue }
-                            w.yieldingToAsk = y
-                            NSAnimationContext.runAnimationGroup { ctx in
-                                ctx.duration = 0.25; ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                                w.animator().alphaValue = y ? 0 : 1          // 11-23 Keng「答案卡太透明會看到底下的字」⇒ 整個淡出（原 12%）
-                            }
-                        }
+                        self.yield(rects)
                     }
                 }
             }
         }
+    }
+    /// 蓋到這幾塊（答案卡、徑向選單）的終端機小視窗淡出、點擊穿過去；沒蓋到的恢復
+    private func yield(_ rects: [NSRect]) {
+        let all = rects + (radialRect.map { [$0] } ?? [])
+        for w in satWins.values where !w.isHidden && w.wantShown {
+            let y = all.contains { $0.intersects(w.frame) }
+            guard y != w.yieldingToAsk else { continue }
+            w.yieldingToAsk = y
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.25; ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                w.animator().alphaValue = y ? 0 : 1          // 11-23 Keng「答案卡太透明會看到底下的字」⇒ 整個淡出（原 12%）
+            }
+        }
+    }
+    /// 2027-01 徑向選單開著：它蓋到的那塊（視窗座標）；收起＝nil。開著時鍵盤給球體（Esc、方向鍵、打字），收起還給原本的
+    private(set) var radialRect: NSRect?
+    private weak var beforeRadial: NSResponder?
+    func radial(_ v: [Double]) {
+        guard let root = window.contentView else { return }
+        if v.count == 4 {
+            if radialRect == nil { beforeRadial = window.firstResponder }
+            radialRect = NSRect(x: v[0], y: root.bounds.height - v[1] - v[3], width: v[2], height: v[3])
+            if let s = sphereView { window.makeFirstResponder(s) }
+        } else if radialRect != nil {
+            radialRect = nil
+            if let b = beforeRadial as? NSView, b.window === window { window.makeFirstResponder(b) }
+            beforeRadial = nil
+        }
+        yield([])
     }
     /// 11-23 Keng：每顆衛星一個終端機小視窗，可以同時開好幾個、重疊、各自拖動；點哪個哪個到最上面
     var satWins: [String: TermWindowView] = [:]
@@ -132,6 +150,26 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
         }
         // 點到哪個小視窗（標題列或終端機內容都算），那個就疊到最上面
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] e in self?.raiseUnder(e); return e }
+        SphereEmbed.interrupt = { [weak self] sid, done in if let self { self.host.interrupt(sid, done: done) } else { done(nil) } }
+        SphereEmbed.openFile = { [weak self] u, sid in
+            guard let self, let id = self.host.satID(session: sid) else { return false }      // 沒開著它的衛星 ⇒ 用系統的 App 打開
+            ["html", "htm"].contains(u.pathExtension.lowercased()) ? self.openWeb(u, sat: id) : self.openView(u, sat: id)
+            return true
+        }
+        SphereEmbed.wrapUpClose = { [weak self] ref, tell in
+            // 還沒開它的衛星 ⇒ 先悄悄接上（跟自動 /clear 同一條；still 回 false ⇒ 絕不會打 /clear），能打字了才由 wrapUp 叫出視窗
+            guard let self, self.host.satID(session: ref.sessionId) != nil || self.host.typeClear(ref.sessionId, still: { false }, done: { _ in }) else { return tell("接不上它的終端機，沒有關") }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(300))
+                var id = self?.host.satID(session: ref.sessionId)
+                for _ in 0..<20 where id == nil { try? await Task.sleep(for: .milliseconds(300)); id = self?.host.satID(session: ref.sessionId) }
+                guard let self, let id else { return tell("接不上它的終端機，沒有關") }
+                if self.host.wrapping.contains(id) { return tell("它已經在收工了") }
+                if let why = await self.host.waitTypable(id) { return tell("沒有關：\(why)") }
+                tell("開始收工，推完會自動關閉")
+                self.host.wrapUp(id, commit: true) { [weak self] msg in self?.wrapUpProblem(id, msg) }
+            }
+        }
         SphereEmbed.openSession = { [weak self] ref in
             guard let self else { return false }
             return self.host.open(ref)
@@ -140,7 +178,8 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
             if cmd == "fullscreen" { self?.window.toggleFullScreen(nil) }
             if cmd == "quit" { self?.confirmQuit() }
             if cmd == "closeSat", let self, let w = self.frontSat, let id = self.id(of: w) { self.host.onHide(id) }
-            if cmd.hasPrefix("moon:") { self?.moonCommand(cmd) }
+            if cmd.hasPrefix("moon:") || cmd.hasPrefix("moonShow:") { self?.moonCommand(cmd) }
+            if cmd.hasPrefix("radial:") { self?.radial(cmd.dropFirst(7).split(separator: ",").compactMap { Double($0) }) }
             if cmd == "hideSats" { self?.hideAllSats() }      // 11-24 點球體空白處：衛星終端機全部收下去、露出智能體
             if cmd.hasPrefix("theme:") { self?.applyTheme(String(cmd.dropFirst(6))) }
             if cmd.hasPrefix("arrangeSats") {          // "arrangeSats:x,y,w,h"＝球體量好的空位（網頁座標，左上原點）
@@ -364,7 +403,7 @@ final class OrbitWindow: NSObject, NSWindowDelegate {
     func moonCommand(_ cmd: String) {            // "moon:<sessionId>:<kind>"
         let p = cmd.split(separator: ":").map(String.init)
         guard p.count == 3, let id = moons.keys.first(where: { (host.sessionId($0) ?? moonSids[$0]) == p[1] }) else { return }
-        tapMoon(id, p[2])
+        p[0] == "moonShow" ? showMoon(id, p[2]) : tapMoon(id, p[2])
     }
     func pane(_ id: String) -> (TermWindowView, ModelView)? { satWins[id].flatMap { w in (w.pane as? ModelView).map { (w, $0) } } }
     func recallModels() { for (id, w) in satWins where id.hasPrefix("3d-") && (w.isHidden || !w.wantShown) { showSat(id) } }

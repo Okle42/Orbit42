@@ -62,7 +62,7 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
             unsafeBitCast(method_getImplementation(m), to: SetBool.self)(web, occ, false)
         }
         web.navigationDelegate = self
-        let q = [desk ? "desk=1" : nil, orbit ? "orbit=1" : nil].compactMap { $0 }.joined(separator: "&")
+        let q = [desk ? "desk=1" : nil, orbit ? "orbit=1&radial=1" : nil].compactMap { $0 }.joined(separator: "&")
         web.load(URLRequest(url: URL(string: "\(WebSchemeHandler.scheme)://web/sphere.html\(q.isEmpty ? "" : "?" + q)")!))
         model.start()
         model.objectWillChange.sink { [weak self] _ in self?.schedule() }.store(in: &subs)
@@ -212,6 +212,12 @@ final class SphereWebHost: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         case "cardMenu":        // 11-26 衛星右鍵選單（放行、派工、退回⋯；原本在看板視窗）
             guard let c = card(str("sessionId")) else { return say("這個 session 已經不在了。") }
             CardMenu.popUp(c, in: web) { [weak self] in self?.say($0 + "。") }
+        case "satFacts":        // 2027-01 徑向選單打開時查：忙不忙、幾個檔還沒推⋯（SatActions.swift）
+            guard let c = card(str("sessionId")) else { return }
+            SatActions.facts(c) { [weak self] in self?.js("window.karaSatFacts", $0.json(c.sessionId)) }
+        case "satAct":          // 徑向選單選了
+            guard let c = card(str("sessionId")) else { return say("這個 session 已經不在了。") }
+            SatActions.run(str("act") ?? "", str("sub") ?? "", text: str("text") ?? "", c, test: blocked) { [weak self] in self?.say($0 + "。") }
         case "newTask":         // 11-26 ＋ 新衛星 選單「新任務⋯」（選資料夾、提示、全自動）
             CardMenu.newTask { [weak self] in self?.say($0 + "。") }
         case "askShow": SphereEmbed.askShow?(str("sessionId") ?? "")      // 戰情列的「● 等你答」：叫出浮層那一題

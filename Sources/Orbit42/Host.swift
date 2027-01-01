@@ -121,6 +121,42 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         done(.notStarted("正在接上它的終端機"))
         return true
     }
+    /// 這個 session 的衛星（開著、接得上的）
+    private func sat(session sid: String) -> Satellite? { sats.values.first { $0.exited == nil && $0.pty != nil && sessionRecord($0)?.sessionId == sid } }
+    /// 2027-01 徑向選單「停下來」：送一下 Esc（跟搖桿 ○ 一樣），3 秒內看它是不是真的停了。只在它真的在忙時送（閒著時 Esc 會動到輸入框）
+    func interrupt(_ sid: String, tries: Int = 4, done: @escaping @MainActor (Bool?) -> Void) {
+        func status() -> String? { NicknameStore.liveSessions().first { $0.sessionId == sid }?.status }
+        guard status() == "busy" else { return done(status() == nil ? nil : true) }
+        guard let s = sat(session: sid) else {
+            // 背景 session 還沒接上：借 typeClear 的悄悄接上（still 回 false ⇒ 絕不會打 /clear），等它接好再送
+            guard tries > 0, typeClear(sid, still: { false }, done: { _ in }) else { return done(nil) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in MainActor.assumeIsolated { self?.interrupt(sid, tries: tries - 1, done: done) } }
+            return
+        }
+        s.pty?.write(Data([0x1B]))
+        Task { @MainActor in
+            for _ in 0..<10 { try? await Task.sleep(for: .milliseconds(300)); if status() != "busy" { return done(true) } }
+            done(false)
+        }
+    }
+    /// 2027-01 徑向選單「先推送再關閉」用：等這顆衛星的終端機真的能打字（剛接上的背景 session 要幾秒）；回原因＝等不到
+    func waitTypable(_ id: String, seconds: Double = 12) async -> String? {
+        var why = "它的終端機還沒準備好"
+        for _ in 0..<Int(seconds / 0.5) {
+            guard let s = sats[id], s.exited == nil, let v = views[id] else { return "它的終端機關掉了" }
+            if let r = sessionRecord(s) {
+                if r.status == "busy" { return "它正在忙" }
+                if let j = try? await v.evaluateJavaScript("window.orbitScreen ? window.orbitScreen(\"\(id)\") : null") as? String,
+                   let sc = try? JSONDecoder().decode(TermAnswer.Screen.self, from: Data(j.utf8)) {
+                    guard let b = TermAnswer.blocked(sc, name: r.name ?? "") else { return nil }
+                    why = b
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return why
+    }
+    func satID(session sid: String) -> String? { sat(session: sid)?.id }
     /// 這個 session 的對話紀錄檔 → 現在多大
     private static func transcripts(_ sid: String) -> [String: UInt64] {
         let fm = FileManager.default, root = NSHomeDirectory() + "/.claude/projects"

@@ -618,6 +618,7 @@
 </div>
 
 <script src="spoken.js"></script>      <!-- 11-28 播報口語改寫（window.Spoken） -->
+<script src="radial.js"></script>      <!-- 2027-01 衛星右鍵的徑向選單（window.Radial） -->
 <script type="importmap">
 { "imports": { "three": "./vendor/three-r170/three.module.min.js" } }
 </script>
@@ -626,6 +627,7 @@ import * as THREE from "three";
 const DESK = new URLSearchParams(location.search).has("desk");
 const ORBIT = new URLSearchParams(location.search).has("orbit");     // 11-23：嵌在 Orbit42 裡（SphereEmbed.swift）     // 球體桌面版（11-22，SphereMini.swift）
 if (ORBIT) document.documentElement.classList.add("orbit");      // 11-24 Orbit42 深色綠白對調（CSS :root.orbit）
+const RADIAL = new URLSearchParams(location.search).has("radial") && !!window.Radial;      // Mac 的 Orbit42 才帶（SphereWebScene）
 const PHONE = new URLSearchParams(location.search).has("phone");      // iPhone App 裡的球體
 // 11-25 Keng「打字跟語音輸入有東西在干擾」：網頁的 focus() 會讓 WebKit 把整個視窗的鍵盤焦點從終端機搶過來，聽寫就被系統暫停。
 // Mac 的 Orbit42 裡，鍵盤焦點不在球體時，程式一律不准搶（使用者自己點球體才算）
@@ -3083,12 +3085,21 @@ canvas.addEventListener("pointermove", e => {
 // 11-26 衛星右鍵選單（放行、派工、退回⋯；原生端彈 NSMenu，平常看不到）。手機沒有
 canvas.addEventListener("contextmenu", e => {
   const s = moonAt(e) ? null : satAt(e); if (!s?.c?.sessionId || PHONE) return;
+  // 2027-01 Mac 的 Orbit42：徑向選單（radial.js）。Antigravity／ChatGPT 衛星（sat:）沒有看板卡片，照舊
+  if (RADIAL && !s.c.sessionId.startsWith("sat:")) { e.preventDefault(); openRadial(s, e); return; }
   e.preventDefault(); post({ action: "cardMenu", sessionId: s.c.sessionId, x: e.clientX, y: e.clientY });
 });
 $("teamRows").addEventListener("contextmenu", e => {
   const row = e.target.closest(".row"), c = row && (data.team || [])[+row.dataset.i]; if (!c?.sessionId || PHONE) return;
   e.preventDefault(); post({ action: "cardMenu", sessionId: c.sessionId, x: e.clientX, y: e.clientY });   // T1210：滑鼠不在視窗裡（自動化、鍵盤叫出）時原生端照這個位置開
 });
+function openRadial(s, e) {
+  const c = s.c, p = satPoint(c.sessionId) || { x: e.clientX, y: e.clientY };
+  $("tip").classList.remove("on"); closeSat();
+  Radial.open({ sid: c.sessionId, name: c.name, status: c.status, progress: c.progress, captain: !!c.captain, moons: moonData[c.sessionId] || [], x: p.x, y: p.y, px: e.clientX, py: e.clientY }, post);
+}
+window.karaSatFacts = o => window.Radial?.facts(o);
+window.karaSatPoint = sid => satPoint(sid);      // 測試
 let holdTimer = null, listening = false, heard = "", heardFinal = null, heardDone = false;
 canvas.addEventListener("pointerdown", e => {
   if (e.button !== 0) return;

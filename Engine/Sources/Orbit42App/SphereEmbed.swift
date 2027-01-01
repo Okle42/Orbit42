@@ -67,6 +67,13 @@ public enum SphereEmbed {
     /// 11-25 背景 session 自動 /clear：在它的衛星終端機打 /clear（沒開衛星就悄悄接上，這次先回 notStarted）。回 false＝這個 session 接不上
     public static var typeClear: ((_ sid: String, _ still: @escaping @MainActor () -> Bool, _ done: @escaping @MainActor (TermAnswer.Outcome) -> Void) -> Bool)?
 
+    /// 2027-01 徑向選單（SatActions.swift）：停下來＝送一下 Esc；done：true 停了、false 還在跑、nil 接不上。Orbit42 設定
+    public static var interrupt: ((_ sid: String, _ done: @escaping @MainActor (Bool?) -> Void) -> Void)?
+    /// 先推送再關閉：打開它的衛星、走跟按叉叉一樣的收工（不再跳確認）；tell＝沒辦法開始的原因
+    public static var wrapUpClose: ((SessionRef, _ tell: @escaping @MainActor (String) -> Void) -> Void)?
+    /// 報告檔開在它的衛星裡；回 false＝交給系統打開
+    public static var openFile: ((URL, _ sid: String) -> Bool)?
+
     // 11-25 答案卡浮層（AskFloat.swift，只有 Orbit42 Mac 開）：球體不畫答案卡，只在戰情列留「● 等你答」
     public private(set) static var askFloat = false        // 浮層活著（說過 ready）才是 true；不行了球體自己畫，不可漏答
     static func setAskFloat(_ on: Bool) { askFloat = on; for h in hosts where h.orbit { h.pushAskFloat() } }
